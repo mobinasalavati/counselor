@@ -1,2 +1,6 @@
 tmp
 *.test
+.git
+.env*
+*.log
+.air.toml
