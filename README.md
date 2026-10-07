@@ -20,6 +20,15 @@ docker compose -f docker-compose.dev.yml up --build
 
 Migrations in `backend/db/migrations/` run automatically when the backend starts.
 
+Dev Postgres binds `127.0.0.1:5432`; stop any local Postgres first or the ports will clash.
+
+## Stopping / resetting
+
+```bash
+docker compose -f docker-compose.dev.yml down      # stop, keep data
+docker compose -f docker-compose.dev.yml down -v   # also wipe the dev database and caches
+```
+
 ## Tests
 
 ```bash
@@ -34,11 +43,12 @@ Integration tests read `TEST_DATABASE_URL` and create/drop a fresh database per 
 ## Database workflow
 
 ```bash
-# new migration (goose is pinned to the version in backend/go.mod; @latest needs a newer Go toolchain)
+# new migration (-s = sequential numbering, e.g. 00002_...; goose is pinned to the
+# version in backend/go.mod because @latest needs a newer Go toolchain)
 docker compose -f docker-compose.dev.yml run --rm --no-deps backend \
-  go run github.com/pressly/goose/v3/cmd/goose@v3.27.0 -dir db/migrations create <name> sql
+  go run github.com/pressly/goose/v3/cmd/goose@v3.27.0 -dir db/migrations -s create <name> sql
 # regenerate sqlc code after changing migrations or db/queries
-docker compose -f docker-compose.dev.yml run --rm backend \
+docker compose -f docker-compose.dev.yml run --rm --no-deps backend \
   go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.27.0 generate
 ```
 
@@ -46,10 +56,17 @@ Commit the regenerated `backend/internal/store/`; CI fails if it is stale.
 
 ## Production-like stack
 
+Create a separate production `.env` (do not reuse the dev one). Starting from `.env.example`, change:
+
+- a strong `POSTGRES_PASSWORD`, and the same password inside `DATABASE_URL`
+- remove `TEST_DATABASE_URL`
+- `SESSION_COOKIE_SECURE=true` once TLS is in place (Phase 10)
+
 ```bash
-cp .env.example .env   # set real secrets; remove TEST_DATABASE_URL
 docker compose up -d --build --wait
 bash scripts/smoke.sh
 ```
+
+On Windows, `bash scripts/smoke.sh` needs Git Bash or WSL with curl.
 
 TLS, backups, and the VPS deployment are covered in Phase 10.
