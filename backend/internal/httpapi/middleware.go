@@ -53,11 +53,17 @@ func Recovery(logger *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		defer func() {
 			if rec := recover(); rec != nil {
+				// never panic with request-derived data (PINs, tokens): the panic value is logged
 				logger.Error("panic recovered",
 					slog.String("request_id", RequestIDFrom(c)),
 					slog.Any("panic", rec),
 					slog.String("stack", string(debug.Stack())),
 				)
+				if c.Writer.Written() {
+					// A partial response is already on the wire; appending an envelope would corrupt it.
+					c.Abort()
+					return
+				}
 				WriteError(c, http.StatusInternalServerError, "internal_error", "خطای داخلی سرور", nil)
 			}
 		}()

@@ -131,3 +131,80 @@ func TestRecovery_ReturnsEnvelopeWithoutLeakingPanic(t *testing.T) {
 		t.Errorf("access log should record 500: %s", buf.String())
 	}
 }
+
+func TestRecovery_PartialResponse_DoesNotAppendEnvelope(t *testing.T) {
+	logger, buf := newLogger()
+	r := gin.New()
+	r.Use(httpapi.RequestID(), httpapi.AccessLog(logger), httpapi.Recovery(logger))
+	r.GET("/late", func(c *gin.Context) {
+		c.String(http.StatusOK, "x")
+		panic("late")
+	})
+
+	rec := do(r, http.MethodGet, "/late")
+
+	if rec.Body.String() != "x" {
+		t.Errorf("body = %q, want exactly %q", rec.Body.String(), "x")
+	}
+	if !strings.Contains(buf.String(), "panic recovered") {
+		t.Errorf("panic should still be logged: %s", buf.String())
+	}
+}
+
+func TestRecovery_LogsPanicWithRequestID(t *testing.T) {
+	logger, buf := newLogger()
+	r := gin.New()
+	r.Use(httpapi.RequestID(), httpapi.AccessLog(logger), httpapi.Recovery(logger))
+	r.GET("/boom", func(c *gin.Context) { panic("internal-detail") })
+
+	do(r, http.MethodGet, "/boom")
+
+	out := buf.String()
+	if !strings.Contains(out, `"panic recovered"`) || !strings.Contains(out, `"request_id"`) {
+		t.Errorf("log missing panic message or request_id: %s", out)
+	}
+}
+
+func TestRequestID_IgnoresClientSuppliedValue(t *testing.T) {
+	logger, _ := newLogger()
+	r := httpapi.NewRouter(httpapi.Deps{Logger: logger, DB: fakePinger{}})
+
+	req := func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		q := httptest.NewRequest(http.MethodGet, "/api/v1/healthz", nil)
+		q.Header.Set("X-Request-ID", "attacker-value")
+		r.ServeHTTP(rec, q)
+		return rec
+	}
+	a, b := req().Header().Get("X-Request-ID"), req().Header().Get("X-Request-ID")
+
+	if a == "" || strings.Contains(a, "attacker-value") || strings.Contains(b, "attacker-value") {
+		t.Errorf("client id not ignored: %q %q", a, b)
+	}
+	if a == b {
+		t.Errorf("request ids should differ: %q", a)
+	}
+}
+
+func TestHealthz_DatabaseDown_DoesNotLeakErrorText(t *testing.T) {
+	logger, _ := newLogger()
+	r := httpapi.NewRouter(httpapi.Deps{Logger: logger, DB: fakePinger{err: errors.New("boom")}})
+
+	rec := do(r, http.MethodGet, "/api/v1/healthz")
+
+	if strings.Contains(rec.Body.String(), "boom") {
+		t.Errorf("raw error leaked: %s", rec.Body.String())
+	}
+}
+
+func TestAccessLog_UnknownRouteIsUnmatched(t *testing.T) {
+	logger, buf := newLogger()
+	r := httpapi.NewRouter(httpapi.Deps{Logger: logger, DB: fakePinger{}})
+
+	do(r, http.MethodGet, "/api/v1/secret-looking-path")
+
+	out := buf.String()
+	if !strings.Contains(out, `"route":"unmatched"`) || strings.Contains(out, "secret-looking-path") {
+		t.Errorf("unexpected log: %s", out)
+	}
+}
