@@ -9,3 +9,5 @@ tmp_dir = "tmp"
   poll = true
   poll_interval = 500
   delay = 500
+  send_interrupt = true
+  kill_delay = "500ms"
