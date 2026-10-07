@@ -149,3 +149,18 @@ func (f *fx) requireUpdatedAtTouched(table string, id int64, setClause string) {
 		f.t.Fatalf("%s.updated_at did not advance: before=%s after=%s", table, before, after)
 	}
 }
+
+// tryPlan inserts a plan and returns the error (for violation tests).
+func (f *fx) tryPlan(studentID int64, start, end, status string) error {
+	return f.exec(
+		`INSERT INTO study_plans (student_id, start_date, end_date, status) VALUES ($1, $2, $3, $4)`,
+		studentID, day(start), day(end), status)
+}
+
+// plan inserts a plan that must be valid and returns its id.
+func (f *fx) plan(studentID int64, start, end, status string) int64 {
+	f.t.Helper()
+	return f.insertID(
+		`INSERT INTO study_plans (student_id, start_date, end_date, status) VALUES ($1, $2, $3, $4) RETURNING id`,
+		studentID, day(start), day(end), status)
+}

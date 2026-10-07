@@ -48,6 +48,19 @@ type StudentSession struct {
 	CreatedAt pgtype.Timestamptz
 }
 
+type StudyPlan struct {
+	ID             int64
+	StudentID      int64
+	StartDate      pgtype.Date
+	EndDate        pgtype.Date
+	Status         string
+	PreviousPlanID pgtype.Int8
+	ActivatedAt    pgtype.Timestamptz
+	CompletedAt    pgtype.Timestamptz
+	CreatedAt      pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
+}
+
 type Subject struct {
 	ID            int64
 	StudentID     int64
