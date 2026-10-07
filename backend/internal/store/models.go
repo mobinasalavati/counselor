@@ -8,6 +8,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AiGeneration struct {
+	ID               int64
+	PlanID           pgtype.Int8
+	Purpose          string
+	Model            string
+	PromptTokens     pgtype.Int4
+	CompletionTokens pgtype.Int4
+	Status           string
+	Error            pgtype.Text
+	CreatedAt        pgtype.Timestamptz
+}
+
 type Counselor struct {
 	ID           int64
 	Email        string
@@ -32,6 +44,30 @@ type DailyReport struct {
 	Note       pgtype.Text
 	CreatedAt  pgtype.Timestamptz
 	UpdatedAt  pgtype.Timestamptz
+}
+
+type PlanAnalysis struct {
+	PlanID               int64
+	OverallCompletionPct pgtype.Numeric
+	AdherencePct         pgtype.Numeric
+	ReportedDays         int32
+	PlanDays             int32
+	AiSummary            pgtype.Text
+	AiStatus             string
+	AiError              pgtype.Text
+	GeneratedAt          pgtype.Timestamptz
+	RegeneratedCount     int32
+}
+
+type PlanSubjectAnalysis struct {
+	PlanID         int64
+	SubjectID      int64
+	CompletionPct  pgtype.Numeric
+	ScorePct       pgtype.Numeric
+	AttemptedTotal int32
+	Trend          string
+	Priority       string
+	AiNotes        pgtype.Text
 }
 
 type Student struct {
