@@ -2,6 +2,7 @@ package database_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -28,6 +29,35 @@ func TestMigrate_AppliesBaselineAndIsIdempotent(t *testing.T) {
 	defer pool.Close()
 
 	assertCount(t, pool, "SELECT count(*) FROM pg_extension WHERE extname = 'btree_gist'", 1)
+	assertCount(t, pool, "SELECT count(*) FROM goose_db_version WHERE version_id = 1", 1)
+}
+
+func TestMigrate_ConcurrentCallsApplyOnce(t *testing.T) {
+	ctx := context.Background()
+	dbURL := testdb.NewEmpty(t)
+
+	const workers = 4
+	errs := make([]error, workers)
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			errs[i] = database.Migrate(ctx, dbURL)
+		}(i)
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Errorf("concurrent migrate #%d: %v", i, err)
+		}
+	}
+
+	pool, err := database.NewPool(ctx, dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
 	assertCount(t, pool, "SELECT count(*) FROM goose_db_version WHERE version_id = 1", 1)
 }
 

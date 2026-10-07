@@ -17,6 +17,7 @@ import (
 
 // NewEmpty creates an empty database and returns its connection URL.
 // The database is dropped when the test finishes.
+// TEST_DATABASE_URL must be a postgres:// URL (not a key=value DSN).
 func NewEmpty(t testing.TB) string {
 	t.Helper()
 	adminURL := os.Getenv("TEST_DATABASE_URL")

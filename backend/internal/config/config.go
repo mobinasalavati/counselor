@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +14,11 @@ import (
 // domainTimezone is fixed and non-configurable in V2 (spec §3-1).
 const domainTimezone = "Asia/Tehran"
 
+// maxAITimeoutSeconds bounds AI_TIMEOUT_SECONDS so the Duration conversion cannot overflow.
+const maxAITimeoutSeconds = 3600
+
+// Config holds the validated application settings. It contains secrets
+// (DatabaseURL, AIAPIKey) and must never be logged whole.
 type Config struct {
 	HTTPAddr            string
 	DatabaseURL         string
@@ -51,7 +57,8 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		return b
 	}
-	positiveInt := func(key string, def int) int {
+	// boundedInt parses an integer in [1, max]; max keeps callers safe from overflow.
+	boundedInt := func(key string, def, max int) int {
 		v := str(key, "")
 		if v == "" {
 			return def
@@ -61,8 +68,13 @@ func Load(getenv func(string) string) (Config, error) {
 			errs = append(errs, fmt.Errorf("%s: %q is not a positive integer", key, v))
 			return def
 		}
+		if n > max {
+			errs = append(errs, fmt.Errorf("%s: %d exceeds the maximum of %d", key, n, max))
+			return def
+		}
 		return n
 	}
+	positiveInt := func(key string, def int) int { return boundedInt(key, def, math.MaxInt32) }
 
 	cfg := Config{
 		HTTPAddr:            str("HTTP_ADDR", ":8080"),
@@ -71,7 +83,7 @@ func Load(getenv func(string) string) (Config, error) {
 		AIBaseURL:           str("AI_BASE_URL", "https://api.openai.com/v1"),
 		AIAPIKey:            str("AI_API_KEY", ""),
 		AIModel:             str("AI_MODEL", "gpt-4.1-mini"),
-		AITimeout:           time.Duration(positiveInt("AI_TIMEOUT_SECONDS", 90)) * time.Second,
+		AITimeout:           time.Duration(boundedInt("AI_TIMEOUT_SECONDS", 90, maxAITimeoutSeconds)) * time.Second,
 		AppTimezone:         str("APP_TIMEZONE", domainTimezone),
 		ReportBackfillDays:  positiveInt("REPORT_BACKFILL_DAYS", 7),
 		TrendMinAttempted:   positiveInt("TREND_MIN_ATTEMPTED", 20),
@@ -89,5 +101,8 @@ func Load(getenv func(string) string) (Config, error) {
 		cfg.Location = loc
 	}
 
-	return cfg, errors.Join(errs...)
+	if len(errs) > 0 {
+		return Config{}, errors.Join(errs...)
+	}
+	return cfg, nil
 }

@@ -101,3 +101,68 @@ func TestLoad_TehranLocationOffset(t *testing.T) {
 		t.Errorf("got %v, want 2026-01-02 00:30 in Tehran", local)
 	}
 }
+
+func TestLoad_AITimeoutUpperBound(t *testing.T) {
+	_, err := config.Load(env(map[string]string{"DATABASE_URL": "postgres://x", "AI_TIMEOUT_SECONDS": "99999999999"}))
+	if err == nil || !strings.Contains(err.Error(), "AI_TIMEOUT_SECONDS") {
+		t.Fatalf("want error naming AI_TIMEOUT_SECONDS, got %v", err)
+	}
+
+	cfg, err := config.Load(env(map[string]string{"DATABASE_URL": "postgres://x", "AI_TIMEOUT_SECONDS": "3600"}))
+	if err != nil {
+		t.Fatalf("3600 must be accepted: %v", err)
+	}
+	if cfg.AITimeout != time.Hour {
+		t.Errorf("AITimeout = %v", cfg.AITimeout)
+	}
+}
+
+func TestLoad_ErrorReturnsZeroConfig(t *testing.T) {
+	cfg, err := config.Load(env(map[string]string{"DATABASE_URL": "postgres://x", "REPORT_BACKFILL_DAYS": "nope"}))
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if cfg.Location != nil || cfg.DatabaseURL != "" {
+		t.Errorf("Config must be zero on error, got %+v", cfg)
+	}
+}
+
+func TestLoad_TrimsWhitespace(t *testing.T) {
+	if _, err := config.Load(env(map[string]string{"DATABASE_URL": "   "})); err == nil {
+		t.Error("whitespace-only DATABASE_URL must be an error")
+	}
+	cfg, err := config.Load(env(map[string]string{"DATABASE_URL": "postgres://x", "HTTP_ADDR": " :9999 "}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HTTPAddr != ":9999" {
+		t.Errorf("HTTPAddr = %q", cfg.HTTPAddr)
+	}
+}
+
+func TestLoad_ExplicitTimezoneAccepted(t *testing.T) {
+	cfg, err := config.Load(env(map[string]string{"DATABASE_URL": "postgres://x", "APP_TIMEZONE": "Asia/Tehran"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Location == nil || cfg.Location.String() != "Asia/Tehran" {
+		t.Errorf("Location = %v", cfg.Location)
+	}
+}
+
+func TestLoad_NegativeBackfillDaysRejected(t *testing.T) {
+	_, err := config.Load(env(map[string]string{"DATABASE_URL": "postgres://x", "REPORT_BACKFILL_DAYS": "-1"}))
+	if err == nil || !strings.Contains(err.Error(), "REPORT_BACKFILL_DAYS") {
+		t.Fatalf("want error naming REPORT_BACKFILL_DAYS, got %v", err)
+	}
+}
+
+func TestLoad_BooleanOneIsTrue(t *testing.T) {
+	cfg, err := config.Load(env(map[string]string{"DATABASE_URL": "postgres://x", "SESSION_COOKIE_SECURE": "1"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.SessionCookieSecure {
+		t.Error("SESSION_COOKIE_SECURE=1 must parse as true")
+	}
+}
