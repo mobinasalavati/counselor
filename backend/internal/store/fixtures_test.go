@@ -164,3 +164,49 @@ func (f *fx) plan(studentID int64, start, end, status string) int64 {
 		`INSERT INTO study_plans (student_id, start_date, end_date, status) VALUES ($1, $2, $3, $4) RETURNING id`,
 		studentID, day(start), day(end), status)
 }
+
+// world is the smallest valid ownership chain: counselor -> student -> subject, plus an active plan.
+type world struct{ counselor, student, subject, plan int64 }
+
+func (f *fx) world() world {
+	f.t.Helper()
+	c := f.counselor()
+	s := f.student(c)
+	return world{
+		counselor: c,
+		student:   s,
+		subject:   f.subject(s, "math"),
+		plan:      f.plan(s, "2026-01-01", "2026-01-14", "active"),
+	}
+}
+
+// task inserts a valid task. taskType 'study' needs a non-question unit; 'test' needs 'question'.
+func (f *fx) task(planID, studentID, subjectID int64, taskType, unit string) int64 {
+	f.t.Helper()
+	return f.insertID(
+		`INSERT INTO tasks (plan_id, student_id, subject_id, title, task_type, target_value, unit)
+		 VALUES ($1, $2, $3, 'task', $4, 10, $5) RETURNING id`,
+		planID, studentID, subjectID, taskType, unit)
+}
+
+func (f *fx) report(planID, studentID int64, date string) int64 {
+	f.t.Helper()
+	return f.insertID(
+		`INSERT INTO daily_reports (plan_id, student_id, report_date) VALUES ($1, $2, $3) RETURNING id`,
+		planID, studentID, day(date))
+}
+
+func (f *fx) studyProgress(taskID, planID, reportID int64) int64 {
+	f.t.Helper()
+	return f.insertID(
+		`INSERT INTO task_progress (plan_id, task_id, daily_report_id, amount) VALUES ($1, $2, $3, 2) RETURNING id`,
+		planID, taskID, reportID)
+}
+
+func (f *fx) testProgress(taskID, planID, reportID int64) int64 {
+	f.t.Helper()
+	return f.insertID(
+		`INSERT INTO task_progress (plan_id, task_id, daily_report_id, correct_count, wrong_count, blank_count)
+		 VALUES ($1, $2, $3, 5, 2, 1) RETURNING id`,
+		planID, taskID, reportID)
+}

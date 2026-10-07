@@ -24,6 +24,16 @@ type CounselorSession struct {
 	CreatedAt   pgtype.Timestamptz
 }
 
+type DailyReport struct {
+	ID         int64
+	PlanID     int64
+	StudentID  int64
+	ReportDate pgtype.Date
+	Note       pgtype.Text
+	CreatedAt  pgtype.Timestamptz
+	UpdatedAt  pgtype.Timestamptz
+}
+
 type Student struct {
 	ID                int64
 	CounselorID       int64
@@ -69,6 +79,34 @@ type Subject struct {
 	Resource      pgtype.Text
 	Note          pgtype.Text
 	IsArchived    bool
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+}
+
+type Task struct {
+	ID          int64
+	PlanID      int64
+	StudentID   int64
+	SubjectID   int64
+	Title       string
+	TaskType    string
+	TargetValue pgtype.Numeric
+	Unit        string
+	Weight      int32
+	Source      string
+	CreatedAt   pgtype.Timestamptz
+	UpdatedAt   pgtype.Timestamptz
+}
+
+type TaskProgress struct {
+	ID            int64
+	PlanID        int64
+	TaskID        int64
+	DailyReportID int64
+	Amount        pgtype.Numeric
+	CorrectCount  pgtype.Int4
+	WrongCount    pgtype.Int4
+	BlankCount    pgtype.Int4
 	CreatedAt     pgtype.Timestamptz
 	UpdatedAt     pgtype.Timestamptz
 }
