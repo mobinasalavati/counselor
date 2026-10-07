@@ -1,6 +1,6 @@
 # Phase 1 — Project Foundation Implementation Plan
 
-> phased-delivery: stage=phase-plan phase=1 roadmap=docs/superpowers/plans/2026-10-07-exam-counselor-assistant-roadmap.md
+> phased-delivery: stage=phase-plan phase=1 roadmap=docs/superpowers/plans/2026-10-07-exam-counselor-assistant-roadmap.md planning_baseline=2d8915ed93666bfa77200644cf63ab89800d1c7b
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
