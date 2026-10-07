@@ -3,3 +3,59 @@
 //   sqlc v1.27.0
 
 package store
+
+import (
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+type Counselor struct {
+	ID           int64
+	Email        string
+	PasswordHash string
+	Name         string
+	CreatedAt    pgtype.Timestamptz
+	UpdatedAt    pgtype.Timestamptz
+}
+
+type CounselorSession struct {
+	TokenHash   []byte
+	CounselorID int64
+	ExpiresAt   pgtype.Timestamptz
+	CreatedAt   pgtype.Timestamptz
+}
+
+type Student struct {
+	ID                int64
+	CounselorID       int64
+	Name              string
+	Track             string
+	Grade             string
+	TargetRank        pgtype.Int4
+	ExamDate          pgtype.Date
+	AccessToken       string
+	PinHash           string
+	FailedPinAttempts int32
+	PinLockedUntil    pgtype.Timestamptz
+	IsArchived        bool
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+}
+
+type StudentSession struct {
+	TokenHash []byte
+	StudentID int64
+	ExpiresAt pgtype.Timestamptz
+	CreatedAt pgtype.Timestamptz
+}
+
+type Subject struct {
+	ID            int64
+	StudentID     int64
+	Name          string
+	BaselineLevel string
+	Resource      pgtype.Text
+	Note          pgtype.Text
+	IsArchived    bool
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+}
