@@ -1,0 +1,22 @@
+:root {
+  font-family: 'Vazirmatn', system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  line-height: 1.7;
+}
+
+.shell {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+}
+
+[data-state='ok'] {
+  color: #0a7a3d;
+}
+
+[data-state='down'] {
+  color: #b42318;
+}
