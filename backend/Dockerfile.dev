@@ -1,0 +1,5 @@
+FROM golang:1.25
+# Pinned: air >= v1.67.2 requires Go 1.26; keep Go 1.25 until the toolchain is bumped deliberately.
+RUN go install github.com/air-verse/air@v1.67.0
+WORKDIR /app
+CMD ["air", "-c", ".air.toml"]
