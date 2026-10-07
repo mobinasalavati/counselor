@@ -11,7 +11,7 @@ Milestone: A containerized development environment runs the backend, database, a
 Milestone: The full database schema is created through versioned migrations, with every integrity rule enforced by the database itself and proven by tests that deliberately violate each one.
 
 ### Phase 3 — Authentication and Access Security
-Milestone: Counselors and students can sign in securely with session-based access, and the student PIN protections, rate limits, and ownership-scoped authorization are all enforced and tested.
+Milestone: Counselors and students can sign in securely with session-based access, and the student PIN protections, rate limits, and ownership-scoped authorization are all enforced and tested. Carry-over from Phase 1 review: before any `c.ClientIP()`-based rate limiting or lockout, configure Gin trusted proxies (`SetTrustedProxies`, e.g. a `TRUSTED_PROXIES` setting) so a client-supplied `X-Forwarded-For` cannot spoof the IP.
 
 ### Phase 4 — Students, Subjects, and Plan Lifecycle
 Milestone: A counselor can create students and their subjects, build plans with tasks in batches, and move plans through approve, cancel, and delete under the spec's state rules.
