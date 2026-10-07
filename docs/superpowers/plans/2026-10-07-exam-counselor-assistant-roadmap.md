@@ -26,10 +26,10 @@ Milestone: All progress, score, adherence, trend, priority, and status-color cal
 Milestone: The counselor can run the entire manage-and-review workflow in a Persian, right-to-left interface with Jalali dates, using the dashboard, plan editor, and analysis views.
 
 ### Phase 8 — Student Web App
-Milestone: A student can open their private link, enter their PIN, see their current plan with progress, and file daily reports from a simple mobile-friendly interface.
+Milestone: A student can open their private link, enter their PIN, see their current plan with progress, and file daily reports from a simple mobile-friendly interface. Carry-over from Phase 1 review: nginx currently proxies every `/s/` request to the backend, which has no such routes, so `GET /s/<token>` returns a JSON 404 today. Decide the routing here (preferred: nginx serves the SPA for `GET /s/<token>` and proxies only the PIN-verify/logout POSTs to the backend, with `Referrer-Policy: no-referrer` on the SPA response too), and keep `/s/` out of nginx access logs.
 
 ### Phase 9 — LLM Integration
 Milestone: Qualitative analysis notes, next-plan drafts, and Copy Message are generated through the AI provider with bounded outputs, usage tracking, and graceful fallback when the service is unavailable. This phase is ordered late because it depends on the open VPS location and AI provider decision (spec §8-8).
 
 ### Phase 10 — Production Deployment and Launch Readiness
-Milestone: The system is deployed on the chosen VPS with TLS, structured logging, and tested off-site nightly backups, and a full end-to-end smoke test passes so the counselor can begin real weekly use.
+Milestone: The system is deployed on the chosen VPS with TLS, structured logging, and tested off-site nightly backups, and a full end-to-end smoke test passes so the counselor can begin real weekly use. Carry-over from Phase 1 review: add TLS plus HSTS, CSP, `X-Content-Type-Options` and frame-ancestors headers via one server-level header snippet; Cache-Control (immutable for `/assets/`, no-cache for `index.html`) and a 404 for missing assets instead of the SPA fallback; pin base image tags (golang, nginx, node, postgres, distroless) to minor versions; compose hardening (`no-new-privileges`, `cap_drop`, read-only backend, memory limits); an `environment:` allowlist for the backend instead of `env_file`; make the nginx upstream port follow `HTTP_ADDR`.
