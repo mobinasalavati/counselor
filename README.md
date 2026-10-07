@@ -56,7 +56,7 @@ Commit the regenerated `backend/internal/store/`; CI fails if it is stale.
 
 ## Production-like stack
 
-Create a separate production `.env` (do not reuse the dev one). Starting from `.env.example`, change:
+On the deployment host, create a production `.env` (never reuse the dev one; both compose files read `./.env`, so do not run the prod-like stack from a checkout whose `.env` you use for development). Starting from `.env.example`, change:
 
 - a strong `POSTGRES_PASSWORD`, and the same password inside `DATABASE_URL`
 - remove `TEST_DATABASE_URL`
