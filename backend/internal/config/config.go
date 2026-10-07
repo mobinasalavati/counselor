@@ -1,0 +1,93 @@
+// Package config loads and validates the environment variables of spec §11-1.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+	_ "time/tzdata" // distroless/static ships no zoneinfo; embed it so LoadLocation works there.
+)
+
+// domainTimezone is fixed and non-configurable in V2 (spec §3-1).
+const domainTimezone = "Asia/Tehran"
+
+type Config struct {
+	HTTPAddr            string
+	DatabaseURL         string
+	SessionCookieSecure bool
+	AIBaseURL           string
+	AIAPIKey            string
+	AIModel             string
+	AITimeout           time.Duration
+	AppTimezone         string
+	Location            *time.Location
+	ReportBackfillDays  int
+	TrendMinAttempted   int
+	TrendDeltaThreshold int
+}
+
+// Load reads configuration through getenv (os.Getenv in production) and
+// reports every invalid value at once, not just the first.
+func Load(getenv func(string) string) (Config, error) {
+	var errs []error
+
+	str := func(key, def string) string {
+		if v := strings.TrimSpace(getenv(key)); v != "" {
+			return v
+		}
+		return def
+	}
+	boolean := func(key string, def bool) bool {
+		v := str(key, "")
+		if v == "" {
+			return def
+		}
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %q is not a boolean", key, v))
+			return def
+		}
+		return b
+	}
+	positiveInt := func(key string, def int) int {
+		v := str(key, "")
+		if v == "" {
+			return def
+		}
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			errs = append(errs, fmt.Errorf("%s: %q is not a positive integer", key, v))
+			return def
+		}
+		return n
+	}
+
+	cfg := Config{
+		HTTPAddr:            str("HTTP_ADDR", ":8080"),
+		DatabaseURL:         str("DATABASE_URL", ""),
+		SessionCookieSecure: boolean("SESSION_COOKIE_SECURE", true),
+		AIBaseURL:           str("AI_BASE_URL", "https://api.openai.com/v1"),
+		AIAPIKey:            str("AI_API_KEY", ""),
+		AIModel:             str("AI_MODEL", "gpt-4.1-mini"),
+		AITimeout:           time.Duration(positiveInt("AI_TIMEOUT_SECONDS", 90)) * time.Second,
+		AppTimezone:         str("APP_TIMEZONE", domainTimezone),
+		ReportBackfillDays:  positiveInt("REPORT_BACKFILL_DAYS", 7),
+		TrendMinAttempted:   positiveInt("TREND_MIN_ATTEMPTED", 20),
+		TrendDeltaThreshold: positiveInt("TREND_DELTA_THRESHOLD", 10),
+	}
+
+	if cfg.DatabaseURL == "" {
+		errs = append(errs, errors.New("DATABASE_URL is required"))
+	}
+	if cfg.AppTimezone != domainTimezone {
+		errs = append(errs, fmt.Errorf("APP_TIMEZONE must be %s in V2, got %q", domainTimezone, cfg.AppTimezone))
+	} else if loc, err := time.LoadLocation(cfg.AppTimezone); err != nil {
+		errs = append(errs, fmt.Errorf("APP_TIMEZONE: %w", err))
+	} else {
+		cfg.Location = loc
+	}
+
+	return cfg, errors.Join(errs...)
+}
