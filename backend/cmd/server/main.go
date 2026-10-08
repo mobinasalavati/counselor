@@ -13,6 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"konkoor/internal/auth"
 	"konkoor/internal/config"
 	"konkoor/internal/database"
 	"konkoor/internal/httpapi"
@@ -22,6 +23,10 @@ func main() {
 	// `server healthcheck` is used by the Docker HEALTHCHECK: the distroless image has no curl/shell.
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		os.Exit(healthcheck())
+	}
+
+	if len(os.Args) > 1 && os.Args[1] == "create-counselor" {
+		os.Exit(createCounselorCmd(os.Args[2:]))
 	}
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
@@ -52,9 +57,38 @@ func run(logger *slog.Logger) error {
 	}
 	defer pool.Close()
 
+	authSvc, err := auth.New(pool, auth.Options{})
+	if err != nil {
+		return err
+	}
+	for _, w := range proxyWarnings(cfg.TrustedProxies) {
+		logger.Warn(w)
+	}
+
+	// Expired sessions are deleted hourly (indexes: migration 00007). The loop stops when ctx is
+	// cancelled (signal) or run returns; this defer is registered after pool.Close's, so it runs
+	// first and waits for the goroutine, which guarantees no purge query touches a closed pool.
+	purgeCtx, cancelPurge := context.WithCancel(ctx)
+	purgeDone := make(chan struct{})
+	go func() {
+		defer close(purgeDone)
+		authSvc.RunPurgeLoop(purgeCtx, logger, sessionPurgeInterval)
+	}()
+	defer func() {
+		cancelPurge()
+		<-purgeDone
+	}()
+
 	srv := &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(httpapi.Deps{Logger: logger, DB: pool}),
+		Addr: cfg.HTTPAddr,
+		Handler: httpapi.NewRouter(httpapi.Deps{
+			Logger:         logger,
+			DB:             pool,
+			Auth:           authSvc,
+			CookieSecure:   cfg.SessionCookieSecure,
+			TrustedProxies: cfg.TrustedProxies,
+			AllowedOrigins: cfg.AllowedOrigins,
+		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      130 * time.Second, // above nginx's 120s proxy_read_timeout for LLM calls (spec §8-5)

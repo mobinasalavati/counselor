@@ -56,7 +56,23 @@ Commit the regenerated `backend/internal/store/`; CI fails if it is stale.
 
 ### Schema and integrity tests
 
-The full data model (spec §5-1) lives in `backend/db/migrations/00002`..`00006`. Every integrity rule has a test in `backend/internal/store/*_schema_test.go` and `integrity_triggers_test.go` that deliberately violates it and asserts the PostgreSQL SQLSTATE and constraint name, so constraint names are part of the contract: if you rename one, update its test. `backend/internal/database/migrations_test.go` checks the exact table list and that every migration rolls back and re-applies cleanly. Add a violation test next to any new constraint you introduce.
+The full data model (spec §5-1) lives in `backend/db/migrations/00002`..`00007`. Every integrity rule has a test in `backend/internal/store/*_schema_test.go` and `integrity_triggers_test.go` that deliberately violates it and asserts the PostgreSQL SQLSTATE and constraint name, so constraint names are part of the contract: if you rename one, update its test. `backend/internal/database/migrations_test.go` checks the exact table list and that every migration rolls back and re-applies cleanly. Add a violation test next to any new constraint you introduce.
+
+## Authentication and access security
+
+- **Create the counselor account** (there is no signup form). The password (10-72 bytes) is read from stdin so it never appears in `ps` or a compose file:
+
+  ```bash
+  printf '%s\n' 'a-long-password' | docker compose -f docker-compose.dev.yml run --rm -T backend \
+    go run ./cmd/server create-counselor you@example.com "Your Name"
+  # prod-like stack: ... docker compose exec -T backend /server create-counselor you@example.com "Your Name"
+  ```
+
+- **Sessions:** opaque 32-byte tokens in `HttpOnly; SameSite=Lax; Path=/` cookies (`cs_session` counselor, `st_session` student, 30 days; `Secure` follows `SESSION_COOKIE_SECURE`). Only the SHA-256 of a token is stored; logout deletes the row. Expired rows are purged hourly.
+- **CSRF:** every request other than GET/HEAD/OPTIONS must carry an `Origin` header that matches the request host or `ALLOWED_ORIGINS`; a missing or `null` Origin is rejected with `403 origin_not_allowed`. Browsers do this automatically; scripts using curl must add `-H 'Origin: http://localhost:8080'`.
+- **Client IP and `TRUSTED_PROXIES`:** the backend trusts `X-Forwarded-For` only from the IPs/CIDRs in `TRUSTED_PROXIES` (empty = trust nobody, and the server logs a warning at startup). Behind nginx you must list the nginx container's network. Two misconfigurations are dangerous: leaving it empty behind a proxy makes every client share the proxy's address, so the per-client limits (login 5/min, verify-pin 60/min) turn into a global lockout; listing `0.0.0.0/0` or `::/0` (also warned about at startup) lets any client spoof `X-Forwarded-For` and bypass them. The `.env.example` value covers the private Docker ranges for development; in production narrow it to the nginx subnet.
+- **Student PIN:** 5 failed attempts lock a student for 15 minutes (stored in `students.failed_pin_attempts` / `pin_locked_until`, so it survives restarts). A counselor unlocks the student immediately by setting a new PIN (`POST /api/v1/students/:id/pin`) or by regenerating the link (`POST /api/v1/students/:id/regenerate-token`); both reset the counter and the lock and revoke the student's sessions. `verify-pin` is additionally limited to 10 requests/minute per access token regardless of IP, and 60 requests/minute per client address across all tokens.
+- **Rate limits** (spec §7-5): login 5/minute per client and 10/hour per email (a successful login clears the email counter), `verify-pin` as above, 120/minute per authenticated session. They are held in memory, so they reset when the backend restarts (the PIN lockout does not).
 
 ## Production-like stack
 
@@ -65,6 +81,7 @@ On the deployment host, create a production `.env` (never reuse the dev one; bot
 - a strong `POSTGRES_PASSWORD`, and the same password inside `DATABASE_URL`
 - remove `TEST_DATABASE_URL`
 - `SESSION_COOKIE_SECURE=true` once TLS is in place (Phase 10)
+- `TRUSTED_PROXIES` narrowed to the nginx subnet, and `ALLOWED_ORIGINS` without `http://localhost:5173` (see "Authentication and access security")
 
 ```bash
 docker compose up -d --build --wait
