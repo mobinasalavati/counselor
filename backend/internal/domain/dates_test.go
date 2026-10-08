@@ -1,0 +1,50 @@
+package domain_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"konkoor/internal/domain"
+)
+
+func TestParseDate_StrictFormatAndRange(t *testing.T) {
+	good := []string{"2026-10-08", "2000-01-01", "2100-12-31", "2028-02-29"}
+	for _, s := range good {
+		if _, ok := domain.ParseDate(s); !ok {
+			t.Errorf("%q should parse", s)
+		}
+	}
+	bad := []string{"", "2026-1-8", "2026-13-01", "2026-02-30", "1999-12-31", "2101-01-01",
+		" 2026-10-08", "2026-10-08T00:00:00Z", "08-10-2026", "2026/10/08", "2026-10-08\x00"}
+	for _, s := range bad {
+		if _, ok := domain.ParseDate(s); ok {
+			t.Errorf("%q should be rejected", s)
+		}
+	}
+}
+
+func TestDates_RoundTripAndNull(t *testing.T) {
+	d, _ := domain.ParseDate("2026-10-08")
+	pg := domain.PgDate(d)
+	if !pg.Valid || domain.DateString(pg) != "2026-10-08" {
+		t.Fatalf("round trip: %+v", pg)
+	}
+	if p := domain.DatePtr(pg); p == nil || *p != "2026-10-08" {
+		t.Fatalf("DatePtr = %v", p)
+	}
+	if domain.DatePtr(pgtype.Date{}) != nil {
+		t.Fatal("a NULL date must map to nil")
+	}
+}
+
+func TestDaysInclusive(t *testing.T) {
+	a := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	if n := domain.DaysInclusive(a, a); n != 1 {
+		t.Errorf("same day = %d", n)
+	}
+	if n := domain.DaysInclusive(a, a.AddDate(0, 0, 13)); n != 14 {
+		t.Errorf("two weeks = %d", n)
+	}
+}
