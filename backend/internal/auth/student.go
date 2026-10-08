@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"math/big"
 	"regexp"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -43,7 +45,10 @@ func (e *PinLockedError) Error() string {
 // bcrypt comparison. Unknown tokens, archived students and wrong PINs all return
 // ErrInvalidCredentials after the same bcrypt work.
 func (s *Service) VerifyStudentPin(ctx context.Context, accessToken, pin string) (string, error) {
-	if !ValidPin(pin) { // can never be correct, so it does not consume an attempt
+	// A malformed PIN can never be correct, and a token that is oversized or not valid
+	// text can never exist (and would make Postgres reject the query), so neither consumes
+	// an attempt or reaches the database. They take the same bcrypt time as any failure.
+	if !ValidPin(pin) || !plausibleAccessToken(accessToken) {
 		_ = secretMatches(s.dummyHash, pin)
 		return "", ErrInvalidCredentials
 	}
@@ -56,11 +61,14 @@ func (s *Service) VerifyStudentPin(ctx context.Context, accessToken, pin string)
 		// Only a student that exists, is not archived and is still locked (database clock)
 		// reveals the lock; everything else is indistinguishable from a wrong PIN.
 		lock, lerr := s.q.GetStudentPinLock(ctx, accessToken)
-		if lerr == nil && lock.Valid {
-			return "", &PinLockedError{Until: lock.Time}
+		if errors.Is(lerr, pgx.ErrNoRows) {
+			_ = secretMatches(s.dummyHash, pin)
+			return "", ErrInvalidCredentials
 		}
-		_ = secretMatches(s.dummyHash, pin)
-		return "", ErrInvalidCredentials
+		if lerr != nil {
+			return "", fmt.Errorf("get pin lock: %w", lerr)
+		}
+		return "", &PinLockedError{Until: lock.Time}
 	}
 	if err != nil {
 		return "", fmt.Errorf("reserve pin attempt: %w", err)
@@ -72,23 +80,41 @@ func (s *Service) VerifyStudentPin(ctx context.Context, accessToken, pin string)
 	if err != nil {
 		return "", err
 	}
-	// The session is bound to the credentials that were just verified: if the counselor
-	// replaced the PIN or access token (or the student was archived) while bcrypt was
-	// running, no row is inserted and the sign-in fails.
-	n, err := s.q.CreateStudentSession(ctx, store.CreateStudentSessionParams{
-		TokenHash: tokenHash, TtlSeconds: int32(SessionTTL.Seconds()),
-		StudentID: row.ID, PinHash: row.PinHash, AccessToken: accessToken,
+	// One transaction, so a failing reset cannot leave an orphan session. The reset runs
+	// first: its row lock serialises concurrent sign-ins of the same student (two
+	// FOR SHARE locks upgraded to UPDATE locks would deadlock). The session is bound to the
+	// credentials that were just verified: if the counselor replaced the PIN or access
+	// token (or the student was archived) while bcrypt was running, no row is inserted and
+	// the whole transaction, including the reset, is rolled back.
+	err = s.inTx(ctx, func(q *store.Queries) error {
+		if err := q.ResetPinAttempts(ctx, row.ID); err != nil {
+			return fmt.Errorf("reset pin attempts: %w", err)
+		}
+		n, err := q.CreateStudentSession(ctx, store.CreateStudentSessionParams{
+			TokenHash: tokenHash, TtlSeconds: int32(SessionTTL.Seconds()),
+			StudentID: row.ID, PinHash: row.PinHash, AccessToken: accessToken,
+		})
+		if err != nil {
+			return fmt.Errorf("create student session: %w", err)
+		}
+		if n == 0 {
+			return ErrInvalidCredentials
+		}
+		return nil
 	})
 	if err != nil {
-		return "", fmt.Errorf("create student session: %w", err)
-	}
-	if n == 0 {
-		return "", ErrInvalidCredentials
-	}
-	if err := s.q.ResetPinAttempts(ctx, row.ID); err != nil {
-		return "", fmt.Errorf("reset pin attempts: %w", err)
+		return "", err
 	}
 	return token, nil
+}
+
+// maxAccessTokenLen bounds what is sent to the database; real tokens are 43 characters.
+const maxAccessTokenLen = 128
+
+// plausibleAccessToken rejects values that cannot be a stored access token: too long, or
+// containing a NUL byte or invalid UTF-8 (which Postgres refuses to accept as text).
+func plausibleAccessToken(s string) bool {
+	return len(s) <= maxAccessTokenLen && utf8.ValidString(s) && !strings.ContainsRune(s, 0)
 }
 
 // StudentBySession resolves a cookie token; unknown, expired and archived-student sessions are ErrNoSession.

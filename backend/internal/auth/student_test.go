@@ -3,6 +3,7 @@ package auth_test
 import (
 	"errors"
 	"regexp"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -352,5 +353,27 @@ func TestRegenerateStudentToken(t *testing.T) {
 	}
 	if _, err := svc.VerifyStudentPin(ctx, newToken, "1234"); err != nil {
 		t.Errorf("new link must work: %v", err)
+	}
+}
+
+func TestVerifyStudentPin_ImpossibleAccessTokensAreInvalidCredentialsWithoutTouchingStudents(t *testing.T) {
+	svc, pool := newService(t)
+	cid := seedCounselor(t, svc, "a@example.test").ID
+	insertStudent(t, pool, cid, "tok-1", "1234")
+
+	for name, tok := range map[string]string{
+		"NUL byte":     "tok-1\x00x",
+		"invalid utf8": "tok-\xff\xfe",
+		"1000 chars":   strings.Repeat("a", 1000),
+	} {
+		if _, err := svc.VerifyStudentPin(ctx, tok, "1234"); !errors.Is(err, auth.ErrInvalidCredentials) {
+			t.Errorf("%s: err = %v, want ErrInvalidCredentials", name, err)
+		}
+	}
+	if n := count(t, pool, `SELECT failed_pin_attempts FROM students`); n != 0 {
+		t.Errorf("failed_pin_attempts = %d, want 0", n)
+	}
+	if _, err := svc.VerifyStudentPin(ctx, "tok-1", "1234"); err != nil {
+		t.Fatalf("real token must still work: %v", err)
 	}
 }
