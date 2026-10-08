@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -164,5 +165,48 @@ func TestLoad_BooleanOneIsTrue(t *testing.T) {
 	}
 	if !cfg.SessionCookieSecure {
 		t.Error("SESSION_COOKIE_SECURE=1 must parse as true")
+	}
+}
+
+func TestLoad_ProxyAndOriginDefaultsTrustNothing(t *testing.T) {
+	cfg, err := config.Load(env(map[string]string{"DATABASE_URL": "postgres://x"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.TrustedProxies) != 0 || len(cfg.AllowedOrigins) != 0 {
+		t.Errorf("defaults must be empty: %v %v", cfg.TrustedProxies, cfg.AllowedOrigins)
+	}
+}
+
+func TestLoad_ProxyAndOriginParsing(t *testing.T) {
+	cfg, err := config.Load(env(map[string]string{
+		"DATABASE_URL":    "postgres://x",
+		"TRUSTED_PROXIES": " 172.16.0.0/12, 10.0.0.1 ,",
+		"ALLOWED_ORIGINS": "http://localhost:5173, https://App.Example.com/",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"172.16.0.0/12", "10.0.0.1"}; !slices.Equal(cfg.TrustedProxies, want) {
+		t.Errorf("TrustedProxies = %v, want %v", cfg.TrustedProxies, want)
+	}
+	if want := []string{"http://localhost:5173", "https://app.example.com"}; !slices.Equal(cfg.AllowedOrigins, want) {
+		t.Errorf("AllowedOrigins = %v, want %v", cfg.AllowedOrigins, want)
+	}
+}
+
+func TestLoad_RejectsMalformedProxyAndOrigin(t *testing.T) {
+	_, err := config.Load(env(map[string]string{
+		"DATABASE_URL":    "postgres://x",
+		"TRUSTED_PROXIES": "not-an-ip",
+		"ALLOWED_ORIGINS": "localhost:5173",
+	}))
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	for _, want := range []string{"TRUSTED_PROXIES", "ALLOWED_ORIGINS"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q should mention %s", err, want)
+		}
 	}
 }

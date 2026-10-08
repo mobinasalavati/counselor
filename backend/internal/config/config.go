@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/netip"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +34,8 @@ type Config struct {
 	ReportBackfillDays  int
 	TrendMinAttempted   int
 	TrendDeltaThreshold int
+	TrustedProxies      []string // IPs/CIDRs whose X-Forwarded-For is trusted; empty = trust none
+	AllowedOrigins      []string // extra browser origins allowed on mutating requests (same-host is always allowed)
 }
 
 // Load reads configuration through getenv (os.Getenv in production) and
@@ -75,6 +79,15 @@ func Load(getenv func(string) string) (Config, error) {
 		return n
 	}
 	positiveInt := func(key string, def int) int { return boundedInt(key, def, math.MaxInt32) }
+	list := func(key string) []string {
+		var out []string
+		for _, p := range strings.Split(getenv(key), ",") {
+			if p = strings.TrimSpace(p); p != "" {
+				out = append(out, p)
+			}
+		}
+		return out
+	}
 
 	cfg := Config{
 		HTTPAddr:            str("HTTP_ADDR", ":8080"),
@@ -88,6 +101,25 @@ func Load(getenv func(string) string) (Config, error) {
 		ReportBackfillDays:  positiveInt("REPORT_BACKFILL_DAYS", 7),
 		TrendMinAttempted:   positiveInt("TREND_MIN_ATTEMPTED", 20),
 		TrendDeltaThreshold: positiveInt("TREND_DELTA_THRESHOLD", 10),
+	}
+
+	for _, p := range list("TRUSTED_PROXIES") {
+		if _, err := netip.ParsePrefix(p); err != nil {
+			if _, err2 := netip.ParseAddr(p); err2 != nil {
+				errs = append(errs, fmt.Errorf("TRUSTED_PROXIES: %q is not an IP address or CIDR", p))
+				continue
+			}
+		}
+		cfg.TrustedProxies = append(cfg.TrustedProxies, p)
+	}
+	for _, o := range list("ALLOWED_ORIGINS") {
+		u, err := url.Parse(o)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+			(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.User != nil {
+			errs = append(errs, fmt.Errorf("ALLOWED_ORIGINS: %q is not an origin such as https://example.com", o))
+			continue
+		}
+		cfg.AllowedOrigins = append(cfg.AllowedOrigins, strings.ToLower(u.Scheme+"://"+u.Host))
 	}
 
 	if cfg.DatabaseURL == "" {

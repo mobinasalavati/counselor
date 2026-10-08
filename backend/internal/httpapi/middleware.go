@@ -70,3 +70,14 @@ func Recovery(logger *slog.Logger) gin.HandlerFunc {
 		c.Next()
 	}
 }
+
+// maxBodyBytes bounds every request body; the largest legitimate payload (a plan with tasks) is far smaller.
+const maxBodyBytes = 64 << 10
+
+// BodyLimit makes reads past n bytes fail, so JSON binding returns an error instead of buffering.
+func BodyLimit(n int64) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, n)
+		c.Next()
+	}
+}
