@@ -135,3 +135,8 @@ func (s *Service) LogoutCounselor(ctx context.Context, token string) error {
 	}
 	return nil
 }
+
+// CanonicalEmail returns the normalized form of raw and whether it is an acceptable address.
+// The HTTP layer keys its per-email login limiter on it, so only addresses that could be a
+// real account consume limiter memory.
+func CanonicalEmail(raw string) (string, bool) { return validEmail(raw) }

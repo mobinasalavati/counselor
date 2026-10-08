@@ -5,13 +5,18 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+
+	"konkoor/internal/auth"
 )
 
 type Deps struct {
 	Logger         *slog.Logger
 	DB             Pinger
-	TrustedProxies []string // validated by config.Load; empty = trust no proxy
-	AllowedOrigins []string // extra allowed Origin values for mutating requests
+	TrustedProxies []string      // validated by config.Load; empty = trust no proxy
+	AllowedOrigins []string      // extra allowed Origin values for mutating requests
+	Auth           *auth.Service // nil disables all authentication routes
+	Limits         *Limits       // nil = production limits
+	CookieSecure   bool          // SESSION_COOKIE_SECURE
 }
 
 // NewRouter builds the engine. All API routes live under /api/v1 (spec §3-3).
@@ -29,5 +34,12 @@ func NewRouter(d Deps) *gin.Engine {
 
 	v1 := r.Group("/api/v1")
 	v1.GET("/healthz", HealthHandler(d.Logger, d.DB))
+	if d.Auth != nil {
+		limits := d.Limits
+		if limits == nil {
+			limits = NewLimits()
+		}
+		registerAuthRoutes(v1, d, limits)
+	}
 	return r
 }
