@@ -1,6 +1,7 @@
 package ratelimit_test
 
 import (
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -82,20 +83,60 @@ func TestReset_ClearsKey(t *testing.T) {
 	}
 }
 
-func TestAllow_FailsClosedAtMaxKeysAndRecoversAfterSweep(t *testing.T) {
+// When every key is blocked (at its limit) a new key must be denied: fail closed.
+func TestAllow_FailsClosedWhenEveryKeyIsAtItsLimit(t *testing.T) {
 	c := newClock()
-	l := ratelimit.New(5, time.Minute, ratelimit.WithClock(c.Now), ratelimit.WithMaxKeys(2))
+	l := ratelimit.New(1, time.Minute, ratelimit.WithClock(c.Now), ratelimit.WithMaxKeys(2))
 	l.Allow("a")
+	c.Advance(10 * time.Second)
 	l.Allow("b")
-	if ok, _ := l.Allow("c"); ok {
-		t.Fatal("a new key beyond the cap must be denied")
+	ok, retry := l.Allow("c")
+	if ok {
+		t.Fatal("a new key must be denied while every stored key is at its limit")
 	}
-	if ok, _ := l.Allow("a"); !ok {
-		t.Fatal("existing keys keep working at the cap")
+	// "a" is the first to leave the window, 50s from now; a window-long answer would mislead.
+	if retry != 50*time.Second {
+		t.Errorf("retryAfter = %v, want 50s (soonest slot to free up)", retry)
+	}
+	if ok, _ := l.Allow("a"); ok {
+		t.Fatal("a is at its limit and must stay blocked")
 	}
 	c.Advance(2 * time.Minute) // everything has expired, the sweep frees the slots
 	if ok, _ := l.Allow("c"); !ok {
 		t.Fatal("expired keys should be swept to make room")
+	}
+}
+
+// Keys that are not blocking anyone (below their limit) are evicted to admit a new key, so
+// attacker-chosen keys cannot lock real users out by filling the table.
+func TestAllow_EvictsNonBlockingKeyAtCap(t *testing.T) {
+	c := newClock()
+	const maxKeys = 50
+	l := ratelimit.New(3, time.Hour, ratelimit.WithClock(c.Now), ratelimit.WithMaxKeys(maxKeys))
+	for i := 0; i < maxKeys; i++ {
+		if ok, _ := l.Allow(fmt.Sprintf("junk-%d", i)); !ok {
+			t.Fatalf("junk key %d should be admitted", i)
+		}
+	}
+	for i := 0; i < 20; i++ {
+		if ok, _ := l.Allow(fmt.Sprintf("real-%d", i)); !ok {
+			t.Fatalf("new key %d must still be admitted by evicting a 1-hit key", i)
+		}
+	}
+}
+
+// Eviction pressure must never free a blocked key.
+func TestAllow_BlockedKeySurvivesEvictionPressure(t *testing.T) {
+	c := newClock()
+	const maxKeys = 50
+	l := ratelimit.New(2, time.Hour, ratelimit.WithClock(c.Now), ratelimit.WithMaxKeys(maxKeys))
+	l.Allow("victim")
+	l.Allow("victim") // now at its limit
+	for i := 0; i < 5*maxKeys; i++ {
+		l.Allow(fmt.Sprintf("junk-%d", i))
+	}
+	if ok, _ := l.Allow("victim"); ok {
+		t.Fatal("a key at its limit was evicted and got a fresh budget")
 	}
 }
 

@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -125,7 +126,9 @@ func TestMe_RequiresValidSession(t *testing.T) {
 	if rec := e.call(http.MethodGet, "/api/v1/auth/me", nil, withCookie("cs_session", "garbage")); rec.Code != http.StatusUnauthorized {
 		t.Errorf("garbage cookie: %d", rec.Code)
 	}
-	e.pool.Exec(t.Context(), `UPDATE counselor_sessions SET expires_at = now() - interval '1 second'`)
+	if _, err := e.pool.Exec(t.Context(), `UPDATE counselor_sessions SET expires_at = now() - interval '1 second'`); err != nil {
+		t.Fatal(err)
+	}
 	if rec := e.call(http.MethodGet, "/api/v1/auth/me", nil, withCookie("cs_session", token)); rec.Code != http.StatusUnauthorized {
 		t.Errorf("expired session: %d", rec.Code)
 	}
@@ -317,6 +320,142 @@ func TestLogout_NeedsAllowedOrigin(t *testing.T) {
 	}
 	if rec := e.call(http.MethodGet, "/api/v1/auth/me", nil, withCookie("cs_session", token)); rec.Code != http.StatusOK {
 		t.Errorf("session must survive a blocked logout: %d", rec.Code)
+	}
+}
+
+func TestSessions_HaveIndependentRateLimitBudgets(t *testing.T) {
+	e := newAuthEnv(t)
+	e.seedCounselor("a@example.test")
+	first := e.loginCounselor("a@example.test")
+	second := e.loginCounselor("a@example.test")
+	if first == second {
+		t.Fatal("two logins must yield two sessions")
+	}
+	for i := 1; i <= 120; i++ {
+		if rec := e.call(http.MethodGet, "/api/v1/auth/me", nil, withCookie("cs_session", first)); rec.Code != http.StatusOK {
+			t.Fatalf("request %d: %d", i, rec.Code)
+		}
+	}
+	if rec := e.call(http.MethodGet, "/api/v1/auth/me", nil, withCookie("cs_session", first)); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("first session should be limited, got %d", rec.Code)
+	}
+	if rec := e.call(http.MethodGet, "/api/v1/auth/me", nil, withCookie("cs_session", second)); rec.Code != http.StatusOK {
+		t.Fatalf("second session must have its own budget, got %d", rec.Code)
+	}
+}
+
+// A cookie that cannot be a session token is rejected without a database round trip. The
+// closed pool proves it: any query would turn the answer into a 500.
+func TestMalformedSessionCookieNeverReachesTheDatabase(t *testing.T) {
+	e := newAuthEnv(t)
+	e.pool.Close()
+	for name, v := range map[string]string{
+		"short":   "abc",
+		"long":    strings.Repeat("A", 4096),
+		"padding": strings.Repeat("A", 42) + "=",
+		"nul":     strings.Repeat("A", 42) + "\x00",
+	} {
+		rec := e.call(http.MethodGet, "/api/v1/auth/me", nil, withCookie("cs_session", v))
+		if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"code":"unauthenticated"`) {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
+		}
+	}
+	// a well-formed token does reach the database, which here fails
+	wellFormed := strings.Repeat("A", 43)
+	if rec := e.call(http.MethodGet, "/api/v1/auth/me", nil, withCookie("cs_session", wellFormed)); rec.Code != http.StatusInternalServerError {
+		t.Errorf("well-formed token with the database down: %d", rec.Code)
+	}
+}
+
+func TestLogout_MalformedCookieSkipsDatabaseButClearsCookie(t *testing.T) {
+	e := newAuthEnv(t)
+	e.pool.Close()
+	rec := e.call(http.MethodPost, "/api/v1/auth/logout", nil, withCookie("cs_session", "not-a-token"))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if c := cookieFrom(rec, "cs_session"); c == nil || c.MaxAge >= 0 {
+		t.Errorf("cookie should be cleared: %+v", c)
+	}
+}
+
+func TestLogout_ClearsCookieEvenWhenRevocationFails(t *testing.T) {
+	e := newAuthEnv(t)
+	e.pool.Close()
+	rec := e.call(http.MethodPost, "/api/v1/auth/logout", nil, withCookie("cs_session", strings.Repeat("A", 43)))
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("a failed revocation must be reported, got %d", rec.Code)
+	}
+	if c := cookieFrom(rec, "cs_session"); c == nil || c.MaxAge >= 0 {
+		t.Errorf("cookie must be cleared even when the DELETE fails: %+v", c)
+	}
+}
+
+func TestLogin_RejectsWrongTypesOversizedPasswordAndAcceptsLastDuplicateKey(t *testing.T) {
+	e := newAuthEnv(t)
+	e.seedCounselor("a@example.test")
+	expectValidation := func(name string, body any) {
+		t.Helper()
+		rec := e.call(http.MethodPost, "/api/v1/auth/login", body)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"validation_failed"`) {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
+		}
+		if len(rec.Result().Cookies()) != 0 {
+			t.Errorf("%s: no cookie expected", name)
+		}
+		e.clock.Advance(time.Minute) // stay clear of the per-IP limit
+	}
+	expectValidation("numeric email", json.RawMessage(`{"email":123,"password":"x"}`))
+	expectValidation("object password", json.RawMessage(`{"email":"a@example.test","password":{"a":1}}`))
+	expectValidation("null body", json.RawMessage(`null`))
+	expectValidation("129-byte password", loginBody("a@example.test", strings.Repeat("p", 129)))
+
+	// encoding/json keeps the last of duplicate keys; the handler must act on exactly that value
+	dup := json.RawMessage(`{"email":"other@example.test","email":"a@example.test","password":"` + testPassword + `"}`)
+	if rec := e.call(http.MethodPost, "/api/v1/auth/login", dup); rec.Code != http.StatusOK ||
+		!strings.Contains(rec.Body.String(), `"email":"a@example.test"`) {
+		t.Errorf("duplicate keys: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// failedLoginStatuses sends one wrong-password login per option set and returns the statuses.
+func failedLoginStatuses(e *authEnv, opts ...[]reqOpt) []int {
+	var codes []int
+	for _, o := range opts {
+		codes = append(codes, e.call(http.MethodPost, "/api/v1/auth/login", loginBody("a@example.test", "wrong password!!"), o...).Code)
+	}
+	return codes
+}
+
+func TestLogin_IPv6AddressesInOneSlash64ShareTheIPBudget(t *testing.T) {
+	e := newAuthEnv(t)
+	e.seedCounselor("a@example.test")
+	// five distinct addresses in 2001:db8:1:2::/64 spend the budget together
+	var attempts [][]reqOpt
+	for i := 1; i <= 6; i++ {
+		attempts = append(attempts, []reqOpt{fromIP(fmt.Sprintf("2001:db8:1:2::%x", i))})
+	}
+	codes := failedLoginStatuses(e, attempts...)
+	if codes[4] != http.StatusUnauthorized || codes[5] != http.StatusTooManyRequests {
+		t.Fatalf("statuses = %v, want the 6th address in the same /64 limited", codes)
+	}
+	// a different /64 is unaffected
+	if got := failedLoginStatuses(e, []reqOpt{fromIP("2001:db8:1:3::1")}); got[0] != http.StatusUnauthorized {
+		t.Fatalf("other /64 = %d, want its own budget", got[0])
+	}
+}
+
+func TestLogin_IPv4MappedIPv6SharesBudgetWithIPv4(t *testing.T) {
+	e := newAuthEnvWith(t, func(d *httpapi.Deps, _ *fakeClock) { d.TrustedProxies = []string{"10.0.0.0/8"} })
+	e.seedCounselor("a@example.test")
+	via := func(forwarded string) []reqOpt {
+		return []reqOpt{fromIP("10.1.2.3"), withHeader("X-Forwarded-For", forwarded)}
+	}
+	// a trusted proxy may relay the client address in either spelling; both are one client
+	codes := failedLoginStatuses(e, via("203.0.113.5"), via("::ffff:203.0.113.5"), via("203.0.113.5"),
+		via("::ffff:203.0.113.5"), via("203.0.113.5"), via("::ffff:203.0.113.5"))
+	if codes[4] != http.StatusUnauthorized || codes[5] != http.StatusTooManyRequests {
+		t.Fatalf("statuses = %v, want the mapped spelling to share the IPv4 budget", codes)
 	}
 }
 

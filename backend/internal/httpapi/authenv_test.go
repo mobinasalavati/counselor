@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -76,7 +77,9 @@ func newAuthEnvWith(t *testing.T, tweak func(d *httpapi.Deps, clock *fakeClock))
 
 type reqOpt func(*http.Request)
 
-func fromIP(ip string) reqOpt { return func(r *http.Request) { r.RemoteAddr = ip + ":4000" } }
+func fromIP(ip string) reqOpt {
+	return func(r *http.Request) { r.RemoteAddr = net.JoinHostPort(ip, "4000") }
+}
 func withHeader(k, v string) reqOpt {
 	return func(r *http.Request) { r.Header.Set(k, v) }
 }

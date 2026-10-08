@@ -70,13 +70,16 @@ func (a *authAPI) login(c *gin.Context) {
 
 // logout implements POST /api/v1/auth/logout: idempotent, always clears the cookie.
 func (a *authAPI) logout(c *gin.Context) {
-	if token, err := c.Cookie(CounselorCookie); err == nil && token != "" {
+	// Clear first: even if revoking fails below, the browser must drop the cookie.
+	clearSessionCookie(c, CounselorCookie, a.secure)
+	// Only a value shaped like an issued token can name a session; anything else is skipped
+	// without touching the database.
+	if token, err := c.Cookie(CounselorCookie); err == nil && auth.PlausibleToken(token) {
 		if err := a.svc.LogoutCounselor(c.Request.Context(), token); err != nil {
 			internalError(c, a.logger, err)
 			return
 		}
 	}
-	clearSessionCookie(c, CounselorCookie, a.secure)
 	c.Status(http.StatusNoContent)
 }
 

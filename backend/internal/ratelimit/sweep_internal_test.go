@@ -9,8 +9,8 @@ import (
 // mutex, which an attacker can use to burn CPU. Sweeps must be throttled.
 func TestAllow_SweepIsThrottledWhenFull(t *testing.T) {
 	now := time.Date(2026, 10, 8, 9, 0, 0, 0, time.UTC)
-	l := New(5, time.Minute, WithClock(func() time.Time { return now }), WithMaxKeys(1))
-	l.Allow("a")
+	l := New(1, time.Minute, WithClock(func() time.Time { return now }), WithMaxKeys(1))
+	l.Allow("a") // limit 1: a is now blocked, so it cannot be evicted for b
 
 	if ok, _ := l.Allow("b"); ok {
 		t.Fatal("b must be denied at the cap")

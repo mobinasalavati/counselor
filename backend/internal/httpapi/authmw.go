@@ -26,7 +26,8 @@ func NoStore() gin.HandlerFunc {
 func RequireCounselor(svc *auth.Service, l *Limits, logger *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token, err := c.Cookie(CounselorCookie)
-		if err != nil || token == "" {
+		// A value that cannot be a token we issued is rejected before any database work.
+		if err != nil || !auth.PlausibleToken(token) {
 			Unauthenticated(c)
 			return
 		}

@@ -3,7 +3,8 @@
 // Decision (Phase 3): in-memory rather than a database table. The system is a single
 // backend process, the security-critical PIN lockout is persisted in PostgreSQL, and a
 // restart merely resets a window. Memory is bounded: when maxKeys is reached, expired
-// keys are swept and, if still full, new keys are denied (fail closed).
+// keys are swept and, if still full, a key below its limit is evicted to admit the new one;
+// only when every key is blocked are new keys denied (fail closed).
 package ratelimit
 
 import (
@@ -68,7 +69,9 @@ func (l *Limiter) Allow(key string) (ok bool, retryAfter time.Duration) {
 	if _, exists := l.hits[key]; !exists && len(l.hits) >= l.maxKeys {
 		l.maybeSweep(now, cutoff)
 		if len(l.hits) >= l.maxKeys {
-			return false, l.window
+			if ok, retry := l.makeRoom(now, cutoff); !ok {
+				return false, retry
+			}
 		}
 	}
 	l.hits[key] = append(h, now)
@@ -89,6 +92,34 @@ func prune(h []time.Time, cutoff time.Time) []time.Time {
 		i++
 	}
 	return h[i:]
+}
+
+// evictScan bounds the work of makeRoom: map iteration order is random, so this samples
+// the table instead of scanning all of it under the lock.
+const evictScan = 128
+
+// makeRoom frees one slot at the key cap by evicting a key that is below its limit: it is
+// not blocking anyone, so dropping it only forgets a partial count. A key at its limit is
+// never evicted, otherwise filling the table would hand blocked keys a fresh budget. When
+// every sampled key is blocked it reports false (fail closed) with the time until the
+// soonest sampled key leaves its window, which is when a slot can open up.
+func (l *Limiter) makeRoom(now, cutoff time.Time) (bool, time.Duration) {
+	soonest := l.window
+	scanned := 0
+	for k, h := range l.hits {
+		h = prune(h, cutoff)
+		if len(h) < l.limit {
+			delete(l.hits, k)
+			return true, 0
+		}
+		if d := h[0].Add(l.window).Sub(now); d < soonest {
+			soonest = d
+		}
+		if scanned++; scanned >= evictScan {
+			break
+		}
+	}
+	return false, max(soonest, time.Millisecond)
 }
 
 // maybeSweep removes expired keys, but at most once per sweep interval.

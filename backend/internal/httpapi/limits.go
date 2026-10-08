@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"net/netip"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -34,4 +35,26 @@ func RateLimitBy(l *ratelimit.Limiter, key func(*gin.Context) string) gin.Handle
 		}
 		c.Next()
 	}
+}
+
+// clientKey is the per-client rate-limit key. It starts from c.ClientIP(), which honours
+// forwarding headers only from the configured trusted proxies. IPv4-mapped IPv6 addresses
+// are unmapped so both spellings of one client share a budget, and IPv6 clients are keyed by
+// their /64: a single subscriber commonly controls a whole /64, so per-address keys would
+// give an attacker effectively unlimited budgets (and unlimited limiter keys).
+func clientKey(c *gin.Context) string {
+	raw := c.ClientIP()
+	addr, err := netip.ParseAddr(raw)
+	if err != nil {
+		return raw
+	}
+	addr = addr.Unmap().WithZone("")
+	if addr.Is4() {
+		return addr.String()
+	}
+	prefix, err := addr.Prefix(64)
+	if err != nil {
+		return raw
+	}
+	return prefix.String()
 }

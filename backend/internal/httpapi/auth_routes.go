@@ -9,7 +9,7 @@ func registerAuthRoutes(v1 *gin.RouterGroup, d Deps, limits *Limits) {
 	requireCounselor := RequireCounselor(d.Auth, limits, d.Logger)
 
 	authGroup := v1.Group("/auth", NoStore())
-	authGroup.POST("/login", RateLimitBy(limits.LoginIP, func(c *gin.Context) string { return c.ClientIP() }), api.login)
+	authGroup.POST("/login", RateLimitBy(limits.LoginIP, clientKey), api.login)
 	authGroup.POST("/logout", api.logout)
 	authGroup.GET("/me", requireCounselor, api.me)
 }
