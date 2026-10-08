@@ -54,6 +54,10 @@ docker compose -f docker-compose.dev.yml run --rm --no-deps backend \
 
 Commit the regenerated `backend/internal/store/`; CI fails if it is stale.
 
+### Schema and integrity tests
+
+The full data model (spec §5-1) lives in `backend/db/migrations/00002`..`00006`. Every integrity rule has a test in `backend/internal/store/*_schema_test.go` and `integrity_triggers_test.go` that deliberately violates it and asserts the PostgreSQL SQLSTATE and constraint name, so constraint names are part of the contract: if you rename one, update its test. `backend/internal/database/migrations_test.go` checks the exact table list and that every migration rolls back and re-applies cleanly. Add a violation test next to any new constraint you introduce.
+
 ## Production-like stack
 
 On the deployment host, create a production `.env` (never reuse the dev one; both compose files read `./.env`, so do not run the prod-like stack from a checkout whose `.env` you use for development). Starting from `.env.example`, change:
