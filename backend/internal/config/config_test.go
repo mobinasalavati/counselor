@@ -210,3 +210,20 @@ func TestLoad_RejectsMalformedProxyAndOrigin(t *testing.T) {
 		}
 	}
 }
+
+func TestLoad_ProxyValidationMatchesGin(t *testing.T) {
+	// gin.SetTrustedProxies uses net.ParseIP/ParseCIDR, which reject IPv6 zones;
+	// config must reject them too or NewRouter would panic at startup.
+	_, err := config.Load(env(map[string]string{"DATABASE_URL": "postgres://x", "TRUSTED_PROXIES": "fe80::1%eth0"}))
+	if err == nil || !strings.Contains(err.Error(), "TRUSTED_PROXIES") {
+		t.Fatalf("zoned IPv6 must be rejected, got %v", err)
+	}
+
+	cfg, err := config.Load(env(map[string]string{"DATABASE_URL": "postgres://x", "TRUSTED_PROXIES": "fd00::1, fd00::/8"}))
+	if err != nil {
+		t.Fatalf("valid IPv6 address and CIDR must be accepted: %v", err)
+	}
+	if want := []string{"fd00::1", "fd00::/8"}; !slices.Equal(cfg.TrustedProxies, want) {
+		t.Errorf("TrustedProxies = %v, want %v", cfg.TrustedProxies, want)
+	}
+}

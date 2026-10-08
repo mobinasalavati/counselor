@@ -139,3 +139,84 @@ func TestBodyLimit_RejectsOversizedBodies(t *testing.T) {
 		t.Fatalf("status = %d, want 400", rec.Code)
 	}
 }
+
+// Router-level wiring: NewRouter must install the proxy, body-limit and Origin settings from Deps.
+
+func wiredRouter(t *testing.T, d httpapi.Deps) *gin.Engine {
+	t.Helper()
+	logger, _ := newLogger()
+	d.Logger = logger
+	d.DB = fakePinger{}
+	r := httpapi.NewRouter(d)
+	r.POST("/api/v1/_probe", func(c *gin.Context) {
+		var v map[string]string
+		if err := c.ShouldBindJSON(&v); err != nil {
+			c.Status(http.StatusBadRequest)
+			return
+		}
+		c.Status(http.StatusNoContent)
+	})
+	r.GET("/api/v1/_ip", func(c *gin.Context) { c.String(http.StatusOK, c.ClientIP()) })
+	return r
+}
+
+func postJSON(h http.Handler, body string, mut func(*http.Request)) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/_probe", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if mut != nil {
+		mut(req)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestRouter_PostWithoutOriginIsForbidden(t *testing.T) {
+	r := wiredRouter(t, httpapi.Deps{})
+	rec := postJSON(r, `{"a":"b"}`, nil)
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"code":"origin_not_allowed"`) {
+		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRouter_AllowedOriginFromDepsIsAccepted(t *testing.T) {
+	r := wiredRouter(t, httpapi.Deps{AllowedOrigins: []string{"http://localhost:5173"}})
+	rec := postJSON(r, `{"a":"b"}`, func(q *http.Request) { q.Header.Set("Origin", "http://localhost:5173") })
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("allow-listed origin: status = %d body = %s", rec.Code, rec.Body.String())
+	}
+	rec = postJSON(r, `{"a":"b"}`, func(q *http.Request) { q.Header.Set("Origin", "http://localhost:9999") })
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("other origin: status = %d", rec.Code)
+	}
+}
+
+func TestRouter_OversizedBodyIsRejected(t *testing.T) {
+	r := wiredRouter(t, httpapi.Deps{})
+	setOrigin := func(q *http.Request) { q.Header.Set("Origin", "http://example.com") }
+	if rec := postJSON(r, `{"x":"`+strings.Repeat("a", 1<<10)+`"}`, setOrigin); rec.Code != http.StatusNoContent {
+		t.Fatalf("small body: status = %d", rec.Code)
+	}
+	big := `{"x":"` + strings.Repeat("a", 65<<10) + `"}`
+	if rec := postJSON(r, big, setOrigin); rec.Code != http.StatusBadRequest {
+		t.Fatalf("big body: status = %d, want 400", rec.Code)
+	}
+}
+
+func TestRouter_SpoofedForwardedForFromUntrustedPeerIsIgnored(t *testing.T) {
+	r := wiredRouter(t, httpapi.Deps{TrustedProxies: []string{"172.16.0.0/12"}})
+	rec := send(r, http.MethodGet, "/api/v1/_ip", func(q *http.Request) {
+		q.RemoteAddr = "203.0.113.9:5555"
+		q.Header.Set("X-Forwarded-For", "1.2.3.4")
+	})
+	if got := rec.Body.String(); got != "203.0.113.9" {
+		t.Fatalf("ClientIP = %q, want the TCP peer", got)
+	}
+	rec = send(r, http.MethodGet, "/api/v1/_ip", func(q *http.Request) {
+		q.RemoteAddr = "172.18.0.5:4000"
+		q.Header.Set("X-Forwarded-For", "198.51.100.7")
+	})
+	if got := rec.Body.String(); got != "198.51.100.7" {
+		t.Fatalf("trusted proxy: ClientIP = %q", got)
+	}
+}

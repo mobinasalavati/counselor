@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net/netip"
+	"net"
 	"net/url"
 	"strconv"
 	"strings"
@@ -104,11 +104,11 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 
 	for _, p := range list("TRUSTED_PROXIES") {
-		if _, err := netip.ParsePrefix(p); err != nil {
-			if _, err2 := netip.ParseAddr(p); err2 != nil {
-				errs = append(errs, fmt.Errorf("TRUSTED_PROXIES: %q is not an IP address or CIDR", p))
-				continue
-			}
+		// Same parsers as gin.SetTrustedProxies (they reject IPv6 zones), so a value that
+		// passes here can never make NewRouter panic.
+		if _, _, err := net.ParseCIDR(p); err != nil && net.ParseIP(p) == nil {
+			errs = append(errs, fmt.Errorf("TRUSTED_PROXIES: %q is not an IP address or CIDR", p))
+			continue
 		}
 		cfg.TrustedProxies = append(cfg.TrustedProxies, p)
 	}
