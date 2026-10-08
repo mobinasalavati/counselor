@@ -56,8 +56,11 @@ UPDATE students
 SET pin_hash = sqlc.arg(pin_hash), failed_pin_attempts = 0, pin_locked_until = NULL
 WHERE id = sqlc.arg(student_id) AND counselor_id = sqlc.arg(counselor_id);
 
+-- Regenerating the link also clears the failed-attempt counter and lock, like a PIN change: it is
+-- the counselor's recovery action after an attack, and the new link must not open locked.
 -- name: RegenerateStudentAccessTokenForCounselor :one
-UPDATE students SET access_token = sqlc.arg(access_token)
+UPDATE students
+SET access_token = sqlc.arg(access_token), failed_pin_attempts = 0, pin_locked_until = NULL
 WHERE id = sqlc.arg(student_id) AND counselor_id = sqlc.arg(counselor_id)
 RETURNING access_token;
 

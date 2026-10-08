@@ -26,6 +26,10 @@ func registerAuthRoutes(r *gin.Engine, v1 *gin.RouterGroup, d Deps, limits *Limi
 	// the route template, so the token in this path never reaches the logs.
 	s := r.Group("/s", NoStore())
 	s.POST("/logout", api.studentLogout)
-	s.POST("/:access_token/verify-pin", RateLimitBy(limits.VerifyPin, verifyPinLimitKey), api.verifyPin)
+	// The per-client cap runs first so refused requests never consume a student's per-token budget.
+	s.POST("/:access_token/verify-pin",
+		RateLimitBy(limits.VerifyPinClient, func(c *gin.Context) string { return "pin-client:" + clientKey(c) }),
+		RateLimitBy(limits.VerifyPin, verifyPinLimitKey),
+		api.verifyPin)
 	v1.GET("/s/me", NoStore(), requireStudent, api.studentMe)
 }

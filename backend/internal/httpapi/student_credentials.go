@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -22,12 +23,15 @@ func studentID(c *gin.Context) (int64, bool) {
 }
 
 type setPinRequest struct {
-	Pin string `json:"pin"`
+	// Pin is kept raw so an absent key (generate) can be told apart from null or "" (rejected).
+	Pin json.RawMessage `json:"pin"`
 }
 
-// setPin implements POST /api/v1/students/:id/pin: { pin } sets it, {} (or no body) generates one.
-// The generated PIN is returned exactly once, in a no-store response. The student is looked up
-// by (id, authenticated counselor) inside the service, so another counselor's student is a 404.
+// setPin implements POST /api/v1/students/:id/pin. An absent "pin" key (empty body or {}) generates
+// a PIN; a present "pin" must be a 4-digit string. null, "" and other types are 400, so a client
+// bug cannot silently rotate a PIN and revoke the student's sessions. The generated PIN is
+// returned exactly once, in a no-store response. The student is looked up by (id, authenticated
+// counselor) inside the service, so another counselor's student is a 404.
 func (a *authAPI) setPin(c *gin.Context) {
 	id, ok := studentID(c)
 	if !ok {
@@ -38,7 +42,14 @@ func (a *authAPI) setPin(c *gin.Context) {
 		ValidationFailed(c, map[string]string{"body": "invalid_json"})
 		return
 	}
-	generated, err := a.svc.SetStudentPin(c.Request.Context(), CounselorFrom(c).ID, id, req.Pin)
+	pin := ""
+	if len(req.Pin) > 0 { // key present
+		if err := json.Unmarshal(req.Pin, &pin); err != nil || !auth.ValidPin(pin) {
+			ValidationFailed(c, map[string]string{"pin": "must_be_4_digits"})
+			return
+		}
+	}
+	generated, err := a.svc.SetStudentPin(c.Request.Context(), CounselorFrom(c).ID, id, pin)
 	switch {
 	case errors.Is(err, auth.ErrNotFound):
 		NotFound(c)

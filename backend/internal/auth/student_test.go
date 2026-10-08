@@ -377,3 +377,32 @@ func TestVerifyStudentPin_ImpossibleAccessTokensAreInvalidCredentialsWithoutTouc
 		t.Fatalf("real token must still work: %v", err)
 	}
 }
+
+// A link regenerated after an attack must not open locked: the counselor's regeneration is the
+// recovery action, so it clears the failed-attempt counter and the lock like a PIN change does.
+func TestRegenerateStudentToken_ClearsFailedAttemptsAndLock(t *testing.T) {
+	svc, pool := newService(t)
+	owner := seedCounselor(t, svc, "a@example.test").ID
+	sid := insertStudent(t, pool, owner, "tok-1", "1234")
+	for i := 0; i < auth.MaxPinAttempts; i++ {
+		if _, err := svc.VerifyStudentPin(ctx, "tok-1", "0000"); !errors.Is(err, auth.ErrInvalidCredentials) {
+			t.Fatalf("attempt %d: %v", i, err)
+		}
+	}
+	var locked *auth.PinLockedError
+	if _, err := svc.VerifyStudentPin(ctx, "tok-1", "1234"); !errors.As(err, &locked) {
+		t.Fatalf("setup: student should be locked, err = %v", err)
+	}
+
+	newToken, err := svc.RegenerateStudentToken(ctx, owner, sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if n := count(t, pool, `SELECT count(*) FROM students WHERE failed_pin_attempts = 0 AND pin_locked_until IS NULL`); n != 1 {
+		t.Errorf("failed attempts and lock must be cleared, rows = %d", n)
+	}
+	if _, err := svc.VerifyStudentPin(ctx, newToken, "1234"); err != nil {
+		t.Fatalf("the new link must not open locked: %v", err)
+	}
+}

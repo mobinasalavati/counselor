@@ -14,15 +14,20 @@ type Limits struct {
 	LoginIP    *ratelimit.Limiter // 5 / minute per client IP
 	LoginEmail *ratelimit.Limiter // 10 / hour per email
 	VerifyPin  *ratelimit.Limiter // 10 / minute per access_token, independent of IP (spec §7-3)
-	Session    *ratelimit.Limiter // 120 / minute per authenticated session
+	// VerifyPinClient is a coarser per-client cap in front of VerifyPin. Every well-shaped token
+	// gets a fresh per-token budget and costs a bcrypt comparison, so without it one client could
+	// burn unbounded CPU with random tokens. 60/min leaves room for a school behind one NAT.
+	VerifyPinClient *ratelimit.Limiter
+	Session         *ratelimit.Limiter // 120 / minute per authenticated session
 }
 
 func NewLimits(opts ...ratelimit.Option) *Limits {
 	return &Limits{
-		LoginIP:    ratelimit.New(5, time.Minute, opts...),
-		LoginEmail: ratelimit.New(10, time.Hour, opts...),
-		VerifyPin:  ratelimit.New(10, time.Minute, opts...),
-		Session:    ratelimit.New(120, time.Minute, opts...),
+		LoginIP:         ratelimit.New(5, time.Minute, opts...),
+		LoginEmail:      ratelimit.New(10, time.Hour, opts...),
+		VerifyPin:       ratelimit.New(10, time.Minute, opts...),
+		VerifyPinClient: ratelimit.New(60, time.Minute, opts...),
+		Session:         ratelimit.New(120, time.Minute, opts...),
 	}
 }
 

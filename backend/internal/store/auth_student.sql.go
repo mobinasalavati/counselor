@@ -129,7 +129,8 @@ func (q *Queries) GetStudentPinLock(ctx context.Context, accessToken string) (pg
 }
 
 const regenerateStudentAccessTokenForCounselor = `-- name: RegenerateStudentAccessTokenForCounselor :one
-UPDATE students SET access_token = $1
+UPDATE students
+SET access_token = $1, failed_pin_attempts = 0, pin_locked_until = NULL
 WHERE id = $2 AND counselor_id = $3
 RETURNING access_token
 `
@@ -140,6 +141,8 @@ type RegenerateStudentAccessTokenForCounselorParams struct {
 	CounselorID int64
 }
 
+// Regenerating the link also clears the failed-attempt counter and lock, like a PIN change: it is
+// the counselor's recovery action after an attack, and the new link must not open locked.
 func (q *Queries) RegenerateStudentAccessTokenForCounselor(ctx context.Context, arg RegenerateStudentAccessTokenForCounselorParams) (string, error) {
 	row := q.db.QueryRow(ctx, regenerateStudentAccessTokenForCounselor, arg.AccessToken, arg.StudentID, arg.CounselorID)
 	var access_token string

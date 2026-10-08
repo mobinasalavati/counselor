@@ -35,6 +35,8 @@ func NewAccessToken() (string, error) {
 // PlausibleToken reports whether s has exactly the shape NewToken produces (43 canonical
 // base64url characters). Cookie values that fail it cannot be a session, so callers can
 // answer without touching the database.
+// It is also what the student verify-pin rate limiter uses to decide whether an access token may
+// own a per-token budget, so every student access_token MUST come from NewAccessToken.
 func PlausibleToken(s string) bool {
 	if len(s) != base64.RawURLEncoding.EncodedLen(tokenBytes) {
 		return false

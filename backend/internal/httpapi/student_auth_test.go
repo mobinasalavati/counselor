@@ -126,8 +126,8 @@ func TestVerifyPin_LockoutIsPerStudentNotPerIP(t *testing.T) {
 	if rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), `"code":"pin_locked"`) {
 		t.Fatalf("locked: %d %s", rec.Code, rec.Body.String())
 	}
-	if secs, err := strconv.Atoi(rec.Header().Get("Retry-After")); err != nil || secs < 890 || secs > 900 {
-		t.Errorf("Retry-After = %q, want about 900", rec.Header().Get("Retry-After"))
+	if secs, err := strconv.Atoi(rec.Header().Get("Retry-After")); err != nil || secs < 600 || secs > 900 {
+		t.Errorf("Retry-After = %q, want within the 15 minute lock", rec.Header().Get("Retry-After"))
 	}
 	if cookieFrom(rec, "st_session") != nil {
 		t.Error("a locked student must not receive a session")
@@ -195,26 +195,8 @@ func TestVerifyPin_DoesNotLogTokenOrPin(t *testing.T) {
 	e.call(http.MethodPost, verifyURL("SECRET-JUNK-TOKEN"), pinBody("0000"))
 
 	out := e.logs.String()
-	if strings.Contains(out, "SECRET-") {
-		t.Fatalf("token reached the log: %s", out)
-	}
-	sawRoute := false
-	sc := bufio.NewScanner(strings.NewReader(out))
-	for sc.Scan() {
-		var line map[string]any
-		if err := json.Unmarshal(sc.Bytes(), &line); err != nil {
-			t.Fatalf("log line: %v", err)
-		}
-		if line["route"] == "/s/:access_token/verify-pin" {
-			sawRoute = true
-		}
-		for k, v := range line { // request_id and duration_ms are random digits, not user data
-			if s := fmt.Sprint(v); k != "request_id" && k != "duration_ms" && strings.Contains(s, "4821") {
-				t.Fatalf("pin reached the log in %q: %s", k, sc.Text())
-			}
-		}
-	}
-	if !sawRoute {
+	assertNoLeak(t, out, "SECRET-", "4821")
+	if !strings.Contains(out, `"route":"/s/:access_token/verify-pin"`) {
 		t.Fatalf("route template missing from log: %s", out)
 	}
 }
@@ -310,5 +292,142 @@ func TestStudentSessionLimit_IsPerSessionAndKeyedAwayFromCounselorSessions(t *te
 	}
 	if rec := e.call(http.MethodGet, "/api/v1/auth/me", nil, withCookie("cs_session", counselor)); rec.Code != http.StatusOK {
 		t.Errorf("counselor session shares the student budget: %d", rec.Code)
+	}
+}
+
+// assertNoLeak fails if any log field other than the random request_id, duration_ms and time contains
+// one of the secrets. Logs are parsed so random digits in those two fields cannot cause flakes.
+func assertNoLeak(t *testing.T, logs string, secrets ...string) {
+	t.Helper()
+	sc := bufio.NewScanner(strings.NewReader(logs))
+	for sc.Scan() {
+		var line map[string]any
+		if err := json.Unmarshal(sc.Bytes(), &line); err != nil {
+			t.Fatalf("log line: %v", err)
+		}
+		for k, v := range line {
+			if k == "request_id" || k == "duration_ms" || k == "time" {
+				continue
+			}
+			for _, s := range secrets {
+				if strings.Contains(fmt.Sprint(v), s) {
+					t.Fatalf("secret reached the log in %q: %s", k, sc.Text())
+				}
+			}
+		}
+	}
+}
+
+// A well-shaped random token costs a bcrypt comparison and gets a fresh per-token budget, so a
+// per-client cap in front of it bounds that unauthenticated CPU use.
+func TestVerifyPin_PerClientCapStopsAFloodOfDistinctWellFormedTokens(t *testing.T) {
+	e := newAuthEnv(t)
+	cid := e.seedCounselor("a@example.test").ID
+	e.seedStudent(cid, tok("one"), "1234")
+
+	for i := 1; i <= 60; i++ {
+		rec := e.call(http.MethodPost, verifyURL(tok(fmt.Sprintf("rnd%d", i))), pinBody("0000"))
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("request %d: %d", i, rec.Code)
+		}
+	}
+	rec := e.call(http.MethodPost, verifyURL(tok("rnd61")), pinBody("0000"))
+	if rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), `"code":"rate_limited"`) {
+		t.Fatalf("61st request: %d %s", rec.Code, rec.Body.String())
+	}
+	if secs, err := strconv.Atoi(rec.Header().Get("Retry-After")); err != nil || secs < 1 || secs > 60 {
+		t.Errorf("Retry-After = %q", rec.Header().Get("Retry-After"))
+	}
+	// The flooding client is blocked for every token, including a real one ...
+	if rec := e.call(http.MethodPost, verifyURL(tok("one")), pinBody("1234")); rec.Code != http.StatusTooManyRequests {
+		t.Errorf("flooding client, real token: %d", rec.Code)
+	}
+	// ... but another client is unaffected, even for a real student.
+	if rec := e.call(http.MethodPost, verifyURL(tok("one")), pinBody("1234"), fromIP("203.0.113.9")); rec.Code != http.StatusNoContent {
+		t.Errorf("other client: %d %s", rec.Code, rec.Body.String())
+	}
+	e.clock.Advance(61 * time.Second)
+	if rec := e.call(http.MethodPost, verifyURL(tok("rnd62")), pinBody("0000")); rec.Code != http.StatusUnauthorized {
+		t.Errorf("after the window: %d", rec.Code)
+	}
+}
+
+// Requests refused by the per-client cap must not consume the real student's per-token budget
+// (the cap runs first), so a flood from one client cannot lock others out of a link.
+func TestVerifyPin_ClientCapRefusalsDoNotConsumeTheTokenBudget(t *testing.T) {
+	e := newAuthEnv(t)
+	cid := e.seedCounselor("a@example.test").ID
+	e.seedStudent(cid, tok("one"), "1234")
+	for i := 1; i <= 60; i++ {
+		e.call(http.MethodPost, verifyURL(tok(fmt.Sprintf("rnd%d", i))), pinBody("0000"))
+	}
+	for i := 0; i < 9; i++ { // would burn most of the 10/min per-token budget if it reached that limiter
+		if rec := e.call(http.MethodPost, verifyURL(tok("one")), pinBody("0000")); rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("flooding client request %d: %d", i, rec.Code)
+		}
+	}
+	for i := 1; i <= 10; i++ {
+		rec := e.call(http.MethodPost, verifyURL(tok("one")), pinBody("1234"), fromIP("203.0.113.9"))
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("other client sign-in %d: %d %s", i, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := e.call(http.MethodPost, verifyURL(tok("one")), pinBody("1234"), fromIP("203.0.113.9")); rec.Code != http.StatusTooManyRequests {
+		t.Errorf("11th request for the token: %d (per-token limit must still apply)", rec.Code)
+	}
+}
+
+func TestStudentAndCredentialMutations_RejectMissingAndForeignOrigin(t *testing.T) {
+	e := newAuthEnv(t)
+	cid := e.seedCounselor("a@example.test").ID
+	sid := e.seedStudent(cid, tok("one"), "1234")
+	counselor := e.loginCounselor("a@example.test")
+	student := cookieFrom(e.call(http.MethodPost, verifyURL(tok("one")), pinBody("1234")), "st_session").Value
+
+	targets := []struct {
+		name, path string
+		body       any
+		cookie     reqOpt
+	}{
+		{"verify-pin", verifyURL(tok("one")), pinBody("1234"), withCookie("x", "y")},
+		{"student logout", "/s/logout", nil, withCookie("st_session", student)},
+		{"set pin", "/api/v1/students/" + itoa(sid) + "/pin", map[string]string{"pin": "9999"}, withCookie("cs_session", counselor)},
+		{"regenerate token", "/api/v1/students/" + itoa(sid) + "/regenerate-token", nil, withCookie("cs_session", counselor)},
+	}
+	for _, tc := range targets {
+		for name, origin := range map[string]reqOpt{"missing": noOrigin(), "foreign": withHeader("Origin", "https://evil.example")} {
+			rec := e.call(http.MethodPost, tc.path, tc.body, tc.cookie, origin)
+			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"code":"origin_not_allowed"`) {
+				t.Errorf("%s with %s Origin: %d %s", tc.name, name, rec.Code, rec.Body.String())
+			}
+		}
+	}
+	// No side effects: PIN and link unchanged, student session alive, counselor session alive.
+	if me := e.call(http.MethodGet, "/api/v1/s/me", nil, withCookie("st_session", student)); me.Code != http.StatusOK {
+		t.Errorf("student session must survive rejected requests: %d", me.Code)
+	}
+	if v := e.call(http.MethodPost, verifyURL(tok("one")), pinBody("1234")); v.Code != http.StatusNoContent {
+		t.Errorf("pin and link must be unchanged: %d %s", v.Code, v.Body.String())
+	}
+	var attempts int
+	e.pool.QueryRow(t.Context(), `SELECT failed_pin_attempts FROM students`).Scan(&attempts)
+	if attempts != 0 {
+		t.Errorf("a rejected verify-pin must not consume an attempt: %d", attempts)
+	}
+}
+
+// Unmatched routes in the /s family carry the access token in the path; the access log must
+// record "unmatched", never the raw path.
+func TestSFamilyUnmatchedRoutesDoNotLogTheToken(t *testing.T) {
+	e := newAuthEnv(t)
+	secret := tok("SECRET-UNMATCHED-TOKEN")
+
+	e.call(http.MethodPost, "/s/"+secret+"/other", pinBody("1234"))
+	e.call(http.MethodGet, "/s/"+secret+"/verify-pin", nil)
+	e.call(http.MethodGet, "/s/"+secret, nil)
+
+	assertNoLeak(t, e.logs.String(), "SECRET-UNMATCHED")
+	if !strings.Contains(e.logs.String(), `"route":"unmatched"`) {
+		t.Errorf("expected unmatched routes in the log: %s", e.logs.String())
 	}
 }

@@ -38,10 +38,8 @@ func TestSetPin_GeneratedPinIsReturnedOnceAndWorks(t *testing.T) {
 	if v := e.call(http.MethodPost, verifyURL(tok("one")), pinBody(out.Pin)); v.Code != http.StatusNoContent {
 		t.Errorf("new pin should work: %d %s", v.Code, v.Body.String())
 	}
-	// The plaintext PIN is never logged.
-	if strings.Contains(e.logs.String(), `"`+out.Pin+`"`) {
-		t.Errorf("generated pin reached the log")
-	}
+	// The plaintext PIN is never logged (structured check: request_id / duration_ms are random digits).
+	assertNoLeak(t, e.logs.String(), out.Pin)
 }
 
 func TestSetPin_SuppliedPinAndEmptyBodyAndValidation(t *testing.T) {
@@ -58,10 +56,17 @@ func TestSetPin_SuppliedPinAndEmptyBodyAndValidation(t *testing.T) {
 	if v := e.call(http.MethodPost, verifyURL(tok("one")), pinBody("4321")); v.Code != http.StatusNoContent {
 		t.Errorf("supplied pin should work: %d", v.Code)
 	}
-	for _, bad := range []any{map[string]string{"pin": "12a4"}, map[string]string{"pin": "123"}, map[string]any{"pin": 1234}} {
-		if rec := e.call(http.MethodPost, url, bad, withCookie("cs_session", cookie)); rec.Code != http.StatusBadRequest {
-			t.Errorf("invalid pin %v: %d", bad, rec.Code)
+	for _, bad := range []any{
+		map[string]string{"pin": "12a4"}, map[string]string{"pin": "123"}, map[string]any{"pin": 1234},
+		map[string]any{"pin": nil}, map[string]string{"pin": ""}, map[string]any{"pin": false}, []string{"1234"},
+	} {
+		if rec := e.call(http.MethodPost, url, bad, withCookie("cs_session", cookie)); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"validation_failed"`) {
+			t.Errorf("invalid pin %v: %d %s", bad, rec.Code, rec.Body.String())
 		}
+	}
+	// Only an absent "pin" key generates; none of the rejected bodies may have rotated the PIN or revoked sessions.
+	if v := e.call(http.MethodPost, verifyURL(tok("one")), pinBody("4321")); v.Code != http.StatusNoContent {
+		t.Errorf("rejected bodies must leave the pin unchanged: %d", v.Code)
 	}
 	if rec := e.call(http.MethodPost, url, nil, withCookie("cs_session", cookie)); rec.Code != http.StatusOK { // no body = generate
 		t.Errorf("empty body: %d %s", rec.Code, rec.Body.String())

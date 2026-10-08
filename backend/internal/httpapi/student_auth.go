@@ -23,6 +23,11 @@ type verifyPinRequest struct {
 // budget, keyed by hash so the raw token never sits in the limiter. Anything else cannot name
 // a student, so it must not be able to fill the limiter's bounded key space (which would let an
 // attacker evict or starve real students' budgets); such requests share one budget per client.
+//
+// NOTE: this couples to the token shape. Student access tokens MUST be created with
+// auth.NewAccessToken (32 random bytes, 43 base64url characters); a token of any other shape
+// would fall into the shared per-client junk bucket instead of its own budget. Phase 4 student
+// creation must therefore never generate tokens by other means.
 func verifyPinLimitKey(c *gin.Context) string {
 	if token := c.Param("access_token"); auth.PlausibleToken(token) {
 		return "pin:" + hex.EncodeToString(auth.HashToken(token))
