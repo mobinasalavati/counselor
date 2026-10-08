@@ -23,15 +23,46 @@ type Counselor struct {
 // lowercasing of non-ASCII letters can disagree.
 var emailPattern = regexp.MustCompile(`^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$`)
 
+const (
+	maxEmailBytes     = 254
+	maxEmailLocalPart = 64
+)
+
 // NormalizeEmail is applied on every write and lookup (Phase 2 review carry-over).
 func NormalizeEmail(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
 
+// validEmail trims and lowercases raw and reports whether the result is an acceptable
+// address. Non-ASCII bytes are rejected before lowercasing, because some fold to ASCII
+// (U+212A Kelvin sign becomes "k") and would alias another account. The check also keeps
+// NUL bytes and oversized input away from the database.
+func validEmail(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	for i := 0; i < len(trimmed); i++ {
+		if trimmed[i] >= 0x80 {
+			return "", false
+		}
+	}
+	email := NormalizeEmail(trimmed)
+	at := strings.IndexByte(email, '@')
+	if len(email) > maxEmailBytes || at < 1 || at > maxEmailLocalPart || !emailPattern.MatchString(email) {
+		return "", false
+	}
+	return email, true
+}
+
+// isEmailTaken reports a unique violation on the email constraint only; any other
+// unique violation is an unexpected internal error.
+func isEmailTaken(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == uniqueViolation && pgErr.ConstraintName == "counselors_email_key"
+}
+
 // CreateCounselor registers an account (there is no public signup; spec §7-1.3).
 func (s *Service) CreateCounselor(ctx context.Context, email, name, password string) (Counselor, error) {
-	email = NormalizeEmail(email)
+	email, emailOK := validEmail(email)
 	name = strings.TrimSpace(name)
 	switch {
-	case len(email) > 254 || !emailPattern.MatchString(email):
+	case !emailOK:
 		return Counselor{}, fmt.Errorf("%w: email", ErrInvalidInput)
 	case name == "":
 		return Counselor{}, fmt.Errorf("%w: name", ErrInvalidInput)
@@ -43,8 +74,7 @@ func (s *Service) CreateCounselor(ctx context.Context, email, name, password str
 		return Counselor{}, fmt.Errorf("hash password: %w", err)
 	}
 	row, err := s.q.CreateCounselor(ctx, store.CreateCounselorParams{Email: email, PasswordHash: hash, Name: name})
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
+	if isEmailTaken(err) {
 		return Counselor{}, ErrEmailTaken
 	}
 	if err != nil {
@@ -56,13 +86,19 @@ func (s *Service) CreateCounselor(ctx context.Context, email, name, password str
 // LoginCounselor verifies the password and opens a session. It returns the raw token for
 // the cookie. bcrypt always runs (against a dummy hash for unknown emails).
 func (s *Service) LoginCounselor(ctx context.Context, email, password string) (string, Counselor, error) {
-	row, err := s.q.GetCounselorForLogin(ctx, NormalizeEmail(email))
-	hash, found := s.dummyHash, err == nil
-	switch {
-	case found:
-		hash = row.PasswordHash
-	case !errors.Is(err, pgx.ErrNoRows):
-		return "", Counselor{}, fmt.Errorf("look up counselor: %w", err)
+	var row store.GetCounselorForLoginRow
+	hash, found := s.dummyHash, false
+	// Input that can never be a stored email skips the lookup (the database rejects NUL
+	// bytes with an error) but still pays for a bcrypt comparison below.
+	if normalized, ok := validEmail(email); ok {
+		var err error
+		row, err = s.q.GetCounselorForLogin(ctx, normalized)
+		switch {
+		case err == nil:
+			hash, found = row.PasswordHash, true
+		case !errors.Is(err, pgx.ErrNoRows):
+			return "", Counselor{}, fmt.Errorf("look up counselor: %w", err)
+		}
 	}
 	if matched := secretMatches(hash, password); !found || !matched {
 		return "", Counselor{}, ErrInvalidCredentials

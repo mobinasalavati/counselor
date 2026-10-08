@@ -4,7 +4,7 @@ import "golang.org/x/crypto/bcrypt"
 
 const (
 	MinPasswordBytes = 10
-	MaxPasswordBytes = 72 // bcrypt ignores/rejects anything longer
+	MaxPasswordBytes = 72 // bcrypt truncates at 72 bytes when comparing; secretMatches therefore rejects longer secrets
 )
 
 func hashSecret(secret string, cost int) (string, error) {

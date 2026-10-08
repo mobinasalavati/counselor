@@ -146,3 +146,49 @@ func TestLogoutCounselor_RevokesSession(t *testing.T) {
 		t.Errorf("logout must be idempotent, got %v", err)
 	}
 }
+
+func TestLoginCounselor_HostileEmailsAreInvalidCredentialsNotErrors(t *testing.T) {
+	svc, pool := newService(t)
+	seedCounselor(t, svc, "ka@example.test")
+	cases := map[string]string{
+		"NUL byte":           "a\x00@example.test",
+		"300 chars":          strings.Repeat("a", 300) + "@example.test",
+		"local part over 64": strings.Repeat("a", 65) + "@example.test",
+		"kelvin sign folds":  "Ka@example.test", // lowercases to "ka@example.test"
+		"dotless/dotted I":   "İ@example.test",
+		"empty":              "",
+		"not an email":       "nope",
+	}
+	for name, email := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, _, err := svc.LoginCounselor(ctx, email, "correct horse battery")
+			if !errors.Is(err, auth.ErrInvalidCredentials) {
+				t.Fatalf("err = %v, want ErrInvalidCredentials", err)
+			}
+		})
+	}
+	if n := count(t, pool, `SELECT count(*) FROM counselor_sessions`); n != 0 {
+		t.Errorf("hostile logins created %d sessions", n)
+	}
+}
+
+func TestCreateCounselor_RejectsFoldingAndOverlongEmails(t *testing.T) {
+	svc, _ := newService(t)
+	cases := map[string]string{
+		"kelvin sign folds to k": "Ka@example.test",
+		"U+0130 folds to i":      "İ@example.test",
+		"NUL byte":               "a\x00@example.test",
+		"local part 65 bytes":    strings.Repeat("a", 65) + "@example.test",
+		"total over 254":         strings.Repeat("a", 60) + "@" + strings.Repeat("b.", 100) + "test",
+	}
+	for name, email := range cases {
+		t.Run(name, func(t *testing.T) {
+			if _, err := svc.CreateCounselor(ctx, email, "N", "correct horse battery"); !errors.Is(err, auth.ErrInvalidInput) {
+				t.Fatalf("err = %v, want ErrInvalidInput", err)
+			}
+		})
+	}
+	if _, err := svc.CreateCounselor(ctx, strings.Repeat("a", 64)+"@example.test", "N", "correct horse battery"); err != nil {
+		t.Errorf("64-byte local part must be accepted: %v", err)
+	}
+}

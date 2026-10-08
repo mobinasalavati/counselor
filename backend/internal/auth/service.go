@@ -38,7 +38,8 @@ type Service struct {
 	q    *store.Queries
 	cost int
 	// dummyHash is compared against when the account/token does not exist, so unknown
-	// and known identities take the same time (no user enumeration by timing).
+	// and known identities take the same time (no user enumeration by timing). It uses the
+	// current cost; real hashes keep the cost they were created with.
 	dummyHash string
 }
 
