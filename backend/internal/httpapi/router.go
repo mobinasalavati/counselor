@@ -39,7 +39,7 @@ func NewRouter(d Deps) *gin.Engine {
 		if limits == nil {
 			limits = NewLimits()
 		}
-		registerAuthRoutes(v1, d, limits)
+		registerAuthRoutes(r, v1, d, limits)
 	}
 	return r
 }
