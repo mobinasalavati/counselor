@@ -1,11 +1,13 @@
 -- Ownership (spec §3-4) is part of every WHERE clause. The student's pin_hash and the
 -- failed-attempt counter are never selected by these queries; access_token only by the detail query.
 
+-- A new student is never archived or locked, so the returned row is the whole counselor-facing profile
+-- (no second read that could fail after the one-time PIN exists).
 -- name: CreateStudent :one
 INSERT INTO students (counselor_id, name, track, grade, target_rank, exam_date, access_token, pin_hash)
 VALUES (sqlc.arg(counselor_id), sqlc.arg(name), sqlc.arg(track), sqlc.arg(grade),
         sqlc.narg(target_rank), sqlc.narg(exam_date), sqlc.arg(access_token), sqlc.arg(pin_hash))
-RETURNING id;
+RETURNING id, name, track, grade, target_rank, exam_date, is_archived, created_at;
 
 -- pin_locked is evaluated by the database clock (like the lock itself, spec §7-3).
 -- updated_at is deliberately not selected: ReservePinAttempt bumps it on every PIN attempt.

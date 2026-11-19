@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -49,6 +50,9 @@ type ListItem struct {
 }
 
 // Detail is GET /students/:id: profile + subjects + active plan + the re-copyable access link (spec §7-4).
+//
+// Never log or serialize a Detail with fmt or slog: AccessToken is a secret. As a safety net, fmt
+// (%v, %+v, %s, %#v) and slog print a redacted form. JSON marshaling is unaffected (the API response).
 type Detail struct {
 	Student
 	AccessToken string     `json:"access_token"`
@@ -58,12 +62,38 @@ type Detail struct {
 }
 
 // Created is the POST /students response. Pin is the only time the plaintext PIN is ever available.
+//
+// Never log or serialize a Created with fmt or slog: Pin and AccessToken are secrets. As a safety net,
+// fmt (%v, %+v, %s, %#v) and slog print a redacted form. JSON marshaling is unaffected (the API response).
 type Created struct {
 	Student     Student `json:"student"`
 	Pin         string  `json:"pin"`
 	AccessToken string  `json:"access_token"`
 	AccessPath  string  `json:"access_path"`
 }
+
+const (
+	redactedCreated = "Created{[redacted]}"
+	redactedDetail  = "Detail{[redacted]}"
+)
+
+// String redacts every field (fmt %v, %+v and %s).
+func (Created) String() string { return redactedCreated }
+
+// GoString redacts every field (fmt %#v).
+func (Created) GoString() string { return redactedCreated }
+
+// LogValue implements slog.LogValuer so structured logs never carry the secrets.
+func (Created) LogValue() slog.Value { return slog.StringValue("[redacted]") }
+
+// String redacts every field (fmt %v, %+v and %s).
+func (Detail) String() string { return redactedDetail }
+
+// GoString redacts every field (fmt %#v).
+func (Detail) GoString() string { return redactedDetail }
+
+// LogValue implements slog.LogValuer so structured logs never carry the secrets.
+func (Detail) LogValue() slog.Value { return slog.StringValue("[redacted]") }
 
 type CreateInput struct {
 	Name       string  `json:"name"`
@@ -111,8 +141,8 @@ func newPlanBrief(id int64, start, end pgtype.Date, activated pgtype.Timestamptz
 	return p
 }
 
-func cleanRequired(field, v string, max int, fe domain.FieldErrors) string {
-	s, code := domain.CleanText(v, max, true)
+func cleanRequired(field, v string, limit int, fe domain.FieldErrors) string {
+	s, code := domain.CleanText(v, limit, true)
 	if code != "" {
 		fe.Add(field, code)
 	}
@@ -159,18 +189,18 @@ func (s *Service) Create(ctx context.Context, counselorID int64, in CreateInput)
 	if err != nil {
 		return Created{}, fmt.Errorf("issue student credentials: %w", err)
 	}
-	id, err := s.q.CreateStudent(ctx, store.CreateStudentParams{
+	row, err := s.q.CreateStudent(ctx, store.CreateStudentParams{
 		CounselorID: counselorID, Name: name, Track: track, Grade: grade, TargetRank: rank, ExamDate: exam,
 		AccessToken: cred.AccessToken, PinHash: cred.PinHash,
 	})
 	if err != nil {
 		return Created{}, fmt.Errorf("create student: %w", err)
 	}
-	d, err := s.Get(ctx, counselorID, id)
-	if err != nil {
-		return Created{}, err
-	}
-	return Created{Student: d.Student, Pin: cred.Pin, AccessToken: cred.AccessToken, AccessPath: AccessPathPrefix + cred.AccessToken}, nil
+	// The insert's own row is the profile: a brand-new student is never locked, so a second read (which
+	// could fail after the PIN exists and invite a duplicate on retry) is unnecessary.
+	st := newStudent(row.ID, row.Name, row.Track, row.Grade, row.TargetRank, row.ExamDate, row.IsArchived,
+		row.CreatedAt, pgtype.Timestamptz{}, false)
+	return Created{Student: st, Pin: cred.Pin, AccessToken: cred.AccessToken, AccessPath: AccessPathPrefix + cred.AccessToken}, nil
 }
 
 // List returns the counselor's students (archived or not) with their active plan summary.

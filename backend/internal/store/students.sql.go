@@ -34,7 +34,7 @@ const createStudent = `-- name: CreateStudent :one
 INSERT INTO students (counselor_id, name, track, grade, target_rank, exam_date, access_token, pin_hash)
 VALUES ($1, $2, $3, $4,
         $5, $6, $7, $8)
-RETURNING id
+RETURNING id, name, track, grade, target_rank, exam_date, is_archived, created_at
 `
 
 type CreateStudentParams struct {
@@ -48,9 +48,22 @@ type CreateStudentParams struct {
 	PinHash     string
 }
 
+type CreateStudentRow struct {
+	ID         int64
+	Name       string
+	Track      string
+	Grade      string
+	TargetRank pgtype.Int4
+	ExamDate   pgtype.Date
+	IsArchived bool
+	CreatedAt  pgtype.Timestamptz
+}
+
 // Ownership (spec §3-4) is part of every WHERE clause. The student's pin_hash and the
 // failed-attempt counter are never selected by these queries; access_token only by the detail query.
-func (q *Queries) CreateStudent(ctx context.Context, arg CreateStudentParams) (int64, error) {
+// A new student is never archived or locked, so the returned row is the whole counselor-facing profile
+// (no second read that could fail after the one-time PIN exists).
+func (q *Queries) CreateStudent(ctx context.Context, arg CreateStudentParams) (CreateStudentRow, error) {
 	row := q.db.QueryRow(ctx, createStudent,
 		arg.CounselorID,
 		arg.Name,
@@ -61,9 +74,18 @@ func (q *Queries) CreateStudent(ctx context.Context, arg CreateStudentParams) (i
 		arg.AccessToken,
 		arg.PinHash,
 	)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
+	var i CreateStudentRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Track,
+		&i.Grade,
+		&i.TargetRank,
+		&i.ExamDate,
+		&i.IsArchived,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const getActivePlanForStudent = `-- name: GetActivePlanForStudent :one
