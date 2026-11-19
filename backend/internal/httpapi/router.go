@@ -7,20 +7,26 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"konkoor/internal/auth"
+	"konkoor/internal/students"
 )
 
 type Deps struct {
 	Logger         *slog.Logger
 	DB             Pinger
-	TrustedProxies []string      // validated by config.Load; empty = trust no proxy
-	AllowedOrigins []string      // extra allowed Origin values for mutating requests
-	Auth           *auth.Service // nil disables all authentication routes
-	Limits         *Limits       // nil = production limits
-	CookieSecure   bool          // SESSION_COOKIE_SECURE
+	TrustedProxies []string          // validated by config.Load; empty = trust no proxy
+	AllowedOrigins []string          // extra allowed Origin values for mutating requests
+	Auth           *auth.Service     // nil disables all authentication routes
+	Students       *students.Service // nil disables the student and subject routes
+	Limits         *Limits           // nil = production limits
+	CookieSecure   bool              // SESSION_COOKIE_SECURE
 }
 
 // NewRouter builds the engine. All API routes live under /api/v1 (spec §3-3).
 func NewRouter(d Deps) *gin.Engine {
+	if d.Auth == nil && d.Students != nil {
+		// Without Auth, no counselor route is registered at all; fail loudly instead of silently serving nothing.
+		panic("httpapi: workspace services require Deps.Auth")
+	}
 	r := gin.New()
 	if err := ConfigureProxies(r, d.TrustedProxies); err != nil {
 		// config.Load already rejected malformed values, so this is a programming error.

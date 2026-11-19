@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -13,14 +12,7 @@ import (
 )
 
 // studentID parses :id; a malformed or non-positive id is simply a resource that does not exist.
-func studentID(c *gin.Context) (int64, bool) {
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
-	if err != nil || id <= 0 {
-		NotFound(c)
-		return 0, false
-	}
-	return id, true
-}
+func studentID(c *gin.Context) (int64, bool) { return resourceID(c) }
 
 type setPinRequest struct {
 	// Pin is kept raw so an absent key (generate) can be told apart from null or "" (rejected).
