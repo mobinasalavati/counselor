@@ -48,3 +48,23 @@ func TestDaysInclusive(t *testing.T) {
 		t.Errorf("two weeks = %d", n)
 	}
 }
+
+func TestDaysInclusive_LeapYearAndLongRanges(t *testing.T) {
+	a := time.Date(2028, 2, 28, 0, 0, 0, 0, time.UTC)
+	if n := domain.DaysInclusive(a, time.Date(2028, 3, 1, 0, 0, 0, 0, time.UTC)); n != 3 {
+		t.Errorf("2028-02-28..2028-03-01 = %d, want 3", n)
+	}
+	s := time.Date(2028, 1, 1, 0, 0, 0, 0, time.UTC)
+	if n := domain.DaysInclusive(s, s.AddDate(0, 0, 365)); n != 366 {
+		t.Errorf("366-day range = %d", n)
+	}
+}
+
+func TestDateString_InvalidOrInfiniteIsEmpty(t *testing.T) {
+	if s := domain.DateString(pgtype.Date{}); s != "" {
+		t.Errorf("NULL date = %q, want empty", s)
+	}
+	if s := domain.DateString(pgtype.Date{Valid: true, InfinityModifier: pgtype.Infinity}); s != "" {
+		t.Errorf("infinity = %q, want empty", s)
+	}
+}

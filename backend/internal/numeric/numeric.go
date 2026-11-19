@@ -4,8 +4,8 @@ package numeric
 
 import (
 	"errors"
+	"fmt"
 	"math"
-	"strconv"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -13,19 +13,28 @@ import (
 // ErrInvalid means the value is not a finite, non-negative number with at most two decimals that fits numeric(10,2).
 var ErrInvalid = errors.New("numeric: not a finite non-negative number with at most 2 decimals in range")
 
-const maxCents = 9_999_999_999 // numeric(10,2): 99,999,999.99
+const (
+	maxCents = 9_999_999_999 // numeric(10,2): 99,999,999.99
+
+	// centsTolerance is the absolute slack, in cents, allowed between v*100 and the nearest whole cent.
+	// It only has to absorb binary floating-point noise (at most a few 1e-6 cents at 1e8), so it is far
+	// smaller than any real third decimal: 10000000.004 is 0.4 cents off and is rejected.
+	centsTolerance = 1e-5
+)
 
 // FromFloat validates v and returns it as a numeric. NaN, which PostgreSQL's numeric would accept, is rejected here.
 func FromFloat(v float64) (pgtype.Numeric, error) {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return pgtype.Numeric{}, ErrInvalid
 	}
-	cents := math.Round(v * 100)
-	if cents < 0 || cents > maxCents || math.Abs(v*100-cents) > 1e-9*math.Max(1, math.Abs(cents)) {
+	scaled := v * 100
+	rounded := math.Round(scaled)
+	if rounded < 0 || rounded > maxCents || math.Abs(scaled-rounded) > centsTolerance {
 		return pgtype.Numeric{}, ErrInvalid
 	}
+	cents := int64(rounded) // never negative (-0 converts to 0), so the text below is never "-0.00"
 	var n pgtype.Numeric
-	if err := n.Scan(strconv.FormatFloat(cents/100, 'f', 2, 64)); err != nil {
+	if err := n.Scan(fmt.Sprintf("%d.%02d", cents/100, cents%100)); err != nil {
 		return pgtype.Numeric{}, err
 	}
 	return n, nil

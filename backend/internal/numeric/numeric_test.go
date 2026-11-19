@@ -27,3 +27,39 @@ func TestFromFloat_RejectsEverythingElse(t *testing.T) {
 		}
 	}
 }
+
+// The two-decimal check uses an absolute tolerance of 1e-5 cents, so a large value cannot hide a third decimal.
+func TestFromFloat_AbsoluteToleranceRejectsHiddenDecimalsOnLargeValues(t *testing.T) {
+	for _, v := range []float64{10000000.004, 99999999.995, 100000.0000049, 12345678.901} {
+		if _, err := numeric.FromFloat(v); err == nil {
+			t.Errorf("%v should be rejected", v)
+		}
+	}
+}
+
+func TestFromFloat_AcceptsBinaryNoiseAndRoundTrips(t *testing.T) {
+	for _, v := range []float64{0.30000000000000004, 12.34, 99999999.99, 56789012.34} {
+		n, err := numeric.FromFloat(v)
+		if err != nil {
+			t.Errorf("%v: %v", v, err)
+			continue
+		}
+		if got := numeric.ToFloat(n); got != math.Round(v*100)/100 {
+			t.Errorf("%v round-tripped to %v", v, got)
+		}
+	}
+	if _, err := numeric.FromFloat(-12.34); err == nil {
+		t.Error("-12.34 must be rejected: the package only stores non-negative values")
+	}
+}
+
+func TestFromFloat_NegativeZeroIsPlainZero(t *testing.T) {
+	n, err := numeric.FromFloat(math.Copysign(0, -1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := n.Value()
+	if err != nil || v != "0.00" {
+		t.Fatalf("-0 = %v (%v), want 0.00", v, err)
+	}
+}

@@ -1,6 +1,10 @@
 package auth_test
 
 import (
+	"bytes"
+	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
 
 	"golang.org/x/crypto/bcrypt"
@@ -34,5 +38,30 @@ func TestNewStudentCredentials_ShapeAndHash(t *testing.T) {
 	}
 	if a.AccessToken == b.AccessToken {
 		t.Error("tokens must be random")
+	}
+}
+
+func TestStudentCredentials_RedactedInFormattingAndLogs(t *testing.T) {
+	svc, _ := newService(t)
+	c, err := svc.NewStudentCredentials()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cost, err := bcrypt.Cost([]byte(c.PinHash)); err != nil || cost != bcrypt.MinCost {
+		t.Errorf("PinHash cost = %d (%v), want the service's configured cost %d", cost, err, bcrypt.MinCost)
+	}
+	for _, out := range []string{
+		fmt.Sprintf("%v", c), fmt.Sprintf("%+v", c), fmt.Sprintf("%#v", c), fmt.Sprintf("%s", c),
+		fmt.Sprintf("%v", &c), fmt.Sprintf("%+v", &c),
+	} {
+		if strings.Contains(out, c.Pin) || strings.Contains(out, c.AccessToken) {
+			t.Errorf("formatted credentials leak a secret: %s", out)
+		}
+	}
+	var buf bytes.Buffer
+	slog.New(slog.NewTextHandler(&buf, nil)).Info("created", "cred", c)
+	slog.New(slog.NewJSONHandler(&buf, nil)).Info("created", "cred", c)
+	if out := buf.String(); strings.Contains(out, c.Pin) || strings.Contains(out, c.AccessToken) {
+		t.Errorf("slog output leaks a secret: %s", out)
 	}
 }

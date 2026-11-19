@@ -12,7 +12,12 @@ var ErrNotFound = errors.New("domain: not found")
 var ErrStudentArchived = Conflict("student_archived", "دانش‌آموز بایگانی شده است")
 
 // FieldErrors collects per-field validation codes (e.g. "name": "required").
+// It is a map type, so it must be created with FieldErrors{} or NewFieldErrors(): Add on a nil
+// FieldErrors panics.
 type FieldErrors map[string]string
+
+// NewFieldErrors returns an empty, ready-to-use FieldErrors.
+func NewFieldErrors() FieldErrors { return FieldErrors{} }
 
 // Add records code for field unless the field already has one (the first problem wins).
 func (f FieldErrors) Add(field, code string) {

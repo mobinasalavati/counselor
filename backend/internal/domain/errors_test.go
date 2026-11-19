@@ -47,3 +47,11 @@ func TestPgError_ExtractsCodeAndConstraintThroughWrapping(t *testing.T) {
 		t.Fatal("a non-PostgreSQL error must report ok=false")
 	}
 }
+
+func TestNewFieldErrors_IsUsable(t *testing.T) {
+	fe := domain.NewFieldErrors()
+	fe.Add("name", "required")
+	if fe.Err() == nil {
+		t.Fatal("expected an error after Add")
+	}
+}

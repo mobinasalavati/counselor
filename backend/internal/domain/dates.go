@@ -6,11 +6,12 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// DateLayout is the only accepted date format on the API (Gregorian; Jalali is a frontend concern, spec §3-1).
 const (
+	// DateLayout is the only accepted date format on the API (Gregorian; Jalali is a frontend concern, spec §3-1).
 	DateLayout = "2006-01-02"
-	MinYear    = 2000
-	MaxYear    = 2100
+	// MinYear and MaxYear bound the years ParseDate accepts.
+	MinYear = 2000
+	MaxYear = 2100
 )
 
 // ParseDate accepts exactly YYYY-MM-DD with a year in [MinYear, MaxYear] and returns UTC midnight.
@@ -27,7 +28,13 @@ func ParseDate(s string) (time.Time, bool) {
 
 func PgDate(t time.Time) pgtype.Date { return pgtype.Date{Time: t, Valid: true} }
 
-func DateString(d pgtype.Date) string { return d.Time.Format(DateLayout) }
+// DateString formats a valid date as YYYY-MM-DD; a NULL or infinite date yields "".
+func DateString(d pgtype.Date) string {
+	if !d.Valid || d.InfinityModifier != pgtype.Finite {
+		return ""
+	}
+	return d.Time.Format(DateLayout)
+}
 
 // DatePtr maps a nullable date column to a JSON-friendly pointer.
 func DatePtr(d pgtype.Date) *string {
@@ -39,6 +46,7 @@ func DatePtr(d pgtype.Date) *string {
 }
 
 // DaysInclusive counts the days from start to end including both (both are UTC midnights).
+// Callers must ensure end >= start; the result is not meaningful otherwise.
 func DaysInclusive(start, end time.Time) int {
-	return int(end.Sub(start).Hours()/24) + 1
+	return int(end.Sub(start)/(24*time.Hour)) + 1
 }
