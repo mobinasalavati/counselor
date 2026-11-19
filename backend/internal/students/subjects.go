@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -76,7 +77,7 @@ type cleanedSubject struct {
 func cleanSubject(prefix string, in SubjectInput, fe domain.FieldErrors) cleanedSubject {
 	var out cleanedSubject
 	var code string
-	if out.name, code = domain.CleanText(in.Name, maxSubjectNameRunes, true); code != "" {
+	if out.name, code = domain.CleanText(domain.NormalizeName(in.Name), maxSubjectNameRunes, true); code != "" {
 		fe.Add(prefix+"name", code)
 	}
 	if validLevel(in.BaselineLevel) {
@@ -108,10 +109,12 @@ func (s *Service) CreateSubjects(ctx context.Context, counselorID, studentID int
 		prefix := fmt.Sprintf("subjects[%d].", i)
 		cleaned[i] = cleanSubject(prefix, sj, fe)
 		if fe[prefix+"name"] == "" {
-			if seen[cleaned[i].name] {
+			// Compare case-folded, store as normalized: "Math" and "math" are one subject to a counselor.
+			key := strings.ToLower(cleaned[i].name)
+			if seen[key] {
 				fe.Add(prefix+"name", "duplicate")
 			}
-			seen[cleaned[i].name] = true
+			seen[key] = true
 		}
 	}
 	if err := fe.Err(); err != nil {
@@ -175,7 +178,7 @@ func (s *Service) UpdateSubject(ctx context.Context, counselorID, id int64, in S
 	fe := domain.FieldErrors{}
 	p := store.UpdateSubjectForCounselorParams{ID: id, CounselorID: counselorID}
 	if in.Name != nil {
-		name, code := domain.CleanText(*in.Name, maxSubjectNameRunes, true)
+		name, code := domain.CleanText(domain.NormalizeName(*in.Name), maxSubjectNameRunes, true)
 		if code != "" {
 			fe.Add("name", code)
 		}

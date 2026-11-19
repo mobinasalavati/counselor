@@ -46,6 +46,7 @@ INSERT INTO subjects (student_id, name, baseline_level, resource, note)
 SELECT s.id, $1::text, $2::text, $3::text, $4::text
 FROM students s
 WHERE s.id = $5 AND s.counselor_id = $6 AND s.is_archived = false
+FOR SHARE OF s
 RETURNING id, student_id, name, baseline_level, resource, note, is_archived, created_at, updated_at
 `
 
@@ -60,6 +61,8 @@ type CreateSubjectForCounselorParams struct {
 
 // Subjects live at student level and are archived, never deleted (spec §5-2).
 // Ownership is part of each statement; there are no UPDATE aliases because sqlc needs plain table names there.
+// Share-locks the student row so a concurrent archive waits for the insert, and the is_archived check
+// is not stale by the time the row lands.
 func (q *Queries) CreateSubjectForCounselor(ctx context.Context, arg CreateSubjectForCounselorParams) (Subject, error) {
 	row := q.db.QueryRow(ctx, createSubjectForCounselor,
 		arg.Name,
