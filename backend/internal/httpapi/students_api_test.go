@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"konkoor/internal/auth"
+	"konkoor/internal/httpapi"
 )
 
 func TestCreateStudent_ReturnsCredentialsOnceAndTheyWork(t *testing.T) {
@@ -30,7 +31,7 @@ func TestCreateStudent_ReturnsCredentialsOnceAndTheyWork(t *testing.T) {
 	if v.Code != http.StatusNoContent {
 		t.Fatalf("verify-pin = %d %s", v.Code, v.Body.String())
 	}
-	me := e.call(http.MethodGet, "/api/v1/s/me", nil, withCookie("st_session", cookieFrom(v, "st_session").Value))
+	me := e.call(http.MethodGet, "/api/v1/s/me", nil, withCookie(httpapi.StudentCookie, cookieFrom(v, httpapi.StudentCookie).Value))
 	if me.Code != http.StatusOK {
 		t.Fatalf("/s/me = %d", me.Code)
 	}
@@ -134,7 +135,7 @@ func TestPatchStudent_ExplicitNullOnRequiredFieldsIsRejected(t *testing.T) {
 		{"null next to a valid field", `{"name":null,"grade":"11"}`, []string{"name"}},
 		{"all three", `{"name":null,"track":null,"grade":null}`, []string{"name", "track", "grade"}},
 	} {
-		rec := e.call(http.MethodPatch, url, nil, withCookie("cs_session", cn.cookie), rawJSON(tc.body))
+		rec := e.call(http.MethodPatch, url, nil, withCookie(httpapi.CounselorCookie, cn.cookie), rawJSON(tc.body))
 		if rec.Code != http.StatusBadRequest || errorCode(t, rec) != "validation_failed" {
 			t.Errorf("%s: status = %d %s, want 400 validation_failed", tc.name, rec.Code, rec.Body.String())
 			continue

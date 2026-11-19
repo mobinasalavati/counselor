@@ -31,6 +31,12 @@ var requiredRoutes = []string{
 	"PATCH /api/v1/subjects/:id", "POST /api/v1/subjects/:id/archive",
 }
 
+// studentRoutes are the routes a student session is meant to open; every other non-public route is
+// for counselors only.
+var studentRoutes = map[string]bool{
+	"GET /api/v1/s/me": true,
+}
+
 func TestEveryNonPublicRouteRejectsAnonymousRequests(t *testing.T) {
 	e := newAuthEnv(t)
 	engine, ok := e.router.(*gin.Engine)
@@ -45,14 +51,56 @@ func TestEveryNonPublicRouteRejectsAnonymousRequests(t *testing.T) {
 			continue
 		}
 		target := strings.NewReplacer(":id", "1", ":access_token", tok("x")).Replace(r.Path)
-		if rec := e.call(r.Method, target, nil); rec.Code != http.StatusUnauthorized {
+		rec := e.call(r.Method, target, nil)
+		if rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s answered an anonymous request with %d, want 401", key, rec.Code)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+			t.Errorf("%s anonymous 401 has Cache-Control %q, want no-store", key, got)
+		}
+	}
+	for key := range publicRoutes {
+		if !registered[key] {
+			t.Errorf("publicRoutes lists %q, which is not a registered route (stale allowlist entry)", key)
+		}
+	}
+	for key := range studentRoutes {
+		if !registered[key] {
+			t.Errorf("studentRoutes lists %q, which is not a registered route", key)
 		}
 	}
 	for _, key := range requiredRoutes {
 		if !registered[key] {
 			t.Errorf("route %q is not registered", key)
 		}
+	}
+}
+
+// A student session must never open a counselor route.
+func TestEveryCounselorRouteRejectsAStudentSession(t *testing.T) {
+	e := newAuthEnv(t)
+	cid := e.seedCounselor("a@example.test").ID
+	e.seedStudent(cid, tok("one"), "1234")
+	v := e.call(http.MethodPost, verifyURL(tok("one")), pinBody("1234"))
+	sc := cookieFrom(v, httpapi.StudentCookie)
+	if v.Code != http.StatusNoContent || sc == nil {
+		t.Fatalf("student login failed: %d %s", v.Code, v.Body.String())
+	}
+	engine := e.router.(*gin.Engine)
+	checked := 0
+	for _, r := range engine.Routes() {
+		key := r.Method + " " + r.Path
+		if publicRoutes[key] || studentRoutes[key] {
+			continue
+		}
+		target := strings.NewReplacer(":id", "1", ":access_token", tok("x")).Replace(r.Path)
+		if rec := e.call(r.Method, target, nil, withCookie(httpapi.StudentCookie, sc.Value)); rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s answered a student session with %d, want 401", key, rec.Code)
+		}
+		checked++
+	}
+	if checked == 0 {
+		t.Fatal("no counselor routes were checked")
 	}
 }
 

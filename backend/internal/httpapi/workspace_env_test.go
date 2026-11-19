@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"konkoor/internal/httpapi"
 )
 
 // counselorClient sends requests with one counselor's session cookie.
@@ -25,7 +27,7 @@ func (e *authEnv) newCounselor(email string) *counselorClient {
 
 func (c *counselorClient) do(method, target string, body any) *httptest.ResponseRecorder {
 	c.e.t.Helper()
-	return c.e.call(method, target, body, withCookie("cs_session", c.cookie))
+	return c.e.call(method, target, body, withCookie(httpapi.CounselorCookie, c.cookie))
 }
 
 type createdStudent struct {

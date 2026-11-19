@@ -3,6 +3,8 @@ package httpapi_test
 import (
 	"net/http"
 	"testing"
+
+	"konkoor/internal/httpapi"
 )
 
 func TestSubjects_BatchCreateListPatchArchive(t *testing.T) {
@@ -95,7 +97,7 @@ func TestPatchSubject_ExplicitNullOnRequiredFieldsIsRejected(t *testing.T) {
 		{`{"baseline_level":null}`, "baseline_level"},
 		{`{"name":null,"baseline_level":"weak"}`, "name"},
 	} {
-		rec := e.call(http.MethodPatch, url, nil, withCookie("cs_session", cn.cookie), rawJSON(tc.body))
+		rec := e.call(http.MethodPatch, url, nil, withCookie(httpapi.CounselorCookie, cn.cookie), rawJSON(tc.body))
 		if rec.Code != http.StatusBadRequest || errorCode(t, rec) != "validation_failed" {
 			t.Errorf("%s: %d %s", tc.body, rec.Code, rec.Body.String())
 			continue

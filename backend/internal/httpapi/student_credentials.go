@@ -3,7 +3,6 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -30,8 +29,7 @@ func (a *authAPI) setPin(c *gin.Context) {
 		return
 	}
 	var req setPinRequest
-	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
-		ValidationFailed(c, map[string]string{"body": "invalid_json"})
+	if !bindOptionalJSON(c, &req) {
 		return
 	}
 	pin := ""

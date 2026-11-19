@@ -72,5 +72,10 @@ func PinLocked(c *gin.Context, retry time.Duration) {
 func internalError(c *gin.Context, logger *slog.Logger, err error) {
 	logger.Error("request failed",
 		slog.String("request_id", RequestIDFrom(c)), slog.String("route", c.FullPath()), slog.String("error", err.Error()))
+	internalErrorResponse(c)
+}
+
+// internalErrorResponse answers the generic 500 without logging.
+func internalErrorResponse(c *gin.Context) {
 	WriteError(c, http.StatusInternalServerError, "internal_error", "خطای داخلی سرور", nil)
 }

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -12,7 +13,8 @@ import (
 
 // writeServiceError maps the shared service vocabulary to the spec §3-3 envelope:
 // not found (also for another counselor's resource) -> 404, field errors -> 400, state conflicts -> 409.
-// Anything else is logged with the request id and answered as a generic 500.
+// A canceled request context is answered as a generic 500 without an error log; anything else is
+// logged with the request id and answered as a generic 500.
 func writeServiceError(c *gin.Context, logger *slog.Logger, err error) {
 	var ve *domain.ValidationError
 	var ce *domain.ConflictError
@@ -23,6 +25,9 @@ func writeServiceError(c *gin.Context, logger *slog.Logger, err error) {
 		ValidationFailed(c, ve.Fields)
 	case errors.As(err, &ce):
 		WriteError(c, http.StatusConflict, ce.Code, ce.Message, ce.Details)
+	case errors.Is(err, context.Canceled):
+		// The client went away mid-request; nobody reads this response and it is not a server fault.
+		internalErrorResponse(c)
 	default:
 		internalError(c, logger, err)
 	}
