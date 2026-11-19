@@ -67,7 +67,7 @@ type CreateInput struct {
 // ErrDraftPlanExists (uq_one_draft_plan).
 func (s *Service) Create(ctx context.Context, counselorID, studentID int64, in CreateInput) (Plan, error) {
 	fe := domain.FieldErrors{}
-	start, end, _ := parseRange(in.StartDate, in.EndDate, fe)
+	start, end := parseRange(in.StartDate, in.EndDate, fe)
 	if err := fe.Err(); err != nil {
 		return Plan{}, err
 	}
@@ -141,7 +141,7 @@ func (s *Service) Update(ctx context.Context, counselorID, id int64, in UpdateIn
 			end = *in.EndDate
 		}
 		fe := domain.FieldErrors{}
-		s0, e0, _ := parseRange(start, end, fe)
+		s0, e0 := parseRange(start, end, fe)
 		if err := fe.Err(); err != nil {
 			return err
 		}

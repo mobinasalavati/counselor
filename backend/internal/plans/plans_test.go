@@ -6,6 +6,7 @@ import (
 
 	"konkoor/internal/domain"
 	"konkoor/internal/plans"
+	"konkoor/internal/store"
 )
 
 func TestCreate_MakesADraftAndEnforcesOneDraftPerStudent(t *testing.T) {
@@ -54,6 +55,10 @@ func TestCreate_ValidatesDates(t *testing.T) {
 	if _, err := e.svc.Create(ctx, cid, e.student(cid), plans.CreateInput{StartDate: "2026-10-10", EndDate: "2026-10-10"}); err != nil {
 		t.Errorf("a one-day plan is valid: %v", err)
 	}
+	// 2026-01-01..2027-01-01 is exactly MaxPlanDays (366) days: the boundary is inclusive.
+	if _, err := e.svc.Create(ctx, cid, e.student(cid), plans.CreateInput{StartDate: "2026-01-01", EndDate: "2027-01-01"}); err != nil {
+		t.Errorf("a 366-day plan is valid: %v", err)
+	}
 }
 
 func TestCreate_OwnershipAndArchivedStudent(t *testing.T) {
@@ -71,6 +76,10 @@ func TestCreate_OwnershipAndArchivedStudent(t *testing.T) {
 	e.exec(`UPDATE students SET is_archived = true WHERE id = $1`, sid)
 	if _, err := e.svc.Create(ctx, c1, sid, in); !errors.Is(err, domain.ErrStudentArchived) {
 		t.Fatalf("archived student: err = %v, want ErrStudentArchived", err)
+	}
+	// Archive state must not leak across counselors: another counselor still sees "not found".
+	if _, err := e.svc.Create(ctx, c2, sid, in); !errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrStudentArchived) {
+		t.Fatalf("another counselor's archived student: err = %v, want ErrNotFound", err)
 	}
 	if n := e.count(`SELECT count(*) FROM study_plans`); n != 0 {
 		t.Fatalf("%d plans were created", n)
@@ -152,5 +161,48 @@ func TestUpdate_ActivePlanCannotOverlapOrOrphanReports(t *testing.T) {
 	p, err := e.svc.Update(ctx, cid, active, plans.UpdateInput{StartDate: ptr("2026-09-28"), EndDate: ptr("2026-10-10")})
 	if err != nil || p.StartDate != "2026-09-28" || p.EndDate != "2026-10-10" {
 		t.Errorf("a range that keeps the report inside is fine: %+v, %v", p, err)
+	}
+}
+
+func TestUpdate_ActivePlanStartCannotOverlapEarlierCompletedPlan(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	e.plan(sid, "completed", "2026-09-15", "2026-09-30")
+	active := e.plan(sid, "active", "2026-10-01", "2026-10-14")
+
+	if _, err := e.svc.Update(ctx, cid, active, plans.UpdateInput{StartDate: ptr("2026-09-20")}); !errors.Is(err, plans.ErrPlanOverlap) {
+		t.Errorf("start inside the earlier plan: err = %v, want ErrPlanOverlap", err)
+	}
+	if p, err := e.svc.Update(ctx, cid, active, plans.UpdateInput{StartDate: ptr("2026-09-30")}); !errors.Is(err, plans.ErrPlanOverlap) {
+		t.Errorf("start on the earlier plan's last day: %+v, %v, want ErrPlanOverlap", p, err)
+	}
+	if p, err := e.svc.Update(ctx, cid, active, plans.UpdateInput{StartDate: ptr("2026-10-01")}); err != nil || p.StartDate != "2026-10-01" {
+		t.Errorf("a start after the earlier plan is fine: %+v, %v", p, err)
+	}
+}
+
+// CreateDraftPlanForCounselor checks "student is not archived" in the same statement that inserts. That is
+// only race-free if the student row is share-locked until commit; the insert's own foreign-key lock
+// (FOR KEY SHARE) is too weak, because archiving is a FOR NO KEY UPDATE and would not wait for it.
+func TestCreateDraftPlanForCounselor_KeepsStudentRowLockedUntilCommit(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := store.New(tx).CreateDraftPlanForCounselor(ctx, store.CreateDraftPlanForCounselorParams{
+		StartDate: domain.PgDate(day("2026-10-10")), EndDate: domain.PgDate(day("2026-10-23")), StudentID: sid, CounselorID: cid,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = e.pool.Exec(ctx, `SELECT 1 FROM students WHERE id = $1 FOR NO KEY UPDATE NOWAIT`, sid)
+	if code, _, ok := domain.PgError(err); !ok || code != "55P03" {
+		t.Fatalf("archiving the student while a draft insert is uncommitted: err = %v, want lock_not_available (55P03)", err)
 	}
 }

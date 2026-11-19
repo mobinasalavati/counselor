@@ -3,11 +3,15 @@
 -- migration 00008.
 
 -- Creates a draft only for an owned, non-archived student; zero rows is classified by the service.
+-- FOR SHARE OF s keeps the student row locked until commit so a concurrent archive waits for the insert
+-- and the is_archived check is not stale by the time the row lands (the insert's own foreign-key lock,
+-- FOR KEY SHARE, is too weak: archiving is a FOR NO KEY UPDATE).
 -- name: CreateDraftPlanForCounselor :one
 INSERT INTO study_plans (student_id, start_date, end_date, status)
 SELECT s.id, sqlc.arg(start_date)::date, sqlc.arg(end_date)::date, 'draft'
 FROM students s
 WHERE s.id = sqlc.arg(student_id) AND s.counselor_id = sqlc.arg(counselor_id) AND s.is_archived = false
+FOR SHARE OF s
 RETURNING *;
 
 -- name: GetPlanForCounselor :one
@@ -17,6 +21,10 @@ WHERE p.id = sqlc.arg(id) AND s.counselor_id = sqlc.arg(counselor_id);
 
 -- Row lock for status changes and date edits. Task edits take FOR SHARE on the same row (tasks.sql), so
 -- an approval and a task batch can never interleave.
+-- Phase 5: the daily-report upsert must take FOR SHARE on the plan row before checking the report date
+-- against the plan's range. UpdatePlanDates evaluates its reports-outside-range guard (NOT EXISTS on
+-- daily_reports) at statement snapshot, and daily_reports has no DB-level range check, so without that
+-- share lock a report could land outside a range that is being changed concurrently.
 -- name: LockPlanForCounselor :one
 SELECT p.* FROM study_plans p
 JOIN students s ON s.id = p.student_id
