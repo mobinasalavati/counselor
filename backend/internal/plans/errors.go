@@ -25,6 +25,12 @@ var (
 //   - 23505 uq_one_draft_plan    -> draft_plan_exists
 //   - 23P01 no_plan_overlap      -> plan_overlap
 //   - 23503 study_plans_previous_plan_same_student_fkey (deleting a referenced plan) -> plan_referenced
+//
+// The 23503 mapping is DELETE-only: the same constraint is also raised by an INSERT or UPDATE that sets a
+// previous_plan_id pointing at a missing or other-student plan, and that must NOT read as "plan_referenced".
+// mapPgError cannot tell the statements apart, so today the mapping is only correct because Delete
+// (lifecycle.go) is the one caller that can hit it. A future writer of previous_plan_id (Phase 9
+// generate-next) must not pass its errors through wrap/mapPgError unchanged for this constraint.
 func mapPgError(err error) error {
 	code, constraint, ok := domain.PgError(err)
 	if !ok {
