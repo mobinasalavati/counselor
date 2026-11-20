@@ -18,6 +18,15 @@ import (
 // The database can still object at the activation (uq_one_active_plan from a concurrent writer,
 // no_plan_overlap); both surface as 409 conflicts.
 //
+// replaceActive completes the old plan with its ORIGINAL end_date, so it only works when the draft starts
+// after the old plan's end. A draft that overlaps the plan it would replace fails with ErrPlanOverlap and
+// both plans stay as they were (TestApprove_ReplaceIsAtomicWhenTheNewRangeOverlaps); the counselor must
+// cancel the old plan first (cancelled plans are excluded from the no_plan_overlap constraint).
+//
+// A plan that is not a draft answers ErrPlanNotDraft with Details {"status": <current status>}.
+// When the student has an active plan and replaceActive is false, ErrActivePlanExists wins over an overlap
+// of the two ranges: precedence follows PostgreSQL's index check order (TestApprove_ActivePlanExistsWinsOverOverlapWhenNotReplacing).
+//
 // The student's archived flag is deliberately not consulted: see TestApprove_AnExistingDraftOfAnArchivedStudentCanStillBeApproved
 // (open product decision).
 func (s *Service) Approve(ctx context.Context, counselorID, id int64, replaceActive bool) (Plan, error) {
@@ -28,7 +37,7 @@ func (s *Service) Approve(ctx context.Context, counselorID, id int64, replaceAct
 			return err
 		}
 		if !CanTransition(p.Status, StatusActive) {
-			return ErrPlanNotDraft
+			return ErrPlanNotDraft.With(map[string]any{"status": p.Status})
 		}
 		n, err := q.CountTasksForPlan(ctx, store.CountTasksForPlanParams{PlanID: p.ID, CounselorID: counselorID})
 		if err != nil {
@@ -56,6 +65,7 @@ func (s *Service) Approve(ctx context.Context, counselorID, id int64, replaceAct
 }
 
 // Cancel moves a draft or active plan to cancelled (spec §10). Cancelled plans keep their history.
+// A completed or cancelled plan answers ErrPlanNotCancellable with Details {"status": <current status>}.
 func (s *Service) Cancel(ctx context.Context, counselorID, id int64) (Plan, error) {
 	var out Plan
 	err := txn.Run(ctx, s.pool, func(q *store.Queries) error {
@@ -64,7 +74,7 @@ func (s *Service) Cancel(ctx context.Context, counselorID, id int64) (Plan, erro
 			return err
 		}
 		if !CanTransition(p.Status, StatusCancelled) {
-			return ErrPlanNotCancellable
+			return ErrPlanNotCancellable.With(map[string]any{"status": p.Status})
 		}
 		row, err := q.CancelPlanForCounselor(ctx, store.CancelPlanForCounselorParams{ID: p.ID, CounselorID: counselorID})
 		if err != nil {
@@ -92,6 +102,9 @@ func (s *Service) Delete(ctx context.Context, counselorID, id int64) error {
 		}
 		n, err := q.DeleteDraftPlanForCounselor(ctx, store.DeleteDraftPlanForCounselorParams{ID: p.ID, CounselorID: counselorID})
 		if err != nil {
+			if isReferencedPlanViolation(err) {
+				return ErrPlanReferenced
+			}
 			return wrap("delete plan", err)
 		}
 		if n == 0 {

@@ -16,7 +16,6 @@ func TestMapPgError(t *testing.T) {
 		{"23505", "uq_one_active_plan", ErrActivePlanExists},
 		{"23505", "uq_one_draft_plan", ErrDraftPlanExists},
 		{"23P01", "no_plan_overlap", ErrPlanOverlap},
-		{"23503", "study_plans_previous_plan_same_student_fkey", ErrPlanReferenced},
 	}
 	for _, c := range cases {
 		got := mapPgError(&pgconn.PgError{Code: c.code, ConstraintName: c.constraint})
@@ -27,6 +26,9 @@ func TestMapPgError(t *testing.T) {
 	for _, other := range []error{
 		&pgconn.PgError{Code: "23505", ConstraintName: "something_else"},
 		&pgconn.PgError{Code: "23514", ConstraintName: "chk_plan_dates"},
+		// plan_referenced is scoped to Delete (see TestDelete_ReferencedPlanIsAConflictAndCancelStillWorks): an INSERT
+		// or UPDATE of previous_plan_id raises the same constraint and must not read as "referenced".
+		&pgconn.PgError{Code: "23503", ConstraintName: "study_plans_previous_plan_same_student_fkey"},
 		errors.New("plain"),
 	} {
 		if got := mapPgError(other); got != nil {

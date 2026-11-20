@@ -99,6 +99,77 @@ func TestApprove_ReplaceIsAtomicWhenTheNewRangeOverlaps(t *testing.T) {
 	e.assertLifecycleColumns()
 }
 
+// conflictStatus returns the "status" detail attached to a lifecycle conflict.
+func conflictStatus(t *testing.T, err error) any {
+	t.Helper()
+	var ce *domain.ConflictError
+	if !errors.As(err, &ce) {
+		t.Fatalf("err = %v, want a *domain.ConflictError", err)
+	}
+	return ce.Details["status"]
+}
+
+func TestApprove_NotDraftConflictReportsTheCurrentStatus(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	for _, status := range []string{"active", "completed", "cancelled"} {
+		id := e.plan(e.student(cid), status, "2026-01-01", "2026-01-14")
+		_, err := e.svc.Approve(ctx, cid, id, false)
+		if !errors.Is(err, plans.ErrPlanNotDraft) {
+			t.Fatalf("%s: err = %v, want ErrPlanNotDraft", status, err)
+		}
+		if got := conflictStatus(t, err); got != status {
+			t.Errorf("%s: details.status = %v", status, got)
+		}
+	}
+}
+
+// Precedence follows PostgreSQL's index check order, not the service: with an active plan whose range
+// overlaps the draft, the unique index uq_one_active_plan fires before the no_plan_overlap exclusion
+// constraint, so the counselor hears "active_plan_exists", not "plan_overlap".
+func TestApprove_ActivePlanExistsWinsOverOverlapWhenNotReplacing(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	old := e.plan(sid, "active", "2026-10-01", "2026-10-14")
+	draft := e.draftWithTask(sid, "2026-10-10", "2026-10-28") // overlaps the active plan
+
+	if _, err := e.svc.Approve(ctx, cid, draft, false); !errors.Is(err, plans.ErrActivePlanExists) {
+		t.Fatalf("err = %v, want ErrActivePlanExists", err)
+	}
+	if e.status(old) != "active" || e.status(draft) != "draft" {
+		t.Fatalf("a refused approval must change nothing: old=%s draft=%s", e.status(old), e.status(draft))
+	}
+}
+
+func TestApprove_ReplaceActiveWithoutAnActivePlanIsAPlainApprove(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	draft := e.draftWithTask(e.student(cid), "2026-10-10", "2026-10-23")
+
+	p, err := e.svc.Approve(ctx, cid, draft, true)
+	if err != nil || p.Status != plans.StatusActive || p.ActivatedAt == nil {
+		t.Fatalf("approve(replace) without an active plan = %+v, %v", p, err)
+	}
+	e.assertLifecycleColumns()
+}
+
+func TestApprove_ReplaceActiveByAForeignCounselorIsNotFoundAndTouchesNothing(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	old := e.plan(sid, "active", "2026-10-01", "2026-10-14")
+	draft := e.draftWithTask(sid, "2026-10-15", "2026-10-28")
+
+	if _, err := e.svc.Approve(ctx, e.counselor(), draft, true); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+	if e.status(old) != "active" || e.status(draft) != "draft" {
+		t.Fatalf("the owner's plans must be untouched: old=%s draft=%s", e.status(old), e.status(draft))
+	}
+	e.assertLifecycleColumns()
+}
+
 func TestApprove_OverlapWithACompletedPlanIsAConflict(t *testing.T) {
 	e := newEnv(t)
 	cid := e.counselor()
@@ -187,6 +258,8 @@ func TestCancel_DraftAndActivePlansOnly(t *testing.T) {
 		id := e.plan(e.student(cid), status, "2026-01-01", "2026-01-14")
 		if _, err := e.svc.Cancel(ctx, cid, id); !errors.Is(err, plans.ErrPlanNotCancellable) {
 			t.Errorf("%s: err = %v, want ErrPlanNotCancellable", status, err)
+		} else if got := conflictStatus(t, err); got != status {
+			t.Errorf("%s: details.status = %v", status, got)
 		}
 	}
 	if _, err := e.svc.Cancel(ctx, e.counselor(), e.plan(e.student(cid), "draft", "2026-02-01", "2026-02-14")); !errors.Is(err, domain.ErrNotFound) {
