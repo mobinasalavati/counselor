@@ -117,6 +117,21 @@ describe('JalaliDateField', () => {
     expect(message).toHaveAttribute('id', 'd-error');
   });
 
+  it('emits an empty string when a complete date becomes incomplete, then nothing while it stays incomplete', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Host initial="2026-10-08" onChange={onChange} />);
+    await user.selectOptions(screen.getByLabelText('ماه'), '');
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenLastCalledWith('');
+    expect(screen.getByLabelText('روز')).toHaveDisplayValue('۱۶');
+    expect(screen.getByLabelText('سال')).toHaveDisplayValue('۱۴۰۵');
+    await user.selectOptions(screen.getByLabelText('روز'), '');
+    expect(onChange).toHaveBeenCalledTimes(1);
+    await user.selectOptions(screen.getByLabelText('ماه'), 'آبان');
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
   it('follows the value when the parent changes it', () => {
     const { rerender } = render(
       <JalaliDateField id="d" label="t" value="2026-10-08" onChange={() => {}} />,

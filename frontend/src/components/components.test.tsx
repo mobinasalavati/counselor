@@ -2,7 +2,7 @@ import { type UseQueryResult, useQuery } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { vi } from 'vitest';
 import { ApiError } from '../api/client';
 import { renderWithProviders } from '../test/render';
@@ -48,6 +48,13 @@ describe('numbers', () => {
   it('Score negative gets num-negative', () => {
     render(<Score value={-33.33} />);
     expect(screen.getByText('−۳۳٫۳۳٪')).toHaveClass('num-negative');
+  });
+
+  it('Score decides num-negative from the rounded value so class and text agree', () => {
+    const { rerender } = render(<Score value={-0.004} />);
+    expect(screen.getByText('۰٪')).not.toHaveClass('num-negative');
+    rerender(<Score value={-0.005} />);
+    expect(screen.getByText('−۰٫۰۱٪')).toHaveClass('num-negative');
   });
 
   it('Pct and Count use Persian digits', () => {
@@ -367,4 +374,56 @@ describe('RouteNotice', () => {
     );
     expect(screen.queryByText('ذخیره شد')).not.toBeInTheDocument();
   });
+
+  it('disappears on a later navigation without a notice while staying mounted', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter
+        initialEntries={[{ pathname: '/a', state: { notice: 'ذخیره شد' } }]}
+      >
+        <RouteNotice />
+        <StateProbe />
+        <GoTo to="/b" label="برو" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('ذخیره شد')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/a|null'));
+    await user.click(screen.getByRole('button', { name: 'برو' }));
+    expect(screen.getByTestId('loc')).toHaveTextContent('/b|null');
+    expect(screen.queryByText('ذخیره شد')).not.toBeInTheDocument();
+  });
+
+  it('replaces the notice when a navigation carries a new one', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={[{ pathname: '/a', state: { notice: 'اول' } }]}>
+        <RouteNotice />
+        <StateProbe />
+        <GoTo to="/b" state={{ notice: 'دوم' }} label="برو" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('اول')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'برو' }));
+    expect(await screen.findByText('دوم')).toBeInTheDocument();
+    expect(screen.queryByText('اول')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/b|null'));
+    expect(screen.getByText('دوم')).toBeInTheDocument();
+  });
 });
+
+function GoTo({
+  to,
+  state,
+  label,
+}: {
+  to: string;
+  state?: unknown;
+  label: string;
+}) {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => navigate(to, { state })}>
+      {label}
+    </button>
+  );
+}

@@ -17,7 +17,9 @@ export function Score({ value }: { value: number | null }) {
       </bdi>
     );
   }
-  return <bdi className={value < 0 ? 'num-negative' : undefined}>{formatPct(value)}</bdi>;
+  // Same rounding as formatPct (2 decimals), so a value shown as «۰٪» is never colored negative.
+  const negative = value < 0 && Math.round(Math.abs(value) * 100) > 0;
+  return <bdi className={negative ? 'num-negative' : undefined}>{formatPct(value)}</bdi>;
 }
 
 export function Count({ value }: { value: number }) {

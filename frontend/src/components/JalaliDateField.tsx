@@ -94,6 +94,12 @@ export function JalaliDateField({
       return;
     }
     setParts(next);
+    if (value !== '') {
+      // A date the parent holds was made incomplete: tell it, so a form never submits a cleared date.
+      // `seen` follows, so the parent's '' does not reset the parts that are still chosen.
+      setSeen('');
+      onChange('');
+    }
   }
 
   function clear() {
