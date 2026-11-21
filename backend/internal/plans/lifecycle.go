@@ -22,14 +22,17 @@ import (
 // (uq_one_active_plan from a concurrent writer, no_plan_overlap with a completed plan); both surface as 409
 // conflicts.
 //
-// replaceActive closes the old plan through the same routine as Complete (completeLocked), with
-// cutoff = min(today, draft start_date - 1): the old plan's end_date becomes min(end_date, cutoff), so its
-// range ends before the draft starts and no_plan_overlap is satisfied; when that shortens the range the
-// original end is kept in planned_end_date, and the old plan's analysis is stored. Refusals, with nothing
-// changed: cutoff < the old plan's start_date (the draft starts on or before the old plan's first day)
-// answers ErrPlanOverlap, and the counselor cancels the old plan instead; a report of the old plan dated
-// after the cutoff (a draft starting today or earlier) answers ErrReportsOutsideRange. Without an active
-// plan replaceActive is a plain approval.
+// replaceActive closes the old plan through the same routine as Complete (completeLocked) at a cutoff:
+// if the old plan has started (today >= its start_date) the cutoff is min(today, draft start_date - 1); if
+// it has not started yet (it never ran, so it has no reports) the cutoff is draft start_date - 1. The old
+// plan's end_date becomes min(end_date, cutoff), so its range ends before the draft starts and
+// no_plan_overlap is satisfied; when that shortens the range the original end is kept in planned_end_date,
+// and the old plan's analysis is stored (a never-run plan gets 0 reported days). Refusals, with nothing
+// changed: a cutoff before the old plan's start_date answers ErrPlanOverlap, and the counselor cancels the
+// old plan instead. In both cases that happens exactly when the draft starts on or before the old plan's
+// first day (a started plan has today >= start_date, so only draft start_date - 1 can fall below it). A
+// report of the old plan dated after the cutoff (a draft starting today or earlier) answers
+// ErrReportsOutsideRange. Without an active plan replaceActive is a plain approval.
 //
 // Lock order: the draft FOR UPDATE, then the student's active plan FOR UPDATE
 // (LockActivePlanForStudentUpdate). Report upserts hold the active plan FOR SHARE, so an in-flight report
@@ -89,7 +92,7 @@ func (s *Service) Approve(ctx context.Context, counselorID, id int64, replaceAct
 }
 
 // closeActiveForReplacement completes the student's active plan, if there is one, at
-// min(today, draft start - 1) before the locked draft is activated (see Approve).
+// the cutoff described in Approve before the locked draft is activated.
 func (s *Service) closeActiveForReplacement(ctx context.Context, q *store.Queries, counselorID int64, draft store.StudyPlan) error {
 	active, err := q.LockActivePlanForStudentUpdate(ctx, store.LockActivePlanForStudentUpdateParams{
 		StudentID: draft.StudentID, CounselorID: counselorID,
@@ -100,9 +103,11 @@ func (s *Service) closeActiveForReplacement(ctx context.Context, q *store.Querie
 	if err != nil {
 		return fmt.Errorf("lock active plan: %w", err)
 	}
-	cutoff := s.today()
-	if dayBefore := draft.StartDate.Time.AddDate(0, 0, -1); dayBefore.Before(cutoff) {
-		cutoff = dayBefore
+	// A started plan closes at min(today, draft start - 1). A plan that has not started yet never ran (no
+	// report can exist), so today does not bound it: it closes at the day before the draft.
+	cutoff := draft.StartDate.Time.AddDate(0, 0, -1)
+	if today := s.today(); !today.Before(active.StartDate.Time) && today.Before(cutoff) {
+		cutoff = today
 	}
 	if cutoff.Before(active.StartDate.Time) {
 		return ErrPlanOverlap
