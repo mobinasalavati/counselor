@@ -1,0 +1,414 @@
+package plans_test
+
+import (
+	"encoding/json"
+	"errors"
+	"math"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"konkoor/internal/domain"
+	"konkoor/internal/plans"
+)
+
+func testTask(subjectID int64) plans.TaskInput {
+	return plans.TaskInput{SubjectID: subjectID, Title: "100 tests", TaskType: "test", TargetValue: 100, Unit: "question"}
+}
+
+func studyTask(subjectID int64) plans.TaskInput {
+	return plans.TaskInput{SubjectID: subjectID, Title: "Chapters 3-7", TaskType: "study", TargetValue: 5, Unit: "chapter", Weight: ptr(2)}
+}
+
+func TestCreateTasks_BatchReturnsTasksInOrderWithDefaults(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	subj := e.subject(sid, "Math")
+	draft := e.plan(sid, "draft", "2026-10-10", "2026-10-23")
+
+	got, err := e.svc.CreateTasks(ctx, cid, draft, []plans.TaskInput{testTask(subj), studyTask(subj)})
+	if err != nil || len(got) != 2 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	a, b := got[0], got[1]
+	if a.Title != "100 tests" || a.TargetValue != 100 || a.Weight != 1 || a.Source != "counselor" || a.SubjectName != "Math" || a.PlanID != draft {
+		t.Errorf("first = %+v", a)
+	}
+	if b.Unit != "chapter" || b.Weight != 2 || b.TargetValue != 5 {
+		t.Errorf("second = %+v", b)
+	}
+	d, err := e.svc.Detail(ctx, cid, draft)
+	if err != nil || len(d.Tasks) != 2 || d.Tasks[0].ID != a.ID || d.Plan.ID != draft {
+		t.Fatalf("detail = %+v, %v", d, err)
+	}
+
+	odd := testTask(subj)
+	odd.TargetValue = 12.5
+	one, err := e.svc.CreateTasks(ctx, cid, draft, []plans.TaskInput{odd})
+	if err != nil || one[0].TargetValue != 12.5 {
+		t.Fatalf("decimal target = %+v, %v", one, err)
+	}
+}
+
+func TestCreateTasks_FieldValidation(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	subj := e.subject(sid, "Math")
+	draft := e.plan(sid, "draft", "2026-10-10", "2026-10-23")
+
+	mutate := func(f func(*plans.TaskInput)) []plans.TaskInput {
+		in := testTask(subj)
+		f(&in)
+		return []plans.TaskInput{testTask(subj), in} // index 1 is the bad one
+	}
+	cases := []struct {
+		name, field, code string
+		in                []plans.TaskInput
+	}{
+		{"blank title", "tasks[1].title", "required", mutate(func(t *plans.TaskInput) { t.Title = " " })},
+		{"long title", "tasks[1].title", "too_long", mutate(func(t *plans.TaskInput) { t.Title = strings.Repeat("x", 201) })},
+		{"bad type", "tasks[1].task_type", "invalid_choice", mutate(func(t *plans.TaskInput) { t.TaskType = "quiz" })},
+		{"bad unit", "tasks[1].unit", "invalid_choice", mutate(func(t *plans.TaskInput) { t.Unit = "hour" })},
+		{"test with page unit", "tasks[1].unit", "invalid_for_task_type", mutate(func(t *plans.TaskInput) { t.Unit = "page" })},
+		{"study with question unit", "tasks[1].unit", "invalid_for_task_type", mutate(func(t *plans.TaskInput) { t.TaskType = "study" })},
+		{"zero target", "tasks[1].target_value", "must_be_positive", mutate(func(t *plans.TaskInput) { t.TargetValue = 0 })},
+		{"negative target", "tasks[1].target_value", "invalid", mutate(func(t *plans.TaskInput) { t.TargetValue = -1 })},
+		{"three decimals", "tasks[1].target_value", "invalid", mutate(func(t *plans.TaskInput) { t.TargetValue = 0.001 })},
+		{"NaN target", "tasks[1].target_value", "invalid", mutate(func(t *plans.TaskInput) { t.TargetValue = math.NaN() })},
+		{"huge target", "tasks[1].target_value", "invalid", mutate(func(t *plans.TaskInput) { t.TargetValue = 1e12 })},
+		{"zero weight", "tasks[1].weight", "out_of_range", mutate(func(t *plans.TaskInput) { t.Weight = ptr(0) })},
+		{"huge weight", "tasks[1].weight", "out_of_range", mutate(func(t *plans.TaskInput) { t.Weight = ptr(101) })},
+		{"missing subject", "tasks[1].subject_id", "required", mutate(func(t *plans.TaskInput) { t.SubjectID = 0 })},
+		{"empty batch", "body", "empty", nil},
+		{"too many", "body", "too_many", make([]plans.TaskInput, 101)},
+	}
+	for _, c := range cases {
+		_, err := e.svc.CreateTasks(ctx, cid, draft, c.in)
+		var ve *domain.ValidationError
+		if !errors.As(err, &ve) || ve.Fields[c.field] != c.code {
+			t.Errorf("%s: err = %v (fields %+v)", c.name, err, ve)
+		}
+	}
+	if n := e.count(`SELECT count(*) FROM tasks`); n != 0 {
+		t.Fatalf("%d tasks were created by invalid batches (they must be all-or-nothing)", n)
+	}
+}
+
+func TestCreateTasks_SubjectMustBelongToTheStudentAndBeLive(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	mine := e.subject(sid, "Math")
+	archived := e.subject(sid, "Old")
+	e.exec(`UPDATE subjects SET is_archived = true WHERE id = $1`, archived)
+	theirs := e.subject(e.student(cid), "Math") // another student's subject, same counselor
+	draft := e.plan(sid, "draft", "2026-10-10", "2026-10-23")
+
+	_, err := e.svc.CreateTasks(ctx, cid, draft, []plans.TaskInput{testTask(mine), testTask(theirs), testTask(archived), testTask(999999)})
+	var ve *domain.ValidationError
+	if !errors.As(err, &ve) {
+		t.Fatalf("err = %v", err)
+	}
+	if ve.Fields["tasks[1].subject_id"] != "unknown_subject" || ve.Fields["tasks[3].subject_id"] != "unknown_subject" ||
+		ve.Fields["tasks[2].subject_id"] != "subject_archived" || ve.Fields["tasks[0].subject_id"] != "" {
+		t.Fatalf("fields = %+v (another student's subject must look exactly like a missing one)", ve.Fields)
+	}
+	if n := e.count(`SELECT count(*) FROM tasks`); n != 0 {
+		t.Fatalf("%d tasks inserted by a failed batch", n)
+	}
+}
+
+func TestTaskEdits_AreOnlyAllowedOnDraftPlans(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	for _, status := range []string{"active", "completed", "cancelled"} {
+		sid := e.student(cid)
+		subj := e.subject(sid, "Math")
+		planID := e.plan(sid, status, "2026-01-01", "2026-01-14")
+		taskID := e.task(planID, sid, subj)
+
+		if _, err := e.svc.CreateTasks(ctx, cid, planID, []plans.TaskInput{testTask(subj)}); !errors.Is(err, plans.ErrPlanNotDraft) {
+			t.Errorf("%s create: err = %v, want ErrPlanNotDraft", status, err)
+		}
+		if _, err := e.svc.UpdateTask(ctx, cid, taskID, plans.TaskUpdate{Title: set("renamed")}); !errors.Is(err, plans.ErrPlanNotDraft) {
+			t.Errorf("%s update: err = %v, want ErrPlanNotDraft", status, err)
+		}
+		if err := e.svc.DeleteTask(ctx, cid, taskID); !errors.Is(err, plans.ErrPlanNotDraft) {
+			t.Errorf("%s delete: err = %v, want ErrPlanNotDraft", status, err)
+		}
+		if n := e.count(`SELECT count(*) FROM tasks WHERE plan_id = $1 AND title = 'Tests'`, planID); n != 1 {
+			t.Errorf("%s: the task must be untouched", status)
+		}
+	}
+}
+
+func TestTaskEdits_AnotherCounselorGetsNotFound(t *testing.T) {
+	e := newEnv(t)
+	c1, c2 := e.counselor(), e.counselor()
+	sid := e.student(c1)
+	subj := e.subject(sid, "Math")
+	draft := e.plan(sid, "draft", "2026-10-10", "2026-10-23")
+	taskID := e.task(draft, sid, subj)
+
+	if _, err := e.svc.CreateTasks(ctx, c2, draft, []plans.TaskInput{testTask(subj)}); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("create: %v", err)
+	}
+	if _, err := e.svc.UpdateTask(ctx, c2, taskID, plans.TaskUpdate{Title: set("Hijack")}); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("update: %v", err)
+	}
+	if err := e.svc.DeleteTask(ctx, c2, taskID); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("delete: %v", err)
+	}
+	if _, err := e.svc.Detail(ctx, c2, draft); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("detail: %v", err)
+	}
+	if n := e.count(`SELECT count(*) FROM tasks WHERE plan_id = $1 AND title = 'Tests'`, draft); n != 1 {
+		t.Error("the intruder changed or deleted the task")
+	}
+}
+
+func TestUpdateTask_MergesWithCurrentValuesAndRevalidates(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	algebra, physics := e.subject(sid, "Math"), e.subject(sid, "Physics")
+	draft := e.plan(sid, "draft", "2026-10-10", "2026-10-23")
+	made, err := e.svc.CreateTasks(ctx, cid, draft, []plans.TaskInput{testTask(algebra)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := made[0].ID
+
+	got, err := e.svc.UpdateTask(ctx, cid, id, plans.TaskUpdate{TargetValue: set(150.5), Weight: set(3), SubjectID: set(physics)})
+	if err != nil || got.TargetValue != 150.5 || got.Weight != 3 || got.SubjectName != "Physics" || got.Title != "100 tests" {
+		t.Fatalf("update = %+v, %v", got, err)
+	}
+	var ve *domain.ValidationError
+	// Switching to study while the unit is still 'question' is invalid on the merged result.
+	if _, err := e.svc.UpdateTask(ctx, cid, id, plans.TaskUpdate{TaskType: set("study")}); !errors.As(err, &ve) || ve.Fields["unit"] != "invalid_for_task_type" {
+		t.Errorf("merged validation: %v", err)
+	}
+	// Changing type and unit together is fine.
+	if got, err := e.svc.UpdateTask(ctx, cid, id, plans.TaskUpdate{TaskType: set("study"), Unit: set("page")}); err != nil || got.TaskType != "study" || got.Unit != "page" {
+		t.Errorf("type+unit = %+v, %v", got, err)
+	}
+	if _, err := e.svc.UpdateTask(ctx, cid, id, plans.TaskUpdate{}); !errors.As(err, &ve) || ve.Fields["body"] != "no_fields" {
+		t.Errorf("empty patch: %v", err)
+	}
+	e.exec(`UPDATE subjects SET is_archived = true WHERE id = $1`, algebra)
+	if _, err := e.svc.UpdateTask(ctx, cid, id, plans.TaskUpdate{SubjectID: set(algebra)}); !errors.As(err, &ve) || ve.Fields["subject_id"] != "subject_archived" {
+		t.Errorf("archived subject: %v", err)
+	}
+	if _, err := e.svc.UpdateTask(ctx, cid, 999999, plans.TaskUpdate{Title: set("x")}); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("missing task: %v", err)
+	}
+}
+
+func TestDeleteTask_RemovesOnlyThatTask(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	subj := e.subject(sid, "Math")
+	draft := e.plan(sid, "draft", "2026-10-10", "2026-10-23")
+	made, _ := e.svc.CreateTasks(ctx, cid, draft, []plans.TaskInput{testTask(subj), studyTask(subj)})
+
+	if err := e.svc.DeleteTask(ctx, cid, made[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := e.svc.Detail(ctx, cid, draft)
+	if len(d.Tasks) != 1 || d.Tasks[0].ID != made[1].ID {
+		t.Fatalf("remaining = %+v", d.Tasks)
+	}
+	if err := e.svc.DeleteTask(ctx, cid, made[0].ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("second delete: %v", err)
+	}
+}
+
+// A task batch racing an approval must either land before it or be refused after it: the plan row is
+// locked FOR SHARE by the batch and FOR UPDATE by the approval.
+func TestCreateTasks_RacingAnApprovalNeverLeavesALateTask(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	subj := e.subject(sid, "Math")
+	draft := e.plan(sid, "draft", "2026-10-10", "2026-10-23")
+	e.task(draft, sid, subj)
+
+	var wg sync.WaitGroup
+	var approveErr, createErr error
+	wg.Add(2)
+	go func() { defer wg.Done(); _, approveErr = e.svc.Approve(ctx, cid, draft, false) }()
+	go func() {
+		defer wg.Done()
+		_, createErr = e.svc.CreateTasks(ctx, cid, draft, []plans.TaskInput{testTask(subj)})
+	}()
+	wg.Wait()
+
+	if approveErr != nil {
+		t.Fatalf("approve: %v", approveErr)
+	}
+	if createErr != nil && !errors.Is(createErr, plans.ErrPlanNotDraft) {
+		t.Fatalf("create: %v", createErr)
+	}
+	want := 1
+	if createErr == nil {
+		want = 2
+	}
+	if n := e.count(`SELECT count(*) FROM tasks WHERE plan_id = $1`, draft); n != want {
+		t.Fatalf("tasks = %d, want %d (create err: %v)", n, want, createErr)
+	}
+	e.assertLifecycleColumns()
+}
+
+func set[T any](v T) domain.Opt[T] { return domain.Opt[T]{Set: true, Value: v} }
+
+func null[T any]() domain.Opt[T] { return domain.Opt[T]{Set: true, Null: true} }
+
+func TestUpdateTask_ExplicitNullOnARequiredFieldIsARequiredError(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	subj := e.subject(sid, "Math")
+	draft := e.plan(sid, "draft", "2026-10-10", "2026-10-23")
+	id := e.task(draft, sid, subj)
+
+	cases := map[string]plans.TaskUpdate{
+		"subject_id":   {SubjectID: null[int64]()},
+		"title":        {Title: null[string]()},
+		"task_type":    {TaskType: null[string]()},
+		"target_value": {TargetValue: null[float64]()},
+		"unit":         {Unit: null[string]()},
+		"weight":       {Weight: null[int]()},
+	}
+	for field, in := range cases {
+		_, err := e.svc.UpdateTask(ctx, cid, id, in)
+		var ve *domain.ValidationError
+		if !errors.As(err, &ve) || ve.Fields[field] != "required" {
+			t.Errorf("%s: err = %v (fields %+v)", field, err, ve)
+		}
+	}
+	// An explicit null mixed with a valid change must not apply the valid part.
+	_, err := e.svc.UpdateTask(ctx, cid, id, plans.TaskUpdate{Title: set("renamed"), Weight: null[int]()})
+	var ve *domain.ValidationError
+	if !errors.As(err, &ve) || ve.Fields["weight"] != "required" {
+		t.Fatalf("mixed: %v", err)
+	}
+	if n := e.count(`SELECT count(*) FROM tasks WHERE id = $1 AND title = 'Tests'`, id); n != 1 {
+		t.Fatal("a rejected patch changed the task")
+	}
+}
+
+func TestPlanDetail_TasksIsAnEmptyArrayNotNull(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	draft := e.plan(e.student(cid), "draft", "2026-10-10", "2026-10-23")
+
+	d, err := e.svc.Detail(ctx, cid, draft)
+	if err != nil || d.Tasks == nil || len(d.Tasks) != 0 {
+		t.Fatalf("detail = %+v, %v", d, err)
+	}
+	raw, err := json.Marshal(d)
+	if err != nil || !strings.Contains(string(raw), `"tasks":[]`) {
+		t.Fatalf("json = %s, %v", raw, err)
+	}
+}
+
+func TestCreateTasks_SourceIsAlwaysCounselor(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	subj := e.subject(sid, "Math")
+	draft := e.plan(sid, "draft", "2026-10-10", "2026-10-23")
+
+	if _, err := e.svc.CreateTasks(ctx, cid, draft, []plans.TaskInput{testTask(subj), studyTask(subj)}); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.count(`SELECT count(*) FROM tasks WHERE plan_id = $1 AND source = 'counselor'`, draft); n != 2 {
+		t.Fatalf("counselor-sourced tasks = %d, want 2", n)
+	}
+}
+
+func TestCreateTasks_AcceptsExactlyTheBatchLimit(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	subj := e.subject(sid, "Math")
+	draft := e.plan(sid, "draft", "2026-10-10", "2026-10-23")
+
+	in := make([]plans.TaskInput, 100)
+	for i := range in {
+		in[i] = testTask(subj)
+	}
+	got, err := e.svc.CreateTasks(ctx, cid, draft, in)
+	if err != nil || len(got) != 100 {
+		t.Fatalf("got %d tasks, err %v", len(got), err)
+	}
+}
+
+// Deterministic proof that every task mutation takes its FOR SHARE lock on the plan row BEFORE it reads the
+// status: while another transaction holds the row FOR UPDATE (what Approve does), the mutation must block,
+// and once that transaction activates the plan and commits, the mutation must see 'active' and be refused.
+// A lock taken after (or without) the status check would let a task slip into an approved plan.
+func TestTaskMutations_WaitForAnApprovalLockAndThenSeeTheNewStatus(t *testing.T) {
+	ops := map[string]func(e *env, cid, planID, taskID, subj int64) error{
+		"create": func(e *env, cid, planID, _, subj int64) error {
+			_, err := e.svc.CreateTasks(ctx, cid, planID, []plans.TaskInput{testTask(subj)})
+			return err
+		},
+		"update": func(e *env, cid, _, taskID, _ int64) error {
+			_, err := e.svc.UpdateTask(ctx, cid, taskID, plans.TaskUpdate{Title: set("late edit")})
+			return err
+		},
+		"delete": func(e *env, cid, _, taskID, _ int64) error { return e.svc.DeleteTask(ctx, cid, taskID) },
+	}
+	for name, op := range ops {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			cid := e.counselor()
+			sid := e.student(cid)
+			subj := e.subject(sid, "Math")
+			draft := e.plan(sid, "draft", "2026-10-10", "2026-10-23")
+			taskID := e.task(draft, sid, subj)
+
+			tx, err := e.pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			if _, err := tx.Exec(ctx, `SELECT id FROM study_plans WHERE id = $1 FOR UPDATE`, draft); err != nil {
+				t.Fatal(err)
+			}
+
+			done := make(chan error, 1)
+			go func() { done <- op(e, cid, draft, taskID, subj) }()
+			select {
+			case err := <-done:
+				t.Fatalf("%s did not wait for the FOR UPDATE lock on the plan (returned %v)", name, err)
+			case <-time.After(500 * time.Millisecond):
+			}
+
+			if _, err := tx.Exec(ctx, `UPDATE study_plans SET status = 'active', activated_at = now() WHERE id = $1`, draft); err != nil {
+				t.Fatal(err)
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case err := <-done:
+				var ce *domain.ConflictError
+				if !errors.Is(err, plans.ErrPlanNotDraft) || !errors.As(err, &ce) || ce.Details["status"] != "active" {
+					t.Fatalf("%s after the approval: err = %v", name, err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatalf("%s is still blocked after the lock holder committed", name)
+			}
+			if n := e.count(`SELECT count(*) FROM tasks WHERE plan_id = $1 AND title = 'Tests'`, draft); n != 1 {
+				t.Fatalf("tasks changed by a refused %s", name)
+			}
+			e.assertLifecycleColumns()
+		})
+	}
+}
