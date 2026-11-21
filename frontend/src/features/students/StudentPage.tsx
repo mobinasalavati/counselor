@@ -11,7 +11,9 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { JalaliDate } from '../../components/JalaliDate';
 import { OneTimeSecretDialog } from '../../components/OneTimeSecretDialog';
 import { QueryState } from '../../components/QueryState';
+import { RouteNotice } from '../../components/RouteNotice';
 import { formatCount } from '../../lib/format';
+import { StudentPlansSection } from '../plans/StudentPlansSection';
 import { CredentialsSection } from './CredentialsSection';
 import { StudentForm } from './StudentForm';
 import { SubjectsSection } from './SubjectsSection';
@@ -51,6 +53,7 @@ function StudentDetailView({ studentId }: { studentId: number }) {
   return (
     <>
       <h1>{name ?? 'دانش‌آموز'}</h1>
+      <RouteNotice />
       <QueryState query={query}>
         {(student) => <StudentSections student={student} onSecretPin={setSecretPin} />}
       </QueryState>
@@ -164,7 +167,7 @@ function StudentSections({
         )}
       </section>
 
-      {/* The «برنامه‌ها» section (Task 9) goes above «درس‌ها». */}
+      <StudentPlansSection studentId={student.id} archivedStudent={student.is_archived} />
       <SubjectsSection studentId={student.id} archivedStudent={student.is_archived} />
 
       <CredentialsSection student={student} onSecretPin={onSecretPin} />

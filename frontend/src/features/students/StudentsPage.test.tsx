@@ -134,7 +134,8 @@ describe('NewStudentPage', () => {
       'POST /students': reply,
       'GET /students/9': { json: aStudentDetail({ id: 9, name: 'سارا احمدی' }) },
       'GET /students/9/subjects': { json: { subjects: [] } },
-      'GET /students': { json: { students: [] } },
+      'GET /students/9/plans': { json: { plans: [] } },
+      'GET /students':{ json: { students: [] } },
       'GET /dashboard': { json: { today: '2026-10-08', students: [] } },
     });
     return { api, ...renderApp('/students/new') };

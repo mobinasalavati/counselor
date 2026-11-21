@@ -90,7 +90,13 @@ describe('AppRoutes', () => {
     ['/plans/5/analysis', 'تحلیل برنامه'],
     ['/plans/5/reports', 'گزارش‌های برنامه'],
   ])('renders the page for %s', async (path, heading) => {
-    mockApi({ 'GET /auth/me': { json: counselor } });
+    mockApi({
+      'GET /auth/me': { json: counselor },
+      // What the pages load; only the heading matters here.
+      'GET /students': { json: { students: [] } },
+      'GET /students/3': apiError(404, 'not_found'),
+      'GET /plans/5': apiError(404, 'not_found'),
+    });
     renderApp(path);
     expect(
       await screen.findByRole('heading', { level: 1, name: heading }),

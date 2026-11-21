@@ -698,3 +698,38 @@ a.btn {
   inline-size: 100%;
   min-inline-size: 8rem;
 }
+
+/* Plans */
+.breadcrumb {
+  margin-block-end: 0.25rem;
+  font-size: 0.95rem;
+}
+
+.date-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--gap);
+}
+
+.date-range-length {
+  margin: 0;
+  font-weight: 700;
+}
+
+.date-range-length:empty {
+  display: none;
+}
+
+.plan-new,
+.plan-dates {
+  margin-block: var(--gap);
+}
+
+.task-table tbody.task-group + tbody.task-group {
+  border-block-start: 3px solid var(--border);
+}
+
+.task-row {
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+}

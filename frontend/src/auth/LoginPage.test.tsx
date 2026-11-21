@@ -46,6 +46,8 @@ describe('LoginPage', () => {
   it('posts the credentials and goes to the validated next path on success', async () => {
     const { api, user } = await openLogin({
       'POST /auth/login': { json: counselor },
+      // The plan page loads its plan; this test only checks where the login went.
+      'GET /plans/7': apiError(404, 'not_found'),
     });
     await user.type(screen.getByLabelText('ایمیل'), 'maryam@example.com');
     await user.type(screen.getByLabelText('رمز عبور'), 'secret-pass');
@@ -144,7 +146,7 @@ describe('LoginPage', () => {
   });
 
   it('sends an already authenticated visitor straight to the next path', async () => {
-    mockApi({ 'GET /auth/me': { json: counselor } });
+    mockApi({ 'GET /auth/me': { json: counselor }, ...emptyDashboard });
     renderApp('/login?next=%2Fstudents');
     expect(
       await screen.findByRole('heading', { level: 1, name: 'دانش‌آموزان' }),
