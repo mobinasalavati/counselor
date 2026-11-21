@@ -40,6 +40,29 @@ func FromFloat(v float64) (pgtype.Numeric, error) {
 	return n, nil
 }
 
+// FromRounded builds a numeric from a computed value (an analytics result), rounding it half away from zero to
+// two decimals. Unlike FromFloat it accepts negatives (a test score can be below zero) and does not demand
+// that v already has two decimals. NaN, infinities and magnitudes beyond numeric(10,2) are rejected.
+func FromRounded(v float64) (pgtype.Numeric, error) {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return pgtype.Numeric{}, ErrInvalid
+	}
+	rounded := math.Round(v * 100)
+	if math.Abs(rounded) > maxCents {
+		return pgtype.Numeric{}, ErrInvalid
+	}
+	cents := int64(rounded)
+	sign := ""
+	if cents < 0 {
+		sign, cents = "-", -cents
+	}
+	var n pgtype.Numeric
+	if err := n.Scan(fmt.Sprintf("%s%d.%02d", sign, cents/100, cents%100)); err != nil {
+		return pgtype.Numeric{}, err
+	}
+	return n, nil
+}
+
 // ToFloat reads a numeric back; NULL or NaN read as 0 (never produced by this codebase).
 func ToFloat(n pgtype.Numeric) float64 {
 	f, err := n.Float64Value()

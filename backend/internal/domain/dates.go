@@ -45,6 +45,13 @@ func DatePtr(d pgtype.Date) *string {
 	return &s
 }
 
+// TodayIn returns the calendar date of now in loc as a UTC-midnight time, the form every date in this
+// codebase takes (ParseDate, pgtype.Date). With loc = Asia/Tehran it is the domain's "today".
+func TodayIn(now time.Time, loc *time.Location) time.Time {
+	y, m, d := now.In(loc).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
 // DaysInclusive counts the days from start to end including both (both are UTC midnights).
 // Callers must ensure end >= start; the result is not meaningful otherwise.
 func DaysInclusive(start, end time.Time) int {

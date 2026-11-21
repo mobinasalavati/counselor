@@ -63,3 +63,24 @@ func TestFromFloat_NegativeZeroIsPlainZero(t *testing.T) {
 		t.Fatalf("-0 = %v (%v), want 0.00", v, err)
 	}
 }
+
+func TestFromRounded(t *testing.T) {
+	cases := []struct{ in, want float64 }{
+		{86.666, 86.67}, {-33.333, -33.33}, {0, 0}, {100, 100}, {0.005, 0.01}, {50, 50},
+	}
+	for _, c := range cases {
+		n, err := numeric.FromRounded(c.in)
+		if err != nil || !n.Valid {
+			t.Errorf("%v: %v", c.in, err)
+			continue
+		}
+		if got := numeric.ToFloat(n); math.Abs(got-c.want) > 1e-9 {
+			t.Errorf("FromRounded(%v) read back %v, want %v", c.in, got, c.want)
+		}
+	}
+	for _, v := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		if _, err := numeric.FromRounded(v); err == nil {
+			t.Errorf("%v should be rejected", v)
+		}
+	}
+}

@@ -68,3 +68,25 @@ func TestDateString_InvalidOrInfiniteIsEmpty(t *testing.T) {
 		t.Errorf("infinity = %q, want empty", s)
 	}
 }
+
+func TestTodayIn(t *testing.T) {
+	loc, err := time.LoadLocation("Asia/Tehran")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct{ now, want string }{
+		{"2026-10-08T20:30:00Z", "2026-10-09"},
+		{"2026-10-08T20:29:59Z", "2026-10-08"},
+	}
+	for _, c := range cases {
+		now, err := time.Parse(time.RFC3339, c.now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := domain.TodayIn(now, loc)
+		want, _ := domain.ParseDate(c.want)
+		if !got.Equal(want) || got.Location() != time.UTC {
+			t.Errorf("TodayIn(%s) = %v, want %v UTC midnight", c.now, got, want)
+		}
+	}
+}
