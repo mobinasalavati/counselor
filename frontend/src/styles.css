@@ -504,3 +504,137 @@ main:focus {
 .dash-note {
   font-size: 0.9rem;
 }
+
+/* Students */
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+  margin-block-end: var(--gap);
+}
+
+.page-head h1 {
+  margin-block: 0;
+}
+
+a.btn {
+  display: inline-block;
+  text-decoration: none;
+}
+
+.toggle-group {
+  display: flex;
+  gap: 0.5rem;
+  margin-block-end: var(--gap);
+}
+
+.btn[aria-pressed='true'] {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  background: var(--surface);
+}
+
+.table th,
+.table td {
+  padding-block: 0.6rem;
+  padding-inline: 0.75rem;
+  border-block-end: 1px solid var(--border);
+  text-align: start;
+  vertical-align: middle;
+}
+
+.table thead th {
+  background: var(--page);
+  font-weight: 700;
+}
+
+.table tbody th {
+  font-weight: 400;
+}
+
+.form-card {
+  max-inline-size: 32rem;
+}
+
+.section {
+  margin-block-end: var(--gap);
+}
+
+.section h2 {
+  margin-block: 0 0.75rem;
+  font-size: 1.2rem;
+}
+
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.section-head h2 {
+  margin-block-end: 0.75rem;
+}
+
+.profile-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.35rem 1rem;
+  margin-block: 0 var(--gap);
+}
+
+.profile-list dt {
+  font-weight: 700;
+}
+
+.profile-list dd {
+  margin: 0;
+}
+
+.cred-block {
+  margin-block-end: var(--gap);
+}
+
+.cred-block h3 {
+  margin-block: 0 0.5rem;
+  font-size: 1.05rem;
+}
+
+.cred-block p {
+  margin-block: 0 0.5rem;
+}
+
+.pin-form {
+  max-inline-size: 24rem;
+}
+
+.pin-form input {
+  letter-spacing: 0.2em;
+}
+
+.hint {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.notice-inline {
+  margin: 0;
+  color: var(--green-ink);
+  font-weight: 700;
+}
+
+.notice-inline:empty {
+  display: none;
+}
