@@ -2,11 +2,15 @@ import { act, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getDashboard } from '../api/analytics';
 import { qk } from '../api/queryKeys';
-import { aCounselor } from '../test/fixtures';
+import { TODAY, aCounselor } from '../test/fixtures';
 import { apiError, mockApi } from '../test/mockApi';
 import { renderApp } from '../test/render';
 
 const counselor = aCounselor();
+const emptyDashboard = {
+  'GET /dashboard': { json: { today: TODAY, students: [] } },
+  'GET /students': { json: { students: [] } },
+};
 
 function locationParts() {
   const text = screen.getByTestId('location').textContent ?? '';
@@ -36,14 +40,14 @@ describe('AppRoutes', () => {
   });
 
   it('shows a loading status while the session is being checked', async () => {
-    mockApi({ 'GET /auth/me': { json: counselor } });
+    mockApi({ 'GET /auth/me': { json: counselor }, ...emptyDashboard });
     renderApp('/');
     expect(screen.getByRole('status')).toHaveTextContent('در حال بارگذاری…');
     await screen.findByRole('heading', { level: 1, name: 'داشبورد' });
   });
 
   it('renders the layout with the counselor name and the dashboard page', async () => {
-    mockApi({ 'GET /auth/me': { json: counselor } });
+    mockApi({ 'GET /auth/me': { json: counselor }, ...emptyDashboard });
     renderApp('/');
     expect(
       await screen.findByRole('heading', { level: 1, name: 'داشبورد' }),
@@ -94,7 +98,7 @@ describe('AppRoutes', () => {
   });
 
   it('renders the not-found page for an unknown path with a link back to the dashboard', async () => {
-    mockApi({ 'GET /auth/me': { json: counselor } });
+    mockApi({ 'GET /auth/me': { json: counselor }, ...emptyDashboard });
     const { user } = renderApp('/no/such/page');
     expect(
       await screen.findByRole('heading', { level: 1, name: 'صفحه پیدا نشد' }),
@@ -108,6 +112,7 @@ describe('AppRoutes', () => {
   it('logs out and shows the login page', async () => {
     const api = mockApi({
       'GET /auth/me': { json: counselor },
+      ...emptyDashboard,
       'POST /auth/logout': { status: 204 },
     });
     const { user } = renderApp('/');
@@ -124,6 +129,7 @@ describe('AppRoutes', () => {
   it('still shows the login page when logout answers 500', async () => {
     mockApi({
       'GET /auth/me': { json: counselor },
+      ...emptyDashboard,
       'POST /auth/logout': apiError(500, 'internal_error'),
     });
     const { user, queryClient } = renderApp('/');
@@ -135,16 +141,23 @@ describe('AppRoutes', () => {
   });
 
   it('moves to /login?next=/ and empties the query cache on a later 401 unauthenticated', async () => {
+    let dashboardCalls = 0;
     mockApi({
       'GET /auth/me': { json: counselor },
-      'GET /dashboard': apiError(401, 'unauthenticated'),
+      ...emptyDashboard,
+      // The page's own fetch succeeds; the later forced refetch finds the session gone.
+      'GET /dashboard': () =>
+        dashboardCalls++ === 0
+          ? emptyDashboard['GET /dashboard']
+          : apiError(401, 'unauthenticated'),
     });
     const { queryClient } = renderApp('/');
     await screen.findByRole('heading', { level: 1, name: 'داشبورد' });
+    await screen.findByText('هنوز دانش‌آموزی ثبت نکرده‌اید');
 
     await act(async () => {
       await queryClient
-        .fetchQuery({ queryKey: qk.dashboard, queryFn: getDashboard })
+        .fetchQuery({ queryKey: qk.dashboard, queryFn: getDashboard, staleTime: 0 })
         .catch(() => undefined);
     });
 

@@ -405,3 +405,102 @@ main:focus {
 .copy-error {
   color: var(--danger-ink);
 }
+
+/* Dashboard */
+.dash-today {
+  margin-block: 0 0.25rem;
+  font-weight: 700;
+}
+
+.dash-legend {
+  max-inline-size: 60rem;
+  margin-block: 0 var(--gap);
+}
+
+.dash-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+  gap: var(--gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dash-card > * {
+  margin-block: 0 0.5rem;
+}
+
+.dash-name {
+  font-size: 1.15rem;
+  margin-block-end: 0.1rem;
+}
+
+.dash-meta {
+  font-size: 0.9rem;
+}
+
+.dash-flags,
+.dash-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.badge {
+  display: inline-block;
+  padding-block: 0.1rem;
+  padding-inline: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.875rem;
+}
+
+.badge-pending {
+  background: #e8ebf0;
+  border-color: #e8ebf0;
+  color: #2f3a48;
+}
+
+.badge-locked {
+  border-color: var(--danger-ink);
+  color: var(--danger-ink);
+}
+
+.badge-ready {
+  border-color: var(--primary);
+  color: var(--primary);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.dash-bar {
+  position: relative;
+  block-size: 0.6rem;
+  border-radius: 999px;
+  background: #e8ebf0;
+  overflow: visible;
+}
+
+.dash-bar-fill {
+  block-size: 100%;
+  border-radius: 999px;
+  background: var(--primary);
+}
+
+.dash-bar-marker {
+  position: absolute;
+  inset-block: -0.2rem;
+  inline-size: 2px;
+  background: var(--ink);
+}
+
+.dash-line {
+  margin-block-end: 0.35rem;
+}
+
+.dash-note {
+  font-size: 0.9rem;
+}

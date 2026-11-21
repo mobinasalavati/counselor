@@ -1,10 +1,14 @@
 import { screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { aCounselor } from '../test/fixtures';
+import { TODAY, aCounselor } from '../test/fixtures';
 import { apiError, mockApi } from '../test/mockApi';
 import { renderApp } from '../test/render';
 
 const counselor = aCounselor();
+const emptyDashboard = {
+  'GET /dashboard': { json: { today: TODAY, students: [] } },
+  'GET /students': { json: { students: [] } },
+};
 
 describe('LoginPage', () => {
   let setItem: ReturnType<typeof vi.spyOn>;
@@ -149,7 +153,7 @@ describe('LoginPage', () => {
   });
 
   it('ignores an unsafe next and goes to the dashboard', async () => {
-    mockApi({ 'GET /auth/me': { json: counselor } });
+    mockApi({ 'GET /auth/me': { json: counselor } , ...emptyDashboard });
     renderApp('/login?next=%2F%2Fevil.example');
     expect(
       await screen.findByRole('heading', { level: 1, name: 'داشبورد' }),
