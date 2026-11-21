@@ -14,12 +14,14 @@ import { QueryState } from '../../components/QueryState';
 import { formatCount } from '../../lib/format';
 import { CredentialsSection } from './CredentialsSection';
 import { StudentForm } from './StudentForm';
+import { SubjectsSection } from './SubjectsSection';
 import { invalidateStudent } from './studentUtils';
 
 export function StudentPage() {
   const studentId = useIdParam('studentId');
   if (studentId === null) return <NotFoundPage />;
-  return <StudentDetailView studentId={studentId} />;
+  // Keyed so no local state (the one-time PIN dialog) can leak to another student.
+  return <StudentDetailView key={studentId} studentId={studentId} />;
 }
 
 /** Only the fields that differ from the stored student. */
@@ -162,7 +164,8 @@ function StudentSections({
         )}
       </section>
 
-      {/* «برنامه‌ها» (Task 9) and «درس‌ها» (Task 8) sections go here. */}
+      {/* The «برنامه‌ها» section (Task 9) goes above «درس‌ها». */}
+      <SubjectsSection studentId={student.id} archivedStudent={student.is_archived} />
 
       <CredentialsSection student={student} onSecretPin={onSecretPin} />
 

@@ -27,6 +27,7 @@ function setup(over: Partial<StudentDetail> = {}, extra: Parameters<typeof mockA
     'GET /students/4': () =>
       state.failGet ? apiError(500, 'internal_error') : { json: state.student },
     'PATCH /students/4': () => ({ json: state.student }),
+    'GET /students/4/subjects': { json: { subjects: [] } },
     ...extra,
   });
   return { api, state, ...renderApp('/students/4') };
@@ -49,7 +50,7 @@ describe('StudentPage', () => {
     expect(screen.queryByText(/2027/)).not.toBeInTheDocument();
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent),
-    ).toEqual(['مشخصات', 'دسترسی دانش‌آموز', 'بایگانی']);
+    ).toEqual(['مشخصات', 'درس‌ها', 'دسترسی دانش‌آموز', 'بایگانی']);
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(document.title).toContain('سارا احمدی');
   });

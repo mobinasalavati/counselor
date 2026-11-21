@@ -646,3 +646,55 @@ a.btn {
   gap: 0.75rem;
   margin-block-end: var(--gap);
 }
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.subjects-add {
+  margin-block-start: var(--gap);
+}
+
+.subjects-add h3 {
+  margin-block: 0;
+  font-size: 1.05rem;
+}
+
+.subject-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+.subject-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.75rem;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.subject-row legend {
+  padding-inline: 0.25rem;
+  font-weight: 700;
+}
+
+.subject-row-remove {
+  align-self: end;
+}
+
+.subjects-archived-toggle {
+  margin-block: var(--gap);
+}
+
+.table .field input,
+.table .field select {
+  inline-size: 100%;
+  min-inline-size: 8rem;
+}
