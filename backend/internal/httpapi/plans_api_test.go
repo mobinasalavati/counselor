@@ -226,7 +226,7 @@ func TestApprove_DatabaseConflictsAreAll409(t *testing.T) {
 		t.Fatalf("replace = %d %s (old=%s)", rec.Code, rec.Body.String(), cn.planStatus(old))
 	}
 
-	// 23P01 no_plan_overlap: overlapping a completed plan; the failed replace leaves the active plan active.
+	// 23P01 no_plan_overlap: a plain approve of a draft that overlaps a completed plan (shared inclusive end day).
 	s2 := cn.createStudent("Two").Student.ID
 	subj2 := cn.createSubject(s2, "Math")
 	e.insertPlan(s2, "completed", "2026-09-01", "2026-09-14")

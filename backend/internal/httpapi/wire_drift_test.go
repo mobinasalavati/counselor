@@ -109,6 +109,13 @@ func TestAnalyticsWireNames(t *testing.T) {
 			"already_existed", "tasks", "activated_at", "completed_at", "created_at", "end_date", "id", "planned_end_date",
 			"previous_plan_id", "start_date", "status", "student_id",
 		}},
+		{"Completion", plans.Completion{}, []string{"analysis", "plan"}},
+		{"Dashboard", analytics.Dashboard{}, []string{"students", "today"}},
+		{"SubjectHistory", analytics.SubjectHistory{}, []string{"points", "subject_id", "subject_name"}},
+		{"Report (GET /plans/:id/reports element)", reporting.Report{}, []string{
+			"created_at", "entries", "note", "plan_id", "report_date", "updated_at",
+		}},
+		{"Entry", reporting.Entry{}, []string{"amount", "blank", "correct", "task_id", "wrong"}},
 		{"Plan", plans.Plan{}, []string{
 			"activated_at", "completed_at", "created_at", "end_date", "id", "planned_end_date", "previous_plan_id", "start_date", "status", "student_id",
 		}},

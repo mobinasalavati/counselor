@@ -85,7 +85,7 @@ func (s *Service) GenerateNext(ctx context.Context, counselorID, id int64) (Next
 			return ErrPlanNotLatest
 		}
 
-		days := int(prev.EndDate.Time.Sub(prev.StartDate.Time).Hours()/24) + 1
+		days := domain.DaysInclusive(prev.StartDate.Time, prev.EndDate.Time)
 		start := prev.EndDate.Time.AddDate(0, 0, 1)
 		if today := s.today(); today.After(start) {
 			start = today
