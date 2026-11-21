@@ -35,6 +35,7 @@ const getTaskInPlan = `-- name: GetTaskInPlan :one
 SELECT id, plan_id, student_id, subject_id, title, task_type, target_value, unit, weight, source, created_at, updated_at FROM tasks
 WHERE tasks.id = $1 AND tasks.plan_id = $2
   AND tasks.student_id IN (SELECT s.id FROM students s WHERE s.counselor_id = $3)
+FOR NO KEY UPDATE OF tasks
 `
 
 type GetTaskInPlanParams struct {
@@ -43,6 +44,9 @@ type GetTaskInPlanParams struct {
 	CounselorID int64
 }
 
+// FOR NO KEY UPDATE: the row is read to be merged with a patch and written back whole, so concurrent patches
+// of one task (and a patch racing a delete) must queue here instead of overwriting each other. It is taken after
+// the plan row's FOR SHARE, and nothing locks a task and then its plan, so there is no cycle.
 func (q *Queries) GetTaskInPlan(ctx context.Context, arg GetTaskInPlanParams) (Task, error) {
 	row := q.db.QueryRow(ctx, getTaskInPlan, arg.ID, arg.PlanID, arg.CounselorID)
 	var i Task
@@ -102,6 +106,8 @@ const listSubjectsByIDsForStudent = `-- name: ListSubjectsByIDsForStudent :many
 SELECT sb.id, sb.is_archived FROM subjects sb
 JOIN students s ON s.id = sb.student_id
 WHERE sb.id = ANY($1::bigint[]) AND sb.student_id = $2 AND s.counselor_id = $3
+ORDER BY sb.id
+FOR SHARE OF sb
 `
 
 type ListSubjectsByIDsForStudentParams struct {
@@ -115,6 +121,9 @@ type ListSubjectsByIDsForStudentRow struct {
 	IsArchived bool
 }
 
+// FOR SHARE OF sb keeps the subject rows unarchivable until commit, so a task cannot land on a subject that a
+// concurrent archive (a single UPDATE, which then waits for this transaction) is retiring. It is taken after the
+// plan row's FOR SHARE and archiving takes no plan lock, so there is no lock-order cycle.
 func (q *Queries) ListSubjectsByIDsForStudent(ctx context.Context, arg ListSubjectsByIDsForStudentParams) ([]ListSubjectsByIDsForStudentRow, error) {
 	rows, err := q.db.Query(ctx, listSubjectsByIDsForStudent, arg.Ids, arg.StudentID, arg.CounselorID)
 	if err != nil {

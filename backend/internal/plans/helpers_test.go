@@ -107,6 +107,24 @@ func (e *env) status(planID int64) string {
 	return s
 }
 
+// waitForLockWaiter polls pg_stat_activity until a backend of this (per-test) database is blocked on a
+// heavyweight lock, i.e. a statement is queued behind a transaction the test holds open. It replaces fixed
+// sleeps: seeing the waiter is the proof that the operation is blocked, not merely slow.
+func (e *env) waitForLockWaiter() {
+	e.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if e.count(`SELECT count(*) FROM pg_stat_activity
+		            WHERE datname = current_database() AND wait_event_type = 'Lock'`) > 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			e.t.Fatal("no backend started waiting for a lock within 5s")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // assertLifecycleColumns fails if any plan has status/activated_at/completed_at that disagree: nothing in
 // the database ties them together (Phase 2 review), so this is the service layer's invariant.
 func (e *env) assertLifecycleColumns() {

@@ -149,7 +149,7 @@ func cleanTask(prefix string, subjectID int64, title, taskType string, target fl
 	switch {
 	case err != nil:
 		fe.Add(prefix+"target_value", "invalid")
-	case target <= 0:
+	case target < 0.005: // FromFloat accepts noise like 1e-8, which stores as 0.00 and would trip the CHECK
 		fe.Add(prefix+"target_value", "must_be_positive")
 	default:
 		c.target = n
@@ -334,7 +334,7 @@ func (s *Service) UpdateTask(ctx context.Context, counselorID, taskID int64, in 
 			return fmt.Errorf("update task: %w", err)
 		}
 		if n == 0 {
-			return fmt.Errorf("task %d was locked and loaded but not updated", taskID)
+			return domain.ErrNotFound // unreachable while GetTaskInPlan holds the row; kept so a miss is never a 500
 		}
 		rows, err := q.ListTasksForPlan(ctx, store.ListTasksForPlanParams{PlanID: p.ID, CounselorID: counselorID})
 		if err != nil {

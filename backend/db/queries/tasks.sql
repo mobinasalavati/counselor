@@ -14,10 +14,15 @@ JOIN students s ON s.id = p.student_id
 WHERE t.id = sqlc.arg(task_id) AND s.counselor_id = sqlc.arg(counselor_id)
 FOR SHARE OF p;
 
+-- FOR SHARE OF sb keeps the subject rows unarchivable until commit, so a task cannot land on a subject that a
+-- concurrent archive (a single UPDATE, which then waits for this transaction) is retiring. It is taken after the
+-- plan row's FOR SHARE and archiving takes no plan lock, so there is no lock-order cycle.
 -- name: ListSubjectsByIDsForStudent :many
 SELECT sb.id, sb.is_archived FROM subjects sb
 JOIN students s ON s.id = sb.student_id
-WHERE sb.id = ANY(sqlc.arg(ids)::bigint[]) AND sb.student_id = sqlc.arg(student_id) AND s.counselor_id = sqlc.arg(counselor_id);
+WHERE sb.id = ANY(sqlc.arg(ids)::bigint[]) AND sb.student_id = sqlc.arg(student_id) AND s.counselor_id = sqlc.arg(counselor_id)
+ORDER BY sb.id
+FOR SHARE OF sb;
 
 -- source keeps its column default ('counselor'): clients can never create 'ai' tasks (spec §5-2).
 -- name: InsertTask :one
@@ -26,10 +31,14 @@ VALUES (sqlc.arg(plan_id), sqlc.arg(student_id), sqlc.arg(subject_id), sqlc.arg(
         sqlc.arg(target_value), sqlc.arg(unit), sqlc.arg(weight))
 RETURNING id;
 
+-- FOR NO KEY UPDATE: the row is read to be merged with a patch and written back whole, so concurrent patches
+-- of one task (and a patch racing a delete) must queue here instead of overwriting each other. It is taken after
+-- the plan row's FOR SHARE, and nothing locks a task and then its plan, so there is no cycle.
 -- name: GetTaskInPlan :one
 SELECT * FROM tasks
 WHERE tasks.id = sqlc.arg(id) AND tasks.plan_id = sqlc.arg(plan_id)
-  AND tasks.student_id IN (SELECT s.id FROM students s WHERE s.counselor_id = sqlc.arg(counselor_id));
+  AND tasks.student_id IN (SELECT s.id FROM students s WHERE s.counselor_id = sqlc.arg(counselor_id))
+FOR NO KEY UPDATE OF tasks;
 
 -- name: UpdateTaskFields :execrows
 UPDATE tasks SET

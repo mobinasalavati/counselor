@@ -74,7 +74,12 @@ func TestCreateTasks_FieldValidation(t *testing.T) {
 		{"bad unit", "tasks[1].unit", "invalid_choice", mutate(func(t *plans.TaskInput) { t.Unit = "hour" })},
 		{"test with page unit", "tasks[1].unit", "invalid_for_task_type", mutate(func(t *plans.TaskInput) { t.Unit = "page" })},
 		{"study with question unit", "tasks[1].unit", "invalid_for_task_type", mutate(func(t *plans.TaskInput) { t.TaskType = "study" })},
+		{"persian title one rune too long", "tasks[1].title", "too_long", mutate(func(t *plans.TaskInput) { t.Title = persianTitle(201) })},
+		{"NUL in title", "tasks[1].title", "invalid", mutate(func(t *plans.TaskInput) { t.Title = "a\x00b" })},
+		{"invalid UTF-8 in title", "tasks[1].title", "invalid", mutate(func(t *plans.TaskInput) { t.Title = "a\xffb" })},
 		{"zero target", "tasks[1].target_value", "must_be_positive", mutate(func(t *plans.TaskInput) { t.TargetValue = 0 })},
+		{"target that rounds to zero", "tasks[1].target_value", "must_be_positive", mutate(func(t *plans.TaskInput) { t.TargetValue = 1e-8 })},
+		{"target below half a cent", "tasks[1].target_value", "invalid", mutate(func(t *plans.TaskInput) { t.TargetValue = 0.004 })},
 		{"negative target", "tasks[1].target_value", "invalid", mutate(func(t *plans.TaskInput) { t.TargetValue = -1 })},
 		{"three decimals", "tasks[1].target_value", "invalid", mutate(func(t *plans.TaskInput) { t.TargetValue = 0.001 })},
 		{"NaN target", "tasks[1].target_value", "invalid", mutate(func(t *plans.TaskInput) { t.TargetValue = math.NaN() })},
@@ -384,10 +389,11 @@ func TestTaskMutations_WaitForAnApprovalLockAndThenSeeTheNewStatus(t *testing.T)
 
 			done := make(chan error, 1)
 			go func() { done <- op(e, cid, draft, taskID, subj) }()
+			e.waitForLockWaiter() // the operation is queued behind our FOR UPDATE, as seen from the server
 			select {
 			case err := <-done:
 				t.Fatalf("%s did not wait for the FOR UPDATE lock on the plan (returned %v)", name, err)
-			case <-time.After(500 * time.Millisecond):
+			default:
 			}
 
 			if _, err := tx.Exec(ctx, `UPDATE study_plans SET status = 'active', activated_at = now() WHERE id = $1`, draft); err != nil {
@@ -410,5 +416,189 @@ func TestTaskMutations_WaitForAnApprovalLockAndThenSeeTheNewStatus(t *testing.T)
 			}
 			e.assertLifecycleColumns()
 		})
+	}
+}
+
+// persianTitle is n runes of a two-byte letter (U+0627), so rune and byte counts differ.
+func persianTitle(n int) string { return strings.Repeat(string(rune(0x0627)), n) }
+
+func TestCreateTasks_TitleLimitCountsRunesNotBytes(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	subj := e.subject(sid, "Math")
+	draft := e.plan(sid, "draft", "2026-10-10", "2026-10-23")
+
+	in := testTask(subj)
+	in.Title = persianTitle(200)
+	got, err := e.svc.CreateTasks(ctx, cid, draft, []plans.TaskInput{in})
+	if err != nil || len(got) != 1 || got[0].Title != in.Title {
+		t.Fatalf("200 runes: %+v, %v", got, err)
+	}
+	var ve *domain.ValidationError
+	in.Title = persianTitle(201)
+	if _, err := e.svc.CreateTasks(ctx, cid, draft, []plans.TaskInput{in}); !errors.As(err, &ve) || ve.Fields["tasks[0].title"] != "too_long" {
+		t.Fatalf("201 runes: %v", err)
+	}
+	// The same limits apply to a patch.
+	if _, err := e.svc.UpdateTask(ctx, cid, got[0].ID, plans.TaskUpdate{Title: set(persianTitle(201))}); !errors.As(err, &ve) || ve.Fields["title"] != "too_long" {
+		t.Errorf("patch 201 runes: %v", err)
+	}
+	for name, bad := range map[string]string{"NUL": "a\x00b", "invalid UTF-8": "a\xffb"} {
+		if _, err := e.svc.UpdateTask(ctx, cid, got[0].ID, plans.TaskUpdate{Title: set(bad)}); !errors.As(err, &ve) || ve.Fields["title"] != "invalid" {
+			t.Errorf("patch %s: %v", name, err)
+		}
+	}
+	if n := e.count(`SELECT count(*) FROM tasks WHERE plan_id = $1`, draft); n != 1 {
+		t.Fatalf("tasks = %d, want 1", n)
+	}
+}
+
+func TestUpdateTask_TargetThatRoundsToZeroIsAFieldErrorNotADatabaseError(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	subj := e.subject(sid, "Math")
+	draft := e.plan(sid, "draft", "2026-10-10", "2026-10-23")
+	id := e.task(draft, sid, subj)
+
+	for target, code := range map[float64]string{1e-8: "must_be_positive", 0.004: "invalid", 0: "must_be_positive"} {
+		var ve *domain.ValidationError
+		if _, err := e.svc.UpdateTask(ctx, cid, id, plans.TaskUpdate{TargetValue: set(target)}); !errors.As(err, &ve) || ve.Fields["target_value"] != code {
+			t.Errorf("target %v: err = %v, want field error %s", target, err, code)
+		}
+	}
+	if n := e.count(`SELECT count(*) FROM tasks WHERE id = $1 AND target_value = 10`, id); n != 1 {
+		t.Fatal("a rejected patch changed the target")
+	}
+	// The smallest valid target still works.
+	if got, err := e.svc.UpdateTask(ctx, cid, id, plans.TaskUpdate{TargetValue: set(0.01)}); err != nil || got.TargetValue != 0.01 {
+		t.Fatalf("0.01: %+v, %v", got, err)
+	}
+}
+
+func TestUpdateTask_LeavingAnArchivedSubjectUnchangedStillSucceeds(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	subj := e.subject(sid, "Math")
+	draft := e.plan(sid, "draft", "2026-10-10", "2026-10-23")
+	id := e.task(draft, sid, subj)
+	e.exec(`UPDATE subjects SET is_archived = true WHERE id = $1`, subj)
+
+	got, err := e.svc.UpdateTask(ctx, cid, id, plans.TaskUpdate{Title: set("still editable")})
+	if err != nil || got.Title != "still editable" || got.SubjectID != subj {
+		t.Fatalf("patch without subject: %+v, %v", got, err)
+	}
+	// Naming the same (archived) subject again is not a change either.
+	if got, err := e.svc.UpdateTask(ctx, cid, id, plans.TaskUpdate{SubjectID: set(subj), Weight: set(4)}); err != nil || got.Weight != 4 {
+		t.Fatalf("patch with the unchanged subject: %+v, %v", got, err)
+	}
+}
+
+// While another transaction holds the task row, a patch must queue behind it (the task is read FOR NO KEY
+// UPDATE) and merge with what that transaction committed instead of writing back a stale copy.
+func TestUpdateTask_ConcurrentPatchesOfOneTaskDoNotLoseAChange(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	subj := e.subject(sid, "Math")
+	draft := e.plan(sid, "draft", "2026-10-10", "2026-10-23")
+	id := e.task(draft, sid, subj)
+
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT id FROM tasks WHERE id = $1 FOR UPDATE`, id); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.svc.UpdateTask(ctx, cid, id, plans.TaskUpdate{Weight: set(5)})
+		done <- err
+	}()
+	e.waitForLockWaiter()
+	if _, err := tx.Exec(ctx, `UPDATE tasks SET title = 'Renamed first' WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("patch: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("patch still blocked after the lock holder committed")
+	}
+	if n := e.count(`SELECT count(*) FROM tasks WHERE id = $1 AND title = 'Renamed first' AND weight = 5`, id); n != 1 {
+		t.Fatal("one of the two concurrent changes was lost")
+	}
+}
+
+// A patch queued behind a delete of the same task must report not found, not an internal error.
+func TestUpdateTask_RacingADeleteOfTheSameTaskIsNotFound(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	subj := e.subject(sid, "Math")
+	draft := e.plan(sid, "draft", "2026-10-10", "2026-10-23")
+	id := e.task(draft, sid, subj)
+
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `DELETE FROM tasks WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.svc.UpdateTask(ctx, cid, id, plans.TaskUpdate{Title: set("too late")})
+		done <- err
+	}()
+	e.waitForLockWaiter()
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("patch after the task was deleted: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("patch still blocked after the lock holder committed")
+	}
+}
+
+// Real concurrency, no choreography: whichever wins, the loser must get a clean outcome.
+func TestUpdateAndDeleteTask_RacingNeverReturnAnInternalError(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	subj := e.subject(sid, "Math")
+	draft := e.plan(sid, "draft", "2026-10-10", "2026-10-23")
+
+	for i := 0; i < 15; i++ {
+		id := e.task(draft, sid, subj)
+		var wg sync.WaitGroup
+		var updateErr, deleteErr error
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_, updateErr = e.svc.UpdateTask(ctx, cid, id, plans.TaskUpdate{Title: set("racing")})
+		}()
+		go func() { defer wg.Done(); deleteErr = e.svc.DeleteTask(ctx, cid, id) }()
+		wg.Wait()
+		if updateErr != nil && !errors.Is(updateErr, domain.ErrNotFound) {
+			t.Fatalf("round %d update: %v", i, updateErr)
+		}
+		if deleteErr != nil {
+			t.Fatalf("round %d delete: %v", i, deleteErr)
+		}
 	}
 }
