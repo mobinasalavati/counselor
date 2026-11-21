@@ -6,7 +6,11 @@ import { isApiError, errorMessage } from '../api/errors';
 const NOT_FOUND =
   'موردی پیدا نشد؛ ممکن است حذف شده باشد یا به شما تعلق نداشته باشد.';
 
-/** The loading, not-found, error and empty branches of a query; renders `children(data)` otherwise. */
+/**
+ * The loading, not-found, error and empty branches of a query; renders `children(data)` otherwise.
+ * An error with no data replaces the page; an error with data (a failed refetch) keeps the data and
+ * adds a banner with a retry button.
+ */
 export function QueryState<T>({
   query,
   isEmpty,
@@ -25,7 +29,7 @@ export function QueryState<T>({
       </div>
     );
   }
-  if (query.isError) {
+  if (query.isError && query.data === undefined) {
     const err = query.error;
     if (isApiError(err) && err.status === 404) {
       return (
@@ -52,8 +56,31 @@ export function QueryState<T>({
       </div>
     );
   }
-  if (isEmpty?.(query.data)) {
-    return <p className="page-status">{emptyText}</p>;
-  }
-  return <>{children(query.data)}</>;
+  const data = query.data as T;
+  // A failed background refetch (an error with data) keeps the data on screen under a retryable
+  // banner. The banner and the body always sit in the same two slots, so the body is never remounted
+  // (an open edit form or other local state under it survives).
+  const banner = query.isError ? (
+    <div className="refetch-error">
+      <p className="alert" role="alert">
+        {errorMessage(query.error)}
+      </p>
+      <button
+        type="button"
+        className="btn"
+        disabled={query.isFetching}
+        onClick={() => {
+          void query.refetch();
+        }}
+      >
+        تلاش دوباره
+      </button>
+    </div>
+  ) : null;
+  return (
+    <>
+      {banner}
+      {isEmpty?.(data) ? <p className="page-status">{emptyText}</p> : children(data)}
+    </>
+  );
 }

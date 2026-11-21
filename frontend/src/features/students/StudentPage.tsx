@@ -9,6 +9,7 @@ import { useDocumentTitle } from '../../app/useDocumentTitle';
 import { useIdParam } from '../../app/useIdParam';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { JalaliDate } from '../../components/JalaliDate';
+import { OneTimeSecretDialog } from '../../components/OneTimeSecretDialog';
 import { QueryState } from '../../components/QueryState';
 import { formatCount } from '../../lib/format';
 import { CredentialsSection } from './CredentialsSection';
@@ -42,18 +43,33 @@ function StudentDetailView({ studentId }: { studentId: number }) {
   });
   const name = query.data?.name;
   useDocumentTitle(name ?? 'دانش‌آموز');
+  // The one-time PIN lives here, above the query gate, so no refetch result can unmount its dialog.
+  const [secretPin, setSecretPin] = useState<string | null>(null);
 
   return (
     <>
       <h1>{name ?? 'دانش‌آموز'}</h1>
       <QueryState query={query}>
-        {(student) => <StudentSections student={student} />}
+        {(student) => <StudentSections student={student} onSecretPin={setSecretPin} />}
       </QueryState>
+      <OneTimeSecretDialog
+        open={secretPin !== null}
+        title="PIN جدید دانش‌آموز"
+        secretLabel="PIN"
+        secret={secretPin ?? ''}
+        onClose={() => setSecretPin(null)}
+      />
     </>
   );
 }
 
-function StudentSections({ student }: { student: StudentDetail }) {
+function StudentSections({
+  student,
+  onSecretPin,
+}: {
+  student: StudentDetail;
+  onSecretPin: (pin: string) => void;
+}) {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
@@ -148,7 +164,7 @@ function StudentSections({ student }: { student: StudentDetail }) {
 
       {/* «برنامه‌ها» (Task 9) and «درس‌ها» (Task 8) sections go here. */}
 
-      <CredentialsSection student={student} />
+      <CredentialsSection student={student} onSecretPin={onSecretPin} />
 
       {!student.is_archived && (
         <section aria-labelledby="archive-heading" className="card section">

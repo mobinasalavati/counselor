@@ -638,3 +638,11 @@ a.btn {
 .notice-inline:empty {
   display: none;
 }
+
+.refetch-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-block-end: var(--gap);
+}

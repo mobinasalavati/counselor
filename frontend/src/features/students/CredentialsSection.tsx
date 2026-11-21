@@ -1,30 +1,37 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useId, useRef, useState } from 'react';
 import { errorMessage, fieldErrors } from '../../api/errors';
 import { regenerateToken, setPin } from '../../api/students';
 import type { StudentDetail } from '../../api/types';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { CopyButton } from '../../components/CopyButton';
 import { FieldMessage, fieldProps } from '../../components/FieldMessage';
-import { OneTimeSecretDialog } from '../../components/OneTimeSecretDialog';
 import { toLatinDigits } from '../../lib/digits';
 import { invalidateStudent, isPinLocked } from './studentUtils';
 
 const PIN_NOT_4_DIGITS = 'PIN باید ۴ رقم باشد';
 
 /**
- * The student's access: the login link, a random PIN, a chosen PIN and a new link. A PIN reaches the
- * screen only inside `OneTimeSecretDialog`; it is held in this component's state until that dialog
- * closes and never touches web storage or the query/mutation cache (the mutation functions return
- * nothing secret).
+ * The student's access: the login link, a random PIN, a chosen PIN and a new link. A generated PIN is
+ * handed to `onSecretPin` and shown by the page's `OneTimeSecretDialog`, which sits outside the
+ * query-gated subtree so no refetch can unmount it. A PIN never touches web storage or the
+ * query/mutation cache: the mutation functions return nothing secret, the chosen PIN is passed
+ * through a ref instead of the mutation variables, and `gcTime: 0` drops a settled mutation as soon
+ * as nothing observes it.
  */
-export function CredentialsSection({ student }: { student: StudentDetail }) {
+export function CredentialsSection({
+  student,
+  onSecretPin,
+}: {
+  student: StudentDetail;
+  onSecretPin: (pin: string) => void;
+}) {
   const queryClient = useQueryClient();
   const studentId = student.id;
   const pinInputId = useId();
 
   const [confirm, setConfirm] = useState<'pin' | 'link' | null>(null);
-  const [secretPin, setSecretPin] = useState<string | null>(null);
+  const pinToSend = useRef('');
   const [chosenPin, setChosenPin] = useState('');
   const [pinError, setPinError] = useState<string | undefined>();
   const [pinChanged, setPinChanged] = useState(false);
@@ -35,14 +42,20 @@ export function CredentialsSection({ student }: { student: StudentDetail }) {
     mutationFn: async () => {
       const result = await setPin(studentId);
       // One batch: the confirmation closes as the PIN dialog opens, so focus ends up in the latter.
-      if (result.generated) setSecretPin(result.pin);
+      if (result.generated) onSecretPin(result.pin);
       setConfirm(null);
     },
+    gcTime: 0,
     onSuccess: () => invalidateStudent(queryClient, studentId),
   });
 
   const chosen = useMutation({
-    mutationFn: (pin: string) => setPin(studentId, pin),
+    mutationFn: () => {
+      const pin = pinToSend.current;
+      pinToSend.current = '';
+      return setPin(studentId, pin);
+    },
+    gcTime: 0,
     onSuccess: async () => {
       setChosenPin('');
       setPinChanged(true);
@@ -55,6 +68,7 @@ export function CredentialsSection({ student }: { student: StudentDetail }) {
       const result = await regenerateToken(studentId);
       setFresh({ from: student.access_token, path: `/s/${result.access_token}` });
     },
+    gcTime: 0,
     onSuccess: async () => {
       setConfirm(null);
       await invalidateStudent(queryClient, studentId);
@@ -83,7 +97,8 @@ export function CredentialsSection({ student }: { student: StudentDetail }) {
       return;
     }
     setPinError(undefined);
-    chosen.mutate(pin);
+    pinToSend.current = pin;
+    chosen.mutate();
   }
 
   if (student.is_archived) {
@@ -211,14 +226,6 @@ export function CredentialsSection({ student }: { student: StudentDetail }) {
           دانش‌آموز بدهید.
         </p>
       </ConfirmDialog>
-
-      <OneTimeSecretDialog
-        open={secretPin !== null}
-        title="PIN جدید دانش‌آموز"
-        secretLabel="PIN"
-        secret={secretPin ?? ''}
-        onClose={() => setSecretPin(null)}
-      />
     </section>
   );
 }

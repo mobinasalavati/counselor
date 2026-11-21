@@ -129,6 +129,11 @@ function Probe({
   );
 }
 
+function StatefulPage({ fn }: { fn: () => Promise<string[]> }) {
+  const query = useQuery({ queryKey: ['stateful'], queryFn: fn });
+  return <QueryState query={query}>{() => <input aria-label="یادداشت" />}</QueryState>;
+}
+
 describe('QueryState', () => {
   it('shows a status while pending', async () => {
     renderWithProviders(<Probe fn={() => new Promise(() => {})} />);
@@ -165,6 +170,52 @@ describe('QueryState', () => {
     await user.click(screen.getByRole('button', { name: 'تلاش دوباره' }));
     expect(await screen.findByText('الف')).toBeInTheDocument();
     expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the data and shows a retryable alert when a refetch fails', async () => {
+    const fn = vi
+      .fn<() => Promise<string[]>>()
+      .mockResolvedValueOnce(['الف'])
+      .mockRejectedValueOnce(new ApiError(500, 'internal_error', 'x'))
+      .mockResolvedValueOnce(['ب']);
+    const { user, queryClient } = renderWithProviders(<Probe fn={fn} />);
+    expect(await screen.findByText('الف')).toBeInTheDocument();
+
+    await queryClient.invalidateQueries({ queryKey: ['probe'] });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'خطای داخلی سرور؛ کمی بعد دوباره تلاش کنید.',
+    );
+    expect(screen.getByText('الف')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'تلاش دوباره' }));
+    expect(await screen.findByText('ب')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('does not remount the children when a refetch fails (their local state survives)', async () => {
+    const fn = vi
+      .fn<() => Promise<string[]>>()
+      .mockResolvedValueOnce(['الف'])
+      .mockRejectedValueOnce(new ApiError(500, 'internal_error', 'x'));
+    const { user, queryClient } = renderWithProviders(<StatefulPage fn={fn} />);
+    const input = await screen.findByLabelText('یادداشت');
+    await user.type(input, 'متن');
+    await queryClient.invalidateQueries({ queryKey: ['stateful'] });
+    await screen.findByRole('alert');
+    expect(screen.getByLabelText('یادداشت')).toBe(input);
+    expect(input).toHaveValue('متن');
+  });
+
+  it('keeps the data when a refetch answers 404', async () => {
+    const fn = vi
+      .fn<() => Promise<string[]>>()
+      .mockResolvedValueOnce(['الف'])
+      .mockRejectedValueOnce(new ApiError(404, 'not_found', 'x'));
+    const { queryClient } = renderWithProviders(<Probe fn={fn} />);
+    expect(await screen.findByText('الف')).toBeInTheDocument();
+    await queryClient.invalidateQueries({ queryKey: ['probe'] });
+    expect(await screen.findByRole('alert')).toHaveTextContent('موردی پیدا نشد');
+    expect(screen.getByText('الف')).toBeInTheDocument();
   });
 
   it('shows the empty text when empty', async () => {

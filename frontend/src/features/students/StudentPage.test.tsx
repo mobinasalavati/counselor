@@ -9,6 +9,7 @@ const OLD_TOKEN = 'tok_oldoldoldoldoldoldoldoldoldold00';
 
 function setup(over: Partial<StudentDetail> = {}, extra: Parameters<typeof mockApi>[0] = {}) {
   const state = {
+    failGet: false,
     student: aStudentDetail({
       id: 4,
       name: 'سارا احمدی',
@@ -23,7 +24,8 @@ function setup(over: Partial<StudentDetail> = {}, extra: Parameters<typeof mockA
   };
   const api = mockApi({
     'GET /auth/me': { json: aCounselor() },
-    'GET /students/4': () => ({ json: state.student }),
+    'GET /students/4': () =>
+      state.failGet ? apiError(500, 'internal_error') : { json: state.student },
     'PATCH /students/4': () => ({ json: state.student }),
     ...extra,
   });
@@ -164,6 +166,29 @@ describe('StudentPage', () => {
     expect(sessionStorage.length).toBe(0);
   });
 
+  it('keeps the one-time PIN dialog open when the refetch after the PIN fails', async () => {
+    const { state, user } = setup(
+      {},
+      { 'POST /students/4/pin': { json: { generated: true, pin: '7391' } } },
+    );
+    await user.click(await screen.findByRole('button', { name: 'PIN تصادفی جدید' }));
+    state.failGet = true;
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'تأیید و ساخت PIN' }),
+    );
+
+    const secret = await screen.findByRole('dialog', { name: 'PIN جدید دانش‌آموز' });
+    // The refetch failed: a banner shows, the page and the dialog stay.
+    expect(await screen.findByRole('alert')).toHaveTextContent('خطای داخلی سرور');
+    expect(screen.getByRole('dialog', { name: 'PIN جدید دانش‌آموز' })).toBe(secret);
+    expect(within(secret).getByText('7391')).toBeInTheDocument();
+    expect(within(secret).getByRole('button', { name: 'کپی PIN' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'PIN تصادفی جدید' })).toBeInTheDocument();
+
+    await user.click(within(secret).getByRole('button', { name: 'بستن' }));
+    expect(screen.queryByText('7391')).not.toBeInTheDocument();
+  });
+
   it('does not send anything when the random PIN confirmation is cancelled', async () => {
     const { api, user } = setup();
     await user.click(await screen.findByRole('button', { name: 'PIN تصادفی جدید' }));
@@ -173,7 +198,10 @@ describe('StudentPage', () => {
   });
 
   it('validates a chosen PIN (Latin or Persian digits) before sending it', async () => {
-    const { api, user } = setup({}, { 'POST /students/4/pin': { json: { generated: false } } });
+    const { api, user, queryClient } = setup(
+      {},
+      { 'POST /students/4/pin': { json: { generated: false } } },
+    );
     const input = await screen.findByLabelText('PIN دلخواه');
     await user.type(input, '12a4');
     await user.click(screen.getByRole('button', { name: 'تعیین PIN' }));
@@ -191,6 +219,12 @@ describe('StudentPage', () => {
     // The typed PIN is not kept in the field, nor anywhere else.
     expect(input).toHaveValue('');
     expect(screen.queryByText('1234')).not.toBeInTheDocument();
+    // Neither the mutation variables nor anything else in the caches holds the PIN.
+    const cached = JSON.stringify([
+      queryClient.getQueryCache().getAll().map((q) => q.state.data),
+      queryClient.getMutationCache().getAll().map((m) => m.state),
+    ]);
+    expect(cached).not.toContain('1234');
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
   });
@@ -245,6 +279,20 @@ describe('StudentPage', () => {
     );
     expect(await screen.findByText('http://localhost:3000/s/tok_brandnew')).toBeInTheDocument();
     expect(screen.queryByText(`http://localhost:3000/s/${OLD_TOKEN}`)).not.toBeInTheDocument();
+  });
+
+  it('keeps showing the new link when the refetch after regeneration fails', async () => {
+    const { state, user } = setup(
+      {},
+      { 'POST /students/4/regenerate-token': { json: { access_token: 'tok_brandnew' } } },
+    );
+    await user.click(await screen.findByRole('button', { name: 'ساخت لینک جدید' }));
+    state.failGet = true;
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'تأیید و ساخت لینک' }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('خطای داخلی سرور');
+    expect(screen.getByText('http://localhost:3000/s/tok_brandnew')).toBeInTheDocument();
   });
 
   it('shows a failed regeneration inside its dialog', async () => {
