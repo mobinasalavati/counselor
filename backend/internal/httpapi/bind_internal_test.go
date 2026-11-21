@@ -50,6 +50,77 @@ func TestResourceID(t *testing.T) {
 	}
 }
 
+func TestBindJSON_TrailingData(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	binders := []struct {
+		name     string
+		bind     func(*gin.Context, any) bool
+		optional bool
+	}{
+		{"bindJSON", bindJSON, false},
+		{"bindOptionalJSON", bindOptionalJSON, true},
+	}
+	run := func(bind func(*gin.Context, any) bool, body string, limit int64) (ok bool, rec *httptest.ResponseRecorder) {
+		rec = httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		if limit > 0 {
+			c.Request.Body = http.MaxBytesReader(rec, c.Request.Body, limit)
+		}
+		var dst struct {
+			A int `json:"a"`
+		}
+		return bind(c, &dst), rec
+	}
+
+	for _, b := range binders {
+		for _, tc := range []struct {
+			name, body string
+			want       bool
+			wantCode   int
+			wantText   string
+		}{
+			{"single value", `{"a":1}`, true, http.StatusOK, ""},
+			{"trailing whitespace", "{\"a\":1}\n  \t", true, http.StatusOK, ""},
+			{"trailing garbage", `{"a":1} garbage`, false, http.StatusBadRequest, "invalid_json"},
+			{"adjacent values", `{"a":1}{"b":2}`, false, http.StatusBadRequest, "invalid_json"},
+			{"second value", `{"a":1} {"a":2}`, false, http.StatusBadRequest, "invalid_json"},
+		} {
+			ok, rec := run(b.bind, tc.body, 0)
+			if ok != tc.want || rec.Code != tc.wantCode || !strings.Contains(rec.Body.String(), tc.wantText) {
+				t.Errorf("%s %s: ok=%v status=%d body=%s; want ok=%v status=%d containing %q",
+					b.name, tc.name, ok, rec.Code, rec.Body.String(), tc.want, tc.wantCode, tc.wantText)
+			}
+		}
+
+		// The first value fits the limit but the padding after it does not: that is a 413, not a 400.
+		ok, rec := run(b.bind, `{"a":1}`+strings.Repeat(" ", 40)+"x", 16)
+		if ok || rec.Code != http.StatusRequestEntityTooLarge || !strings.Contains(rec.Body.String(), "payload_too_large") {
+			t.Errorf("%s oversized trailing padding: ok=%v status=%d body=%s; want 413 payload_too_large", b.name, ok, rec.Code, rec.Body.String())
+		}
+	}
+
+	for _, tc := range []struct {
+		name, body string
+		want       bool
+		wantCode   int
+	}{
+		{"empty body", ``, true, http.StatusOK},
+		{"whitespace-only body", " \n\t ", true, http.StatusOK},
+		{"null", `null`, true, http.StatusOK},
+		{"two empty objects", `{} {}`, false, http.StatusBadRequest},
+	} {
+		ok, rec := run(bindOptionalJSON, tc.body, 0)
+		if ok != tc.want || rec.Code != tc.wantCode {
+			t.Errorf("bindOptionalJSON %s: ok=%v status=%d body=%s; want ok=%v status=%d", tc.name, ok, rec.Code, rec.Body.String(), tc.want, tc.wantCode)
+		}
+	}
+	// A required body may not be empty.
+	if ok, rec := run(bindJSON, ``, 0); ok || rec.Code != http.StatusBadRequest {
+		t.Errorf("bindJSON empty body: ok=%v status=%d, want false 400", ok, rec.Code)
+	}
+}
+
 func TestWriteServiceError_ClientDisconnectIsNotLoggedAsAnError(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	run := func(err error) (code int, logs string) {

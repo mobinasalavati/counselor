@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -12,7 +13,7 @@ import (
 // bindJSON decodes the request body into dst; a malformed or wrongly typed body is a 400 and a body
 // past the BodyLimit middleware's cap is a 413.
 func bindJSON(c *gin.Context, dst any) bool {
-	if err := c.ShouldBindJSON(dst); err != nil {
+	if err := decodeBody(c, dst); err != nil {
 		bindFailed(c, err)
 		return false
 	}
@@ -21,11 +22,36 @@ func bindJSON(c *gin.Context, dst any) bool {
 
 // bindOptionalJSON is bindJSON for endpoints whose body may be absent.
 func bindOptionalJSON(c *gin.Context, dst any) bool {
-	if err := c.ShouldBindJSON(dst); err != nil && !errors.Is(err, io.EOF) {
+	if err := decodeBody(c, dst); err != nil && !errors.Is(err, io.EOF) {
 		bindFailed(c, err)
 		return false
 	}
 	return true
+}
+
+// errTrailingData marks a body with anything but whitespace after its first JSON value.
+var errTrailingData = errors.New("unexpected data after the JSON body")
+
+// decodeBody decodes exactly one JSON value into dst. An empty body is io.EOF; anything but
+// whitespace after the value is errTrailingData, or the read error itself when the body cap cut the
+// padding off (so it still answers 413).
+func decodeBody(c *gin.Context, dst any) error {
+	if c.Request == nil || c.Request.Body == nil {
+		return io.EOF
+	}
+	dec := json.NewDecoder(c.Request.Body)
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	err := dec.Decode(&struct{}{})
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		return err
+	}
+	return errTrailingData
 }
 
 // bindFailed answers a body that could not be decoded: 413 when http.MaxBytesReader cut it off,

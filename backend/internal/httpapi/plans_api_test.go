@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -430,6 +431,23 @@ func TestApprove_BodyHandling(t *testing.T) {
 	rec := cn.e.call(http.MethodPost, url, nil, cn.cookieOpt(), rawJSON(`{"replace_active":null,"status":"completed","student_id":7}`))
 	if a := decodeJSON[planBody](t, rec); rec.Code != http.StatusOK || a.Status != "active" || a.StudentID != sid {
 		t.Errorf("approve with null flag and unknown keys = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestApprove_TrailingJSONIsRejectedAndChangesNothing(t *testing.T) {
+	e := newAuthEnv(t)
+	cn := e.newCounselor("a@example.test")
+	sid := cn.createStudent("Sara").Student.ID
+	subj := cn.createSubject(sid, "Math")
+	plan := cn.createPlan(sid, "2026-10-10", "2026-10-23")
+	e.insertTask(plan.ID, sid, subj)
+
+	rec := cn.e.call(http.MethodPost, "/api/v1/plans/"+itoa(plan.ID)+"/approve", nil, cn.cookieOpt(), rawJSON(`{"replace_active":false} {"x":1}`))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "invalid_json") {
+		t.Errorf("approve with trailing JSON = %d %s, want 400 invalid_json", rec.Code, rec.Body.String())
+	}
+	if s := cn.planStatus(plan.ID); s != "draft" {
+		t.Errorf("a rejected approve changed the plan to %s", s)
 	}
 }
 
