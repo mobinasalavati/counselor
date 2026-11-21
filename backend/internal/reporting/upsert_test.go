@@ -420,3 +420,15 @@ func TestUpsert_DatabaseGuardIsIndependentOfTheServiceChecks(t *testing.T) {
 		t.Fatalf("task_progress rows = %d, want 0", c)
 	}
 }
+
+// Precedence: an archived student with no active plan is reported as archived (step 7b), not as
+// plan_not_active (step 7c).
+func TestUpsert_ArchivedStudentWithoutActivePlan_IsArchivedNotPlanNotActive(t *testing.T) {
+	e := newEnv(t)
+	sid := e.student(e.counselor())
+	e.exec(`UPDATE students SET is_archived = true WHERE id = $1`, sid)
+	_, err := e.svc.Upsert(ctx, sid, "2026-10-08", reporting.UpsertInput{})
+	if !errors.Is(err, domain.ErrStudentArchived) || errors.Is(err, reporting.ErrPlanNotActive) {
+		t.Fatalf("archived student without a plan: err = %v, want ErrStudentArchived", err)
+	}
+}

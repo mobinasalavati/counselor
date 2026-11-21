@@ -320,3 +320,33 @@ func TestList_IsolatedPerStudent(t *testing.T) {
 		}
 	}
 }
+
+// Cancelled plans are exempt from no_plan_overlap, so one student can hold two reports for the same date
+// (one on a cancelled plan, one on the active plan). The list must order them deterministically: by date,
+// then by report id. The cancelled plan is created first (lower plan id) but its report is inserted last,
+// so an order by plan id, or an arbitrary heap order that favours the first plan, would not pass.
+func TestList_SameDateAcrossCancelledAndActivePlan_OrderedByReportID(t *testing.T) {
+	e := newEnv(t)
+	sid := e.student(e.counselor())
+	cancelled := e.plan(sid, "cancelled", "2026-10-01", "2026-10-31")
+	active := e.plan(sid, "active", "2026-10-01", "2026-10-31")
+
+	e.insertID(`INSERT INTO daily_reports (plan_id, student_id, report_date) VALUES ($1, $2, $3) RETURNING id`,
+		active, sid, day("2026-10-06"))
+	e.insertID(`INSERT INTO daily_reports (plan_id, student_id, report_date) VALUES ($1, $2, $3) RETURNING id`,
+		cancelled, sid, day("2026-10-06"))
+	e.insertID(`INSERT INTO daily_reports (plan_id, student_id, report_date) VALUES ($1, $2, $3) RETURNING id`,
+		cancelled, sid, day("2026-10-05"))
+
+	for i := 0; i < 2; i++ {
+		rs, err := e.svc.List(ctx, sid, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sameDates(t, "same-date list", rs, "2026-10-05", "2026-10-06", "2026-10-06")
+		if rs[0].PlanID != cancelled || rs[1].PlanID != active || rs[2].PlanID != cancelled {
+			t.Fatalf("call %d: plan ids = %d, %d, %d; want %d, %d, %d (date, then report id)",
+				i+1, rs[0].PlanID, rs[1].PlanID, rs[2].PlanID, cancelled, active, cancelled)
+		}
+	}
+}

@@ -113,7 +113,7 @@ SELECT r.id, r.plan_id, r.student_id, r.report_date, r.note, r.created_at, r.upd
 JOIN study_plans p ON p.id = r.plan_id
 WHERE p.student_id = $1 AND r.student_id = $1
   AND r.report_date BETWEEN $2::date AND $3::date
-ORDER BY r.report_date
+ORDER BY r.report_date, r.id
 `
 
 type ListReportsForStudentInRangeParams struct {

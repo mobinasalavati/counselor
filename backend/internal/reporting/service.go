@@ -3,7 +3,7 @@
 // authenticated student; no counselor id is involved.
 //
 // Lock order (every writer in this package follows it): student row FOR SHARE -> plan -> daily_report
-// row -> task rows (taken by the task_progress trigger) -> subject. The report row is locked after the
+// row -> task rows (taken by the task_progress trigger). The report row is locked after the
 // plan and before any task_progress write, and nothing here takes a task lock and then a report row,
 // so there is no cycle with plans.UpdateTask, which locks plan -> task -> subject.
 package reporting

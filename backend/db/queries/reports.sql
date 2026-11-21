@@ -93,4 +93,4 @@ SELECT r.* FROM daily_reports r
 JOIN study_plans p ON p.id = r.plan_id
 WHERE p.student_id = sqlc.arg(student_id) AND r.student_id = sqlc.arg(student_id)
   AND r.report_date BETWEEN sqlc.arg(from_date)::date AND sqlc.arg(to_date)::date
-ORDER BY r.report_date;
+ORDER BY r.report_date, r.id;
