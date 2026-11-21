@@ -31,6 +31,18 @@ VALUES (sqlc.arg(plan_id), sqlc.arg(student_id), sqlc.arg(subject_id), sqlc.arg(
         sqlc.arg(target_value), sqlc.arg(unit), sqlc.arg(weight))
 RETURNING id;
 
+-- Copies a plan's tasks whose subject is not archived into another plan of the same student, in task id
+-- order. source keeps its column default ('counselor'). The caller holds the subjects FOR SHARE
+-- (ListSubjectsByIDsForStudent), so the archived filter cannot go stale before commit.
+-- name: CopyTasksToPlan :execrows
+INSERT INTO tasks (plan_id, student_id, subject_id, title, task_type, target_value, unit, weight)
+SELECT sqlc.arg(to_plan_id)::bigint, t.student_id, t.subject_id, t.title, t.task_type, t.target_value, t.unit, t.weight
+FROM tasks t
+JOIN subjects sub ON sub.id = t.subject_id AND sub.is_archived = false
+JOIN students s ON s.id = t.student_id
+WHERE t.plan_id = sqlc.arg(from_plan_id) AND t.student_id = sqlc.arg(student_id) AND s.counselor_id = sqlc.arg(counselor_id)
+ORDER BY t.id;
+
 -- FOR NO KEY UPDATE: the row is read to be merged with a patch and written back whole, so concurrent patches
 -- of one task (and a patch racing a delete) must queue here instead of overwriting each other. It is taken after
 -- the plan row's FOR SHARE, and nothing locks a task and then its plan, so there is no cycle.

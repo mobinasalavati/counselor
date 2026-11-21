@@ -3,6 +3,7 @@ package plans
 import (
 	"fmt"
 
+	"konkoor/internal/analytics"
 	"konkoor/internal/domain"
 )
 
@@ -19,6 +20,10 @@ var (
 	ErrReportsOutsideRange = domain.Conflict("reports_outside_range", "گزارش‌های ثبت‌شده خارج از بازهٔ جدید قرار می‌گیرند")
 	ErrPlanNotCompletable  = domain.Conflict("plan_not_active", "فقط برنامهٔ فعال قابل بستن است")
 	ErrPlanNotStarted      = domain.Conflict("plan_not_started", "این برنامه هنوز شروع نشده است؛ به‌جای بستن، آن را لغو کنید")
+	ErrPlanNotLatest       = domain.Conflict("plan_not_latest", "فقط از آخرین برنامهٔ بسته‌شده می‌توان برنامهٔ بعدی ساخت")
+	// ErrPlanNotCompleted (plan_not_completed) is shared with the analysis reads; GenerateNext attaches
+	// Details {"status": <current status>}.
+	ErrPlanNotCompleted = analytics.ErrPlanNotCompleted
 )
 
 // mapPgError translates the database constraints that guard plan state into conflicts, or returns nil

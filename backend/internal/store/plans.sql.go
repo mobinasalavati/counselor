@@ -59,6 +59,81 @@ func (q *Queries) CreateDraftPlanForCounselor(ctx context.Context, arg CreateDra
 	return i, err
 }
 
+const createNextDraftForCounselor = `-- name: CreateNextDraftForCounselor :one
+INSERT INTO study_plans (student_id, start_date, end_date, status, previous_plan_id)
+SELECT s.id, $1::date, $2::date, 'draft', $3::bigint
+FROM students s
+WHERE s.id = $4 AND s.counselor_id = $5 AND s.is_archived = false
+FOR SHARE OF s
+RETURNING id, student_id, start_date, end_date, status, previous_plan_id, activated_at, completed_at, created_at, updated_at, planned_end_date
+`
+
+type CreateNextDraftForCounselorParams struct {
+	StartDate      pgtype.Date
+	EndDate        pgtype.Date
+	PreviousPlanID int64
+	StudentID      int64
+	CounselorID    int64
+}
+
+// The follow-up draft of GenerateNext: CreateDraftPlanForCounselor with previous_plan_id, under the same
+// FOR SHARE OF s guard. The composite previous-plan foreign key keeps the chain inside one student.
+func (q *Queries) CreateNextDraftForCounselor(ctx context.Context, arg CreateNextDraftForCounselorParams) (StudyPlan, error) {
+	row := q.db.QueryRow(ctx, createNextDraftForCounselor,
+		arg.StartDate,
+		arg.EndDate,
+		arg.PreviousPlanID,
+		arg.StudentID,
+		arg.CounselorID,
+	)
+	var i StudyPlan
+	err := row.Scan(
+		&i.ID,
+		&i.StudentID,
+		&i.StartDate,
+		&i.EndDate,
+		&i.Status,
+		&i.PreviousPlanID,
+		&i.ActivatedAt,
+		&i.CompletedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.PlannedEndDate,
+	)
+	return i, err
+}
+
+const getDraftPlanForStudent = `-- name: GetDraftPlanForStudent :one
+SELECT p.id, p.student_id, p.start_date, p.end_date, p.status, p.previous_plan_id, p.activated_at, p.completed_at, p.created_at, p.updated_at, p.planned_end_date FROM study_plans p
+JOIN students s ON s.id = p.student_id
+WHERE p.student_id = $1 AND s.counselor_id = $2 AND p.status = 'draft'
+`
+
+type GetDraftPlanForStudentParams struct {
+	StudentID   int64
+	CounselorID int64
+}
+
+// The student's draft, if any (uq_one_draft_plan allows at most one).
+func (q *Queries) GetDraftPlanForStudent(ctx context.Context, arg GetDraftPlanForStudentParams) (StudyPlan, error) {
+	row := q.db.QueryRow(ctx, getDraftPlanForStudent, arg.StudentID, arg.CounselorID)
+	var i StudyPlan
+	err := row.Scan(
+		&i.ID,
+		&i.StudentID,
+		&i.StartDate,
+		&i.EndDate,
+		&i.Status,
+		&i.PreviousPlanID,
+		&i.ActivatedAt,
+		&i.CompletedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.PlannedEndDate,
+	)
+	return i, err
+}
+
 const getPlanForCounselor = `-- name: GetPlanForCounselor :one
 SELECT p.id, p.student_id, p.start_date, p.end_date, p.status, p.previous_plan_id, p.activated_at, p.completed_at, p.created_at, p.updated_at, p.planned_end_date FROM study_plans p
 JOIN students s ON s.id = p.student_id
@@ -87,6 +162,38 @@ func (q *Queries) GetPlanForCounselor(ctx context.Context, arg GetPlanForCounsel
 		&i.PlannedEndDate,
 	)
 	return i, err
+}
+
+const hasLaterRealPlan = `-- name: HasLaterRealPlan :one
+SELECT EXISTS (
+  SELECT 1 FROM study_plans p
+  JOIN students s ON s.id = p.student_id
+  WHERE p.student_id = $1 AND s.counselor_id = $2
+    AND p.status IN ('active', 'completed')
+    AND p.end_date > $3::date
+    AND p.id <> $4
+)
+`
+
+type HasLaterRealPlanParams struct {
+	StudentID   int64
+	CounselorID int64
+	EndDate     pgtype.Date
+	ID          int64
+}
+
+// Whether another active or completed plan of the student ends after end_date, i.e. the plan that ends on
+// end_date is not the student's latest real plan.
+func (q *Queries) HasLaterRealPlan(ctx context.Context, arg HasLaterRealPlanParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasLaterRealPlan,
+		arg.StudentID,
+		arg.CounselorID,
+		arg.EndDate,
+		arg.ID,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const listPlansForStudent = `-- name: ListPlansForStudent :many

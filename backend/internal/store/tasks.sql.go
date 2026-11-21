@@ -11,6 +11,39 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const copyTasksToPlan = `-- name: CopyTasksToPlan :execrows
+INSERT INTO tasks (plan_id, student_id, subject_id, title, task_type, target_value, unit, weight)
+SELECT $1::bigint, t.student_id, t.subject_id, t.title, t.task_type, t.target_value, t.unit, t.weight
+FROM tasks t
+JOIN subjects sub ON sub.id = t.subject_id AND sub.is_archived = false
+JOIN students s ON s.id = t.student_id
+WHERE t.plan_id = $2 AND t.student_id = $3 AND s.counselor_id = $4
+ORDER BY t.id
+`
+
+type CopyTasksToPlanParams struct {
+	ToPlanID    int64
+	FromPlanID  int64
+	StudentID   int64
+	CounselorID int64
+}
+
+// Copies a plan's tasks whose subject is not archived into another plan of the same student, in task id
+// order. source keeps its column default ('counselor'). The caller holds the subjects FOR SHARE
+// (ListSubjectsByIDsForStudent), so the archived filter cannot go stale before commit.
+func (q *Queries) CopyTasksToPlan(ctx context.Context, arg CopyTasksToPlanParams) (int64, error) {
+	result, err := q.db.Exec(ctx, copyTasksToPlan,
+		arg.ToPlanID,
+		arg.FromPlanID,
+		arg.StudentID,
+		arg.CounselorID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteTaskInPlan = `-- name: DeleteTaskInPlan :execrows
 DELETE FROM tasks
 WHERE tasks.id = $1 AND tasks.plan_id = $2

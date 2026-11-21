@@ -14,6 +14,34 @@ WHERE s.id = sqlc.arg(student_id) AND s.counselor_id = sqlc.arg(counselor_id) AN
 FOR SHARE OF s
 RETURNING *;
 
+-- The follow-up draft of GenerateNext: CreateDraftPlanForCounselor with previous_plan_id, under the same
+-- FOR SHARE OF s guard. The composite previous-plan foreign key keeps the chain inside one student.
+-- name: CreateNextDraftForCounselor :one
+INSERT INTO study_plans (student_id, start_date, end_date, status, previous_plan_id)
+SELECT s.id, sqlc.arg(start_date)::date, sqlc.arg(end_date)::date, 'draft', sqlc.arg(previous_plan_id)::bigint
+FROM students s
+WHERE s.id = sqlc.arg(student_id) AND s.counselor_id = sqlc.arg(counselor_id) AND s.is_archived = false
+FOR SHARE OF s
+RETURNING *;
+
+-- The student's draft, if any (uq_one_draft_plan allows at most one).
+-- name: GetDraftPlanForStudent :one
+SELECT p.* FROM study_plans p
+JOIN students s ON s.id = p.student_id
+WHERE p.student_id = sqlc.arg(student_id) AND s.counselor_id = sqlc.arg(counselor_id) AND p.status = 'draft';
+
+-- Whether another active or completed plan of the student ends after end_date, i.e. the plan that ends on
+-- end_date is not the student's latest real plan.
+-- name: HasLaterRealPlan :one
+SELECT EXISTS (
+  SELECT 1 FROM study_plans p
+  JOIN students s ON s.id = p.student_id
+  WHERE p.student_id = sqlc.arg(student_id) AND s.counselor_id = sqlc.arg(counselor_id)
+    AND p.status IN ('active', 'completed')
+    AND p.end_date > sqlc.arg(end_date)::date
+    AND p.id <> sqlc.arg(id)
+);
+
 -- name: GetPlanForCounselor :one
 SELECT p.* FROM study_plans p
 JOIN students s ON s.id = p.student_id
