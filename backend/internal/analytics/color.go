@@ -1,6 +1,7 @@
 package analytics
 
 import (
+	"math"
 	"time"
 
 	"konkoor/internal/domain"
@@ -33,19 +34,23 @@ func ExpectedPct(elapsed, planDays int) float64 {
 }
 
 // RunningColor colors a running plan (spec section 6-7). It is nil when no plan day has started. Adherence
-// below 50 is always red; otherwise the rounded ratio of overall to expected completion decides:
-// >= 0.90 green, >= 0.60 yellow, else red. overallPct and adherencePct must be the rounded values.
+// below 50 is always red; otherwise overall is compared with expected = ExpectedPct(elapsed, planDays):
+// ratio >= 0.90 green, >= 0.60 yellow, else red. The decision uses the two displayed (rounded) numbers and
+// the exact ratio between them: both are taken as integer hundredths and compared by cross-multiplication,
+// so the ratio itself is never rounded (12.79 against 14.29 is 0.895, yellow). overallPct and adherencePct
+// must be the rounded values.
 func RunningColor(overallPct float64, elapsed, planDays int, adherencePct float64) *Color {
 	if elapsed <= 0 || planDays <= 0 {
 		return nil
 	}
 	c := ColorRed
 	if adherencePct >= 50 {
-		ratio := Round2(overallPct / ExpectedPct(elapsed, planDays))
+		o := int64(math.Round(overallPct * 100))
+		e := int64(math.Round(ExpectedPct(elapsed, planDays) * 100))
 		switch {
-		case ratio >= 0.90:
+		case e <= 0 || 100*o >= 90*e: // e is positive whenever elapsed and planDays are; guard anyway
 			c = ColorGreen
-		case ratio >= 0.60:
+		case 100*o >= 60*e:
 			c = ColorYellow
 		}
 	}

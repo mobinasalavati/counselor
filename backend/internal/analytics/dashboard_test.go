@@ -220,3 +220,33 @@ func TestDashboard_AdherenceOverrideBeatsProgress(t *testing.T) {
 		t.Fatalf("color = %v, want red (adherence under 50)", p.StatusColor)
 	}
 }
+
+// Day 1 of a plan (Review Focus 4): elapsed is 1, so a student who has not reported yet today has
+// adherence 0 and is red, and one report today makes adherence 100.
+func TestDashboard_DayOne(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	sub := e.subject(sid, "Math", "medium")
+	pid := e.plan(sid, "active", "2026-10-08", "2026-10-21")
+	task := e.studyTask(pid, sid, sub, 14, 1)
+
+	p := dashboardCard(t, e.service("2026-10-08"), cid).ActivePlan
+	if p == nil || p.ElapsedDays != 1 || p.ReportedDays != 0 || p.OverallCompletionPct != 0 || p.ExpectedPct != 7.14 {
+		t.Fatalf("day 1 without reports = %+v", p)
+	}
+	wantPct(t, "adherence", p.AdherencePct, 0)
+	if p.StatusColor == nil || *p.StatusColor != analytics.ColorRed {
+		t.Fatalf("color = %v, want red", p.StatusColor)
+	}
+
+	e.progressStudy(e.report(pid, sid, "2026-10-08"), pid, task, 1)
+	p = dashboardCard(t, e.service("2026-10-08"), cid).ActivePlan
+	if p == nil || p.ReportedDays != 1 || p.OverallCompletionPct != 7.14 {
+		t.Fatalf("day 1 with a report = %+v", p)
+	}
+	wantPct(t, "adherence", p.AdherencePct, 100)
+	if p.StatusColor == nil || *p.StatusColor != analytics.ColorGreen {
+		t.Fatalf("color = %v, want green (7.14 of 7.14 expected)", p.StatusColor)
+	}
+}
