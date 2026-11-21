@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"konkoor/internal/analytics"
 	"konkoor/internal/auth"
 	"konkoor/internal/config"
 	"konkoor/internal/database"
@@ -112,15 +113,19 @@ func run(logger *slog.Logger) error {
 
 // buildRouter wires every service into the HTTP layer. A nil Students, Plans or Reporting service
 // silently drops its routes, so this is the single place that constructs them (and is covered by a
-// route-table test). reporting.New panics on a missing Location or a backfill below 1, which config.Load
-// already guarantees.
+// route-table test). reporting.New and plans.New panic on a missing Location (and reporting.New on a
+// backfill below 1), which config.Load already guarantees.
 func buildRouter(logger *slog.Logger, cfg config.Config, pool *pgxpool.Pool, authSvc *auth.Service) *gin.Engine {
+	plansSvc := plans.New(pool, plans.Options{
+		Location: cfg.Location,
+		Trend:    analytics.TrendConfig{MinAttempted: cfg.TrendMinAttempted, DeltaThreshold: float64(cfg.TrendDeltaThreshold)},
+	})
 	return httpapi.NewRouter(httpapi.Deps{
 		Logger:         logger,
 		DB:             pool,
 		Auth:           authSvc,
 		Students:       students.New(pool, authSvc),
-		Plans:          plans.New(pool),
+		Plans:          plansSvc,
 		Reporting:      reporting.New(pool, reporting.Options{Location: cfg.Location, BackfillDays: cfg.ReportBackfillDays}),
 		CookieSecure:   cfg.SessionCookieSecure,
 		TrustedProxies: cfg.TrustedProxies,

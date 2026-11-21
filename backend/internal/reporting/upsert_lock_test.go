@@ -125,7 +125,7 @@ func TestUpsert_BlocksACounselorDateChangeUntilItCommits(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := plans.New(e.pool).Update(ctx, cid, pid, plans.UpdateInput{EndDate: ptr("2026-10-07")})
+		_, err := plans.New(e.pool, plans.Options{Location: tehran, Now: func() time.Time { return *e.now.Load() }}).Update(ctx, cid, pid, plans.UpdateInput{EndDate: ptr("2026-10-07")})
 		done <- err
 	}()
 	e.waitForLockWaiter()

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"konkoor/internal/httpapi"
 	"konkoor/internal/plans"
@@ -295,7 +296,9 @@ func TestTasks_BatchLimitAndMalformedIDs(t *testing.T) {
 func TestPlanAndTaskRoutes_DatabaseFaultsAreGeneric500s(t *testing.T) {
 	dead := testdb.New(t)
 	dead.Close()
-	e := newAuthEnvWith(t, func(d *httpapi.Deps, _ *fakeClock) { d.Plans = plans.New(dead) })
+	e := newAuthEnvWith(t, func(d *httpapi.Deps, clock *fakeClock) {
+		d.Plans = plans.New(dead, plans.Options{Location: time.UTC, Now: clock.Now})
+	})
 	cn := e.newCounselor("a@example.test")
 
 	for _, r := range []struct {

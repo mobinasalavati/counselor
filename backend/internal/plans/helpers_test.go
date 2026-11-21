@@ -28,16 +28,32 @@ func day(s string) time.Time {
 	return d
 }
 
+// tehran is Asia/Tehran as a fixed zone: Iran has had no DST since 2022, so it is UTC+03:30 for the dates
+// used here, and the tests do not depend on the container's tzdata.
+var tehran = time.FixedZone("Asia/Tehran", 3*3600+30*60)
+
 type env struct {
 	t    *testing.T
 	pool *pgxpool.Pool
 	svc  *plans.Service
+	now  *atomic.Pointer[time.Time]
 }
 
+// newEnv starts with the clock at 2026-10-08T09:00:00Z, i.e. today is 2026-10-08 in Tehran.
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	pool := testdb.New(t)
-	return &env{t: t, pool: pool, svc: plans.New(pool)}
+	now := &atomic.Pointer[time.Time]{}
+	e := &env{t: t, pool: pool, now: now}
+	e.setToday("2026-10-08")
+	e.svc = plans.New(pool, plans.Options{Location: tehran, Now: func() time.Time { return *now.Load() }})
+	return e
+}
+
+// setToday moves the service clock to 09:00 UTC (12:30 in Tehran) of the given date.
+func (e *env) setToday(date string) {
+	n := day(date).Add(9 * time.Hour)
+	e.now.Store(&n)
 }
 
 func (e *env) insertID(sql string, args ...any) int64 {
