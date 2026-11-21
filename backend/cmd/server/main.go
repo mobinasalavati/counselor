@@ -12,11 +12,14 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"konkoor/internal/auth"
 	"konkoor/internal/config"
 	"konkoor/internal/database"
 	"konkoor/internal/httpapi"
+	"konkoor/internal/plans"
+	"konkoor/internal/students"
 )
 
 func main() {
@@ -80,15 +83,8 @@ func run(logger *slog.Logger) error {
 	}()
 
 	srv := &http.Server{
-		Addr: cfg.HTTPAddr,
-		Handler: httpapi.NewRouter(httpapi.Deps{
-			Logger:         logger,
-			DB:             pool,
-			Auth:           authSvc,
-			CookieSecure:   cfg.SessionCookieSecure,
-			TrustedProxies: cfg.TrustedProxies,
-			AllowedOrigins: cfg.AllowedOrigins,
-		}),
+		Addr:              cfg.HTTPAddr,
+		Handler:           buildRouter(logger, cfg, pool, authSvc),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      130 * time.Second, // above nginx's 120s proxy_read_timeout for LLM calls (spec §8-5)
@@ -111,6 +107,21 @@ func run(logger *slog.Logger) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// buildRouter wires every service into the HTTP layer. A nil Students or Plans silently drops its
+// routes, so this is the single place that constructs them (and is covered by a route-table test).
+func buildRouter(logger *slog.Logger, cfg config.Config, pool *pgxpool.Pool, authSvc *auth.Service) *gin.Engine {
+	return httpapi.NewRouter(httpapi.Deps{
+		Logger:         logger,
+		DB:             pool,
+		Auth:           authSvc,
+		Students:       students.New(pool, authSvc),
+		Plans:          plans.New(pool),
+		CookieSecure:   cfg.SessionCookieSecure,
+		TrustedProxies: cfg.TrustedProxies,
+		AllowedOrigins: cfg.AllowedOrigins,
+	})
 }
 
 func healthcheck() int {

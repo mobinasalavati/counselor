@@ -56,7 +56,7 @@ Commit the regenerated `backend/internal/store/`; CI fails if it is stale.
 
 ### Schema and integrity tests
 
-The full data model (spec §5-1) lives in `backend/db/migrations/00002`..`00007`. Every integrity rule has a test in `backend/internal/store/*_schema_test.go` and `integrity_triggers_test.go` that deliberately violates it and asserts the PostgreSQL SQLSTATE and constraint name, so constraint names are part of the contract: if you rename one, update its test. `backend/internal/database/migrations_test.go` checks the exact table list and that every migration rolls back and re-applies cleanly. Add a violation test next to any new constraint you introduce.
+The full data model (spec §5-1) lives in `backend/db/migrations/00002`..`00008`. Every integrity rule has a test in `backend/internal/store/*_schema_test.go` and `integrity_triggers_test.go` that deliberately violates it and asserts the PostgreSQL SQLSTATE and constraint name, so constraint names are part of the contract: if you rename one, update its test. `backend/internal/database/migrations_test.go` checks the exact table list and that every migration rolls back and re-applies cleanly. Add a violation test next to any new constraint you introduce.
 
 ## Authentication and access security
 
@@ -73,6 +73,31 @@ The full data model (spec §5-1) lives in `backend/db/migrations/00002`..`00007`
 - **Client IP and `TRUSTED_PROXIES`:** the backend trusts `X-Forwarded-For` only from the IPs/CIDRs in `TRUSTED_PROXIES` (empty = trust nobody, and the server logs a warning at startup). Behind nginx you must list the nginx container's network. Two misconfigurations are dangerous: leaving it empty behind a proxy makes every client share the proxy's address, so the per-client limits (login 5/min, verify-pin 60/min) turn into a global lockout; listing `0.0.0.0/0` or `::/0` (also warned about at startup) lets any client spoof `X-Forwarded-For` and bypass them. The `.env.example` value covers the private Docker ranges for development; in production narrow it to the nginx subnet.
 - **Student PIN:** 5 failed attempts lock a student for 15 minutes (stored in `students.failed_pin_attempts` / `pin_locked_until`, so it survives restarts). A counselor unlocks the student immediately by setting a new PIN (`POST /api/v1/students/:id/pin`) or by regenerating the link (`POST /api/v1/students/:id/regenerate-token`); both reset the counter and the lock and revoke the student's sessions. `verify-pin` is additionally limited to 10 requests/minute per access token regardless of IP, and 60 requests/minute per client address across all tokens.
 - **Rate limits** (spec §7-5): login 5/minute per client and 10/hour per email (a successful login clears the email counter), `verify-pin` as above, 120/minute per authenticated session. They are held in memory, so they reset when the backend restarts (the PIN lockout does not).
+
+## Students, subjects and plans (counselor API)
+
+All routes are under `/api/v1`, need the `cs_session` cookie (401 otherwise), send `Cache-Control: no-store` and, for everything except GET, an allowed `Origin` header. A resource owned by another counselor is a `404 not_found`, never a `403`. Dates are `YYYY-MM-DD` (Gregorian, years 2000-2100). List endpoints return objects (`{"students": [...]}`, `{"subjects": [...]}`, `{"plans": [...]}`), never a bare array or `null`.
+
+| Area | Routes |
+|---|---|
+| Students | `GET/POST /students` (`?archived=true`), `GET/PATCH /students/:id`, `POST /students/:id/archive`, `POST /students/:id/pin`, `POST /students/:id/regenerate-token` |
+| Subjects | `GET/POST /students/:id/subjects` (`?archived=true`; POST takes a JSON array, 1-50), `PATCH /subjects/:id`, `POST /subjects/:id/archive` |
+| Plans | `GET/POST /students/:id/plans` (POST creates a draft), `GET/PATCH/DELETE /plans/:id`, `POST /plans/:id/approve`, `POST /plans/:id/cancel` |
+| Tasks | `POST /plans/:id/tasks` (JSON array, 1-100, all-or-nothing in one transaction), `PATCH/DELETE /tasks/:id` |
+
+**Students and subjects**
+- `POST /students` returns `201` with `{"student", "pin", "access_token", "access_path"}`. The 4-digit PIN is shown **once** (only its bcrypt hash is stored); to choose a different PIN later use `POST /students/:id/pin`. `GET /students/:id` re-shows `access_token`/`access_path` (`/s/<token>`) so the link can be re-copied; the list never contains tokens. Students never expose `updated_at` (every PIN attempt changes it); `pin_locked_until` is present only while a lock is active.
+- Subjects are archived, never deleted, and there is no unarchive endpoint, so an archived subject's name stays reserved for that student (creating or renaming another subject to it answers `409 subject_name_taken`). Archived students cannot receive subjects or plans (`409 student_archived`).
+
+**Plans and tasks**
+- Plan states: `draft -> active` (approve), `draft|active -> cancelled` (cancel), `active -> completed` (the complete endpoint arrives with the analysis in Phase 6). Only drafts can be deleted or have tasks created, edited or deleted (otherwise `409 plan_not_draft`); `PATCH` on a completed or cancelled plan is `409 plan_not_editable` and `cancel` on one is `409 plan_not_cancellable`. `PATCH /plans/:id` (dates) works on draft and active plans; on an active plan the range may not move so that an existing daily report falls outside it. A student has at most one draft and one active plan, and plan date ranges may not overlap.
+- Task fields: `subject_id`, `title`, `task_type` (`study` or `test`), `target_value`, `unit` (`question` exactly for `test`, one of `page`/`session`/`chapter`/`item` for `study`), optional `weight` (integer, defaults to `1`). A missing or `null` `target_value` is treated as `0` and is reported as `must_be_positive`; a target that rounds to zero is rejected the same way. `source` is always `counselor` through the API.
+- `POST /plans/:id/approve` needs at least one task. Its body is optional: absent, blank, `null` and `{}` all mean "do not replace". If the student already has an active plan it answers `409 active_plan_exists`; send `{"replace_active": true}` to complete the old plan and activate the draft in one transaction. **Caveat:** `replace_active` completes the old plan with its *original* `end_date`, so it only works when the draft starts after the old plan ends. An overlapping replacement answers `409 plan_overlap` and rolls everything back; cancel the old plan first, then approve.
+
+**Errors** use the spec §3-3 envelope `{"error": {"code", "message", "details"}}`:
+- `400 validation_failed` with `details.fields` (`{"<field>": "<reason>"}`; batch items are reported as `tasks[<index>].<field>`, `subjects[<index>].<field>`). Malformed JSON, a wrong type or a wrong-shaped body is also a 400.
+- `413 payload_too_large` for bodies over 64 KiB.
+- `409` with one of: `plan_not_draft`, `plan_not_cancellable`, `plan_not_editable`, `plan_empty`, `active_plan_exists`, `draft_plan_exists`, `plan_overlap`, `plan_referenced` (a plan that another plan builds on cannot be deleted: cancel it), `reports_outside_range`, `subject_name_taken`, `student_archived`.
 
 ## Production-like stack
 
