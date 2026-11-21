@@ -1,0 +1,98 @@
+import { formatCount } from '../lib/format';
+import { ApiError } from './client';
+
+const UNKNOWN = 'خطای ناشناخته';
+
+const CODE_MESSAGES: Record<string, string> = {
+  plan_not_draft: 'این کار فقط روی برنامهٔ پیش‌نویس ممکن است.',
+  plan_not_cancellable: 'فقط برنامهٔ پیش‌نویس یا فعال را می‌توان لغو کرد.',
+  plan_not_editable: 'تاریخ برنامهٔ بسته‌شده یا لغوشده قابل ویرایش نیست.',
+  plan_empty: 'برنامهٔ بدون تسک را نمی‌توان تأیید کرد؛ ابتدا تسک اضافه کنید.',
+  active_plan_exists: 'این دانش‌آموز هم‌اکنون یک برنامهٔ فعال دارد.',
+  draft_plan_exists:
+    'این دانش‌آموز از قبل یک برنامهٔ پیش‌نویس دارد؛ همان را ویرایش کنید.',
+  plan_overlap: 'بازهٔ این برنامه با برنامهٔ فعال یا بسته‌شدهٔ دیگری همپوشانی دارد.',
+  plan_referenced:
+    'برنامهٔ بعدی بر پایهٔ این برنامه ساخته شده و حذف نمی‌شود؛ آن را لغو کنید.',
+  reports_outside_range:
+    'با این تغییر، گزارش‌های ثبت‌شده بیرون از بازهٔ برنامه می‌افتند.',
+  subject_name_taken:
+    'درسی با این نام برای این دانش‌آموز وجود دارد (درس‌های بایگانی‌شده هم حساب می‌شوند).',
+  student_archived: 'این دانش‌آموز بایگانی شده است.',
+  plan_not_active: 'فقط برنامهٔ فعال را می‌توان بست.',
+  plan_not_started: 'این برنامه هنوز شروع نشده؛ به‌جای بستن، آن را لغو کنید.',
+  plan_not_completed: 'این برنامه هنوز بسته نشده است.',
+  plan_not_latest: 'فقط از آخرین برنامهٔ بسته‌شده می‌توان برنامهٔ بعدی ساخت.',
+  not_found: 'موردی پیدا نشد؛ ممکن است حذف شده باشد یا به شما تعلق نداشته باشد.',
+  unauthenticated: 'نشست شما پایان یافته است؛ دوباره وارد شوید.',
+  invalid_credentials: 'ایمیل یا رمز عبور نادرست است.',
+  validation_failed: 'لطفاً خطاهای فرم را برطرف کنید.',
+  payload_too_large: 'حجم داده‌های ارسالی بیش از حد مجاز است.',
+  origin_not_allowed: 'درخواست از مبدأ نامعتبر رد شد؛ صفحه را دوباره بارگذاری کنید.',
+  internal_error: 'خطای داخلی سرور؛ کمی بعد دوباره تلاش کنید.',
+  network_error: 'ارتباط با سرور برقرار نشد.',
+  unexpected_response: 'پاسخ نامعتبر از سرور دریافت شد.',
+};
+
+const FIELD_REASONS: Record<string, string> = {
+  required: 'این فیلد الزامی است',
+  too_long: 'طولانی‌تر از حد مجاز است',
+  invalid: 'مقدار نامعتبر است',
+  invalid_date: 'تاریخ نامعتبر است',
+  before_start: 'تاریخ پایان نباید پیش از تاریخ شروع باشد',
+  out_of_range: 'خارج از محدودهٔ مجاز است',
+  invalid_choice: 'گزینهٔ نامعتبر',
+  invalid_for_task_type: 'واحد با نوع تسک سازگار نیست (تست فقط «سؤال»)',
+  must_be_positive: 'باید بزرگ‌تر از صفر باشد',
+  duplicate: 'تکراری است',
+  unknown_subject: 'درس نامعتبر است',
+  subject_archived: 'این درس بایگانی شده است',
+  empty: 'حداقل یک مورد لازم است',
+  too_many: 'تعداد موارد بیش از حد مجاز است',
+  invalid_json: 'داده‌های ارسالی نامعتبر است',
+  must_be_4_digits: 'PIN باید ۴ رقم باشد',
+};
+
+const FALLBACK_REASON = 'مقدار نامعتبر است';
+
+export function isApiError(err: unknown, code?: string): err is ApiError {
+  return err instanceof ApiError && (code === undefined || err.code === code);
+}
+
+/** The Persian text shown to the counselor for any failed request. */
+export function errorMessage(err: unknown): string {
+  if (!isApiError(err)) return UNKNOWN;
+  if (err.code === 'rate_limited') {
+    const secs = err.details.retry_after_seconds;
+    if (typeof secs === 'number') {
+      return `تعداد درخواست‌ها زیاد است؛ ${formatCount(secs)} ثانیه دیگر دوباره تلاش کنید.`;
+    }
+    return 'تعداد درخواست‌ها زیاد است؛ کمی بعد دوباره تلاش کنید.';
+  }
+  return CODE_MESSAGES[err.code] ?? (err.message || UNKNOWN);
+}
+
+/** Persian message for one field error reason from `details.fields`. */
+export function fieldMessage(field: string, reason: string): string {
+  if (field === 'end_date' && reason === 'too_long') {
+    return 'طول برنامه حداکثر ۳۶۶ روز است';
+  }
+  return FIELD_REASONS[reason] ?? FALLBACK_REASON;
+}
+
+/**
+ * Field -> Persian message map of a 400 `validation_failed`. With `prefix` (e.g. `'tasks[2].'`) only
+ * that row's fields are returned, with the prefix stripped.
+ */
+export function fieldErrors(err: unknown, prefix = ''): Record<string, string> {
+  if (!isApiError(err, 'validation_failed')) return {};
+  const fields = err.details.fields;
+  if (typeof fields !== 'object' || fields === null) return {};
+  const out: Record<string, string> = {};
+  for (const [key, reason] of Object.entries(fields)) {
+    if (!key.startsWith(prefix)) continue;
+    const field = key.slice(prefix.length);
+    out[field] = fieldMessage(field, String(reason));
+  }
+  return out;
+}

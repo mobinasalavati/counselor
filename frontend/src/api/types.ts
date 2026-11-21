@@ -1,0 +1,235 @@
+// The wire contract, copied from the Go JSON tags (backend/internal/httpapi/wire_drift_test.go).
+
+export type ISODate = string; // 'YYYY-MM-DD', Gregorian
+export type Timestamp = string; // RFC 3339
+export type PlanStatus = 'draft' | 'active' | 'completed' | 'cancelled';
+export type TaskType = 'study' | 'test';
+export type Unit = 'question' | 'page' | 'session' | 'chapter' | 'item';
+export type BaselineLevel = 'weak' | 'medium' | 'good';
+export type StatusColor = 'green' | 'yellow' | 'red';
+export type Trend =
+  | 'improving'
+  | 'declining'
+  | 'stable'
+  | 'baseline'
+  | 'insufficient_data';
+export type Priority = 'high' | 'medium' | 'low';
+export type AiStatus = 'pending' | 'ok' | 'failed' | 'skipped';
+
+export interface Counselor {
+  id: number;
+  email: string;
+  name: string;
+}
+
+export interface Student {
+  id: number;
+  name: string;
+  track: string;
+  grade: string;
+  target_rank: number | null;
+  exam_date: ISODate | null;
+  is_archived: boolean;
+  pin_locked_until: Timestamp | null;
+  created_at: Timestamp;
+}
+
+export interface PlanBrief {
+  id: number;
+  start_date: ISODate;
+  end_date: ISODate;
+  activated_at: Timestamp | null;
+}
+
+export interface StudentListItem extends Student {
+  active_plan: PlanBrief | null;
+}
+
+export interface Subject {
+  id: number;
+  student_id: number;
+  name: string;
+  baseline_level: BaselineLevel;
+  resource: string | null;
+  note: string | null;
+  is_archived: boolean;
+  created_at: Timestamp;
+}
+
+export interface StudentDetail extends Student {
+  access_token: string;
+  access_path: string;
+  subjects: Subject[];
+  active_plan: PlanBrief | null;
+}
+
+export interface StudentCreated {
+  student: Student;
+  pin: string;
+  access_token: string;
+  access_path: string;
+}
+
+export interface StudentInput {
+  name: string;
+  track: string;
+  grade: string;
+  target_rank: number | null;
+  exam_date: ISODate | null;
+}
+
+export interface SubjectInput {
+  name: string;
+  baseline_level: BaselineLevel;
+  resource: string | null;
+  note: string | null;
+}
+
+export type PinResult = { generated: true; pin: string } | { generated: false };
+
+export interface Plan {
+  id: number;
+  student_id: number;
+  start_date: ISODate;
+  end_date: ISODate;
+  planned_end_date: ISODate | null;
+  status: PlanStatus;
+  previous_plan_id: number | null;
+  activated_at: Timestamp | null;
+  completed_at: Timestamp | null;
+  created_at: Timestamp;
+}
+
+export interface Task {
+  id: number;
+  plan_id: number;
+  subject_id: number;
+  subject_name: string;
+  title: string;
+  task_type: TaskType;
+  target_value: number;
+  unit: Unit;
+  weight: number;
+  source: 'counselor' | 'ai';
+}
+
+export interface TaskProgress extends Task {
+  done_so_far: number;
+  progress_pct: number;
+  attempted: number | null;
+  score_pct: number | null;
+}
+
+export interface PlanDetail extends Plan {
+  tasks: TaskProgress[];
+}
+
+export interface NextPlan extends PlanDetail {
+  already_existed: boolean;
+}
+
+export interface TaskInput {
+  subject_id: number;
+  title: string;
+  task_type: TaskType;
+  target_value: number;
+  unit: Unit;
+  weight: number;
+}
+
+export interface SubjectAnalysis {
+  subject_id: number;
+  subject_name: string;
+  baseline_level: BaselineLevel;
+  completion_pct: number;
+  score_pct: number | null;
+  attempted_total: number;
+  trend: Trend;
+  priority: Priority;
+  ai_notes: string | null;
+}
+
+export interface PlanAnalysis {
+  plan_id: number;
+  overall_completion_pct: number;
+  adherence_pct: number;
+  reported_days: number;
+  plan_days: number;
+  planned_end_date: ISODate | null;
+  status_color: StatusColor;
+  ai_status: AiStatus | null;
+  ai_summary: string | null;
+  generated_at: Timestamp | null;
+  regenerated_count: number;
+  stored: boolean;
+  subjects: SubjectAnalysis[];
+}
+
+export interface Completion {
+  plan: Plan;
+  analysis: PlanAnalysis;
+}
+
+export interface ActivePlanStatus {
+  plan_id: number;
+  start_date: ISODate;
+  end_date: ISODate;
+  plan_days: number;
+  elapsed_days: number;
+  days_to_end: number;
+  ready_to_close: boolean;
+  reported_days: number;
+  overall_completion_pct: number;
+  expected_pct: number;
+  adherence_pct: number | null;
+  status_color: StatusColor | null;
+  last_report_date: ISODate | null;
+}
+
+export interface DashboardCard {
+  student_id: number;
+  name: string;
+  track: string;
+  grade: string;
+  target_rank: number | null;
+  exam_date: ISODate | null;
+  days_to_exam: number | null;
+  active_plan: ActivePlanStatus | null;
+}
+
+export interface Dashboard {
+  today: ISODate;
+  students: DashboardCard[];
+}
+
+export interface HistoryPoint {
+  plan_id: number;
+  start_date: ISODate;
+  end_date: ISODate;
+  completion_pct: number;
+  score_pct: number | null;
+  attempted_total: number;
+}
+
+export interface SubjectHistory {
+  subject_id: number;
+  subject_name: string;
+  points: HistoryPoint[];
+}
+
+export interface ReportEntry {
+  task_id: number;
+  amount: number | null;
+  correct: number | null;
+  wrong: number | null;
+  blank: number | null;
+}
+
+export interface Report {
+  plan_id: number;
+  report_date: ISODate;
+  note: string | null;
+  entries: ReportEntry[];
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}

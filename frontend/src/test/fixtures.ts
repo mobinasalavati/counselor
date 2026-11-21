@@ -1,0 +1,170 @@
+import type {
+  ActivePlanStatus,
+  DashboardCard,
+  Plan,
+  PlanAnalysis,
+  Report,
+  Student,
+  StudentDetail,
+  Subject,
+  TaskProgress,
+} from '../api/types';
+
+/** The fixed "today" used by fixtures (Gregorian). */
+export const TODAY = '2026-10-08';
+
+export function aStudent(over: Partial<Student> = {}): Student {
+  return {
+    id: 1,
+    name: 'سارا احمدی',
+    track: 'ریاضی',
+    grade: 'دوازدهم',
+    target_rank: 500,
+    exam_date: '2027-06-20',
+    is_archived: false,
+    pin_locked_until: null,
+    created_at: '2026-09-01T08:00:00Z',
+    ...over,
+  };
+}
+
+export function aSubject(over: Partial<Subject> = {}): Subject {
+  return {
+    id: 10,
+    student_id: 1,
+    name: 'ریاضی',
+    baseline_level: 'medium',
+    resource: null,
+    note: null,
+    is_archived: false,
+    created_at: '2026-09-01T08:00:00Z',
+    ...over,
+  };
+}
+
+export function aStudentDetail(over: Partial<StudentDetail> = {}): StudentDetail {
+  return {
+    ...aStudent(),
+    access_token: 'tok_abcdefghijklmnopqrstuvwxyz012345',
+    access_path: '/s/tok_abcdefghijklmnopqrstuvwxyz012345',
+    subjects: [aSubject()],
+    active_plan: null,
+    ...over,
+  };
+}
+
+export function aPlan(over: Partial<Plan> = {}): Plan {
+  return {
+    id: 5,
+    student_id: 1,
+    start_date: '2026-10-01',
+    end_date: '2026-10-14',
+    planned_end_date: null,
+    status: 'draft',
+    previous_plan_id: null,
+    activated_at: null,
+    completed_at: null,
+    created_at: '2026-09-30T08:00:00Z',
+    ...over,
+  };
+}
+
+export function aTaskProgress(over: Partial<TaskProgress> = {}): TaskProgress {
+  return {
+    id: 100,
+    plan_id: 5,
+    subject_id: 10,
+    subject_name: 'ریاضی',
+    title: 'حل تمرین مشتق',
+    task_type: 'study',
+    target_value: 40,
+    unit: 'question',
+    weight: 1,
+    source: 'counselor',
+    done_so_far: 10,
+    progress_pct: 25,
+    attempted: null,
+    score_pct: null,
+    ...over,
+  };
+}
+
+export function anActivePlanStatus(
+  over: Partial<ActivePlanStatus> = {},
+): ActivePlanStatus {
+  return {
+    plan_id: 5,
+    start_date: '2026-10-01',
+    end_date: '2026-10-14',
+    plan_days: 14,
+    elapsed_days: 8,
+    days_to_end: 6,
+    ready_to_close: false,
+    reported_days: 6,
+    overall_completion_pct: 52.5,
+    expected_pct: 57.1,
+    adherence_pct: 75,
+    status_color: 'yellow',
+    last_report_date: '2026-10-07',
+    ...over,
+  };
+}
+
+export function aDashboardCard(over: Partial<DashboardCard> = {}): DashboardCard {
+  return {
+    student_id: 1,
+    name: 'سارا احمدی',
+    track: 'ریاضی',
+    grade: 'دوازدهم',
+    target_rank: 500,
+    exam_date: '2027-06-20',
+    days_to_exam: 255,
+    active_plan: anActivePlanStatus(),
+    ...over,
+  };
+}
+
+export function anAnalysis(over: Partial<PlanAnalysis> = {}): PlanAnalysis {
+  return {
+    plan_id: 5,
+    overall_completion_pct: 80,
+    adherence_pct: 85.7,
+    reported_days: 12,
+    plan_days: 14,
+    planned_end_date: null,
+    status_color: 'green',
+    ai_status: 'skipped',
+    ai_summary: null,
+    generated_at: null,
+    regenerated_count: 0,
+    stored: true,
+    subjects: [
+      {
+        subject_id: 10,
+        subject_name: 'ریاضی',
+        baseline_level: 'medium',
+        completion_pct: 80,
+        score_pct: 62.5,
+        attempted_total: 120,
+        trend: 'improving',
+        priority: 'medium',
+        ai_notes: null,
+      },
+    ],
+    ...over,
+  };
+}
+
+export function aReport(over: Partial<Report> = {}): Report {
+  return {
+    plan_id: 5,
+    report_date: '2026-10-07',
+    note: null,
+    entries: [
+      { task_id: 100, amount: 10, correct: null, wrong: null, blank: null },
+    ],
+    created_at: '2026-10-07T18:00:00Z',
+    updated_at: '2026-10-07T18:00:00Z',
+    ...over,
+  };
+}
