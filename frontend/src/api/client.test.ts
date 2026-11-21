@@ -130,6 +130,17 @@ describe('apiRequest', () => {
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
+  it('still rejects with the ApiError when the unauthenticated handler throws', async () => {
+    setUnauthenticatedHandler(() => {
+      throw new Error('handler blew up');
+    });
+    mockApi({ 'GET /dashboard': apiError(401, 'unauthenticated') });
+    const err = await rejection(apiRequest('GET', '/dashboard'));
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.status).toBe(401);
+    expect(err.code).toBe('unauthenticated');
+  });
+
   it('does not call the handler on 401 invalid_credentials', async () => {
     const handler = vi.fn();
     setUnauthenticatedHandler(handler);

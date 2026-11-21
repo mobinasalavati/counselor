@@ -93,7 +93,11 @@ export async function apiRequest<T>(
   const details = isRecord(envelope.details) ? envelope.details : {};
   const err = new ApiError(res.status, envelope.code, envelope.message, details);
   if (res.status === 401 && err.code === 'unauthenticated') {
-    onUnauthenticated?.();
+    try {
+      onUnauthenticated?.();
+    } catch {
+      // A throwing handler must not replace the ApiError the caller is waiting for.
+    }
   }
   throw err;
 }

@@ -1,5 +1,6 @@
 import type {
   ActivePlanStatus,
+  Counselor,
   DashboardCard,
   Plan,
   PlanAnalysis,
@@ -12,6 +13,10 @@ import type {
 
 /** The fixed "today" used by fixtures (Gregorian). */
 export const TODAY = '2026-10-08';
+
+export function aCounselor(over: Partial<Counselor> = {}): Counselor {
+  return { id: 1, email: 'maryam@example.com', name: 'مریم کریمی', ...over };
+}
 
 export function aStudent(over: Partial<Student> = {}): Student {
   return {

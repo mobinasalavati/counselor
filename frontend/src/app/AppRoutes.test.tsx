@@ -1,0 +1,157 @@
+import { act, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getDashboard } from '../api/analytics';
+import { qk } from '../api/queryKeys';
+import { aCounselor } from '../test/fixtures';
+import { apiError, mockApi } from '../test/mockApi';
+import { renderApp } from '../test/render';
+
+const counselor = aCounselor();
+
+function locationParts() {
+  const text = screen.getByTestId('location').textContent ?? '';
+  const url = new URL(text, 'http://localhost');
+  return { pathname: url.pathname, next: url.searchParams.get('next') };
+}
+
+describe('AppRoutes', () => {
+  let setItem: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    setItem = vi.spyOn(Storage.prototype, 'setItem');
+  });
+
+  afterEach(() => {
+    expect(setItem).not.toHaveBeenCalled();
+    setItem.mockRestore();
+  });
+
+  it('sends an anonymous visitor to /login keeping the wanted path in next', async () => {
+    mockApi({ 'GET /auth/me': apiError(401, 'unauthenticated') });
+    renderApp('/plans/7');
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'ورود' }),
+    ).toBeInTheDocument();
+    expect(locationParts()).toEqual({ pathname: '/login', next: '/plans/7' });
+  });
+
+  it('shows a loading status while the session is being checked', async () => {
+    mockApi({ 'GET /auth/me': { json: counselor } });
+    renderApp('/');
+    expect(screen.getByRole('status')).toHaveTextContent('در حال بارگذاری…');
+    await screen.findByRole('heading', { level: 1, name: 'داشبورد' });
+  });
+
+  it('renders the layout with the counselor name and the dashboard page', async () => {
+    mockApi({ 'GET /auth/me': { json: counselor } });
+    renderApp('/');
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'داشبورد' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(counselor.name)).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'پرش به محتوای اصلی' })).toHaveAttribute(
+      'href',
+      '#main',
+    );
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main');
+    expect(screen.getByRole('link', { name: 'داشبورد' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(screen.getByRole('link', { name: 'دانش‌آموزان' })).not.toHaveAttribute(
+      'aria-current',
+    );
+    expect(screen.getByRole('button', { name: 'خروج' })).toBeInTheDocument();
+    expect(document.title).toBe('داشبورد | دستیار مشاور کنکور');
+  });
+
+  it.each(['/students/abc', '/plans/0', '/students/01', '/students/1/subjects/x/history'])(
+    'renders the not-found page for the bad id in %s',
+    async (path) => {
+      mockApi({ 'GET /auth/me': { json: counselor } });
+      renderApp(path);
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'صفحه پیدا نشد' }),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    ['/students', 'دانش‌آموزان'],
+    ['/students/new', 'دانش‌آموز جدید'],
+    ['/students/3', 'دانش‌آموز'],
+    ['/students/3/subjects/4/history', 'تاریخچهٔ درس'],
+    ['/plans/5', 'برنامه'],
+    ['/plans/5/analysis', 'تحلیل برنامه'],
+    ['/plans/5/reports', 'گزارش‌های برنامه'],
+  ])('renders the page for %s', async (path, heading) => {
+    mockApi({ 'GET /auth/me': { json: counselor } });
+    renderApp(path);
+    expect(
+      await screen.findByRole('heading', { level: 1, name: heading }),
+    ).toBeInTheDocument();
+  });
+
+  it('renders the not-found page for an unknown path with a link back to the dashboard', async () => {
+    mockApi({ 'GET /auth/me': { json: counselor } });
+    const { user } = renderApp('/no/such/page');
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'صفحه پیدا نشد' }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'بازگشت به داشبورد' }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'داشبورد' }),
+    ).toBeInTheDocument();
+  });
+
+  it('logs out and shows the login page', async () => {
+    const api = mockApi({
+      'GET /auth/me': { json: counselor },
+      'POST /auth/logout': { status: 204 },
+    });
+    const { user } = renderApp('/');
+    await user.click(await screen.findByRole('button', { name: 'خروج' }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'ورود' }),
+    ).toBeInTheDocument();
+    expect(locationParts().pathname).toBe('/login');
+    expect(api.calls.filter((c) => c.method === 'POST')).toEqual([
+      { method: 'POST', path: '/auth/logout', body: undefined },
+    ]);
+  });
+
+  it('still shows the login page when logout answers 500', async () => {
+    mockApi({
+      'GET /auth/me': { json: counselor },
+      'POST /auth/logout': apiError(500, 'internal_error'),
+    });
+    const { user, queryClient } = renderApp('/');
+    await user.click(await screen.findByRole('button', { name: 'خروج' }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'ورود' }),
+    ).toBeInTheDocument();
+    expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
+  });
+
+  it('moves to /login?next=/ and empties the query cache on a later 401 unauthenticated', async () => {
+    mockApi({
+      'GET /auth/me': { json: counselor },
+      'GET /dashboard': apiError(401, 'unauthenticated'),
+    });
+    const { queryClient } = renderApp('/');
+    await screen.findByRole('heading', { level: 1, name: 'داشبورد' });
+
+    await act(async () => {
+      await queryClient
+        .fetchQuery({ queryKey: qk.dashboard, queryFn: getDashboard })
+        .catch(() => undefined);
+    });
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'ورود' }),
+    ).toBeInTheDocument();
+    expect(locationParts()).toEqual({ pathname: '/login', next: '/' });
+    expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
+  });
+});

@@ -1,10 +1,13 @@
-import { HealthStatus } from './components/HealthStatus';
+import { BrowserRouter } from 'react-router';
+import { AppProviders } from './app/AppProviders';
+import { AppRoutes } from './app/AppRoutes';
 
 export function App() {
   return (
-    <main className="shell">
-      <h1>دستیار مشاور کنکور</h1>
-      <HealthStatus />
-    </main>
+    <BrowserRouter>
+      <AppProviders>
+        <AppRoutes />
+      </AppProviders>
+    </BrowserRouter>
   );
 }
