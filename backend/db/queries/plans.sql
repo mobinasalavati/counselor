@@ -21,10 +21,13 @@ WHERE p.id = sqlc.arg(id) AND s.counselor_id = sqlc.arg(counselor_id);
 
 -- Row lock for status changes and date edits. Task edits take FOR SHARE on the same row (tasks.sql), so
 -- an approval and a task batch can never interleave.
--- Phase 5: the daily-report upsert must take FOR SHARE on the plan row before checking the report date
--- against the plan's range. UpdatePlanDates evaluates its reports-outside-range guard (NOT EXISTS on
--- daily_reports) at statement snapshot, and daily_reports has no DB-level range check, so without that
--- share lock a report could land outside a range that is being changed concurrently.
+-- The daily-report upsert (package reporting) takes FOR SHARE on the plan row
+-- (LockActivePlanShareForStudent, reports.sql) before comparing the report date with the plan's range.
+-- That is required because UpdatePlanDates evaluates its reports-outside-range guard (NOT EXISTS on
+-- daily_reports) at statement snapshot and daily_reports has no DB-level range check: without the share
+-- lock a report could land outside a range that is being changed concurrently. With it, a date edit
+-- waits for an in-flight report (and then sees it), and a report waits for an in-flight edit (and then
+-- sees the new range).
 -- name: LockPlanForCounselor :one
 SELECT p.* FROM study_plans p
 JOIN students s ON s.id = p.student_id
