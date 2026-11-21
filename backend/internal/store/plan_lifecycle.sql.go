@@ -14,7 +14,7 @@ UPDATE study_plans SET status = 'active', activated_at = now()
 WHERE study_plans.id = $1
   AND study_plans.status = 'draft'
   AND study_plans.student_id IN (SELECT s.id FROM students s WHERE s.counselor_id = $2)
-RETURNING id, student_id, start_date, end_date, status, previous_plan_id, activated_at, completed_at, created_at, updated_at
+RETURNING id, student_id, start_date, end_date, status, previous_plan_id, activated_at, completed_at, created_at, updated_at, planned_end_date
 `
 
 type ActivatePlanForCounselorParams struct {
@@ -37,6 +37,7 @@ func (q *Queries) ActivatePlanForCounselor(ctx context.Context, arg ActivatePlan
 		&i.CompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PlannedEndDate,
 	)
 	return i, err
 }
@@ -46,7 +47,7 @@ UPDATE study_plans SET status = 'cancelled'
 WHERE study_plans.id = $1
   AND study_plans.status IN ('draft', 'active')
   AND study_plans.student_id IN (SELECT s.id FROM students s WHERE s.counselor_id = $2)
-RETURNING id, student_id, start_date, end_date, status, previous_plan_id, activated_at, completed_at, created_at, updated_at
+RETURNING id, student_id, start_date, end_date, status, previous_plan_id, activated_at, completed_at, created_at, updated_at, planned_end_date
 `
 
 type CancelPlanForCounselorParams struct {
@@ -68,6 +69,7 @@ func (q *Queries) CancelPlanForCounselor(ctx context.Context, arg CancelPlanForC
 		&i.CompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PlannedEndDate,
 	)
 	return i, err
 }

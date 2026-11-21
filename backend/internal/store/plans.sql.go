@@ -18,7 +18,7 @@ SELECT s.id, $1::date, $2::date, 'draft'
 FROM students s
 WHERE s.id = $3 AND s.counselor_id = $4 AND s.is_archived = false
 FOR SHARE OF s
-RETURNING id, student_id, start_date, end_date, status, previous_plan_id, activated_at, completed_at, created_at, updated_at
+RETURNING id, student_id, start_date, end_date, status, previous_plan_id, activated_at, completed_at, created_at, updated_at, planned_end_date
 `
 
 type CreateDraftPlanForCounselorParams struct {
@@ -54,12 +54,13 @@ func (q *Queries) CreateDraftPlanForCounselor(ctx context.Context, arg CreateDra
 		&i.CompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PlannedEndDate,
 	)
 	return i, err
 }
 
 const getPlanForCounselor = `-- name: GetPlanForCounselor :one
-SELECT p.id, p.student_id, p.start_date, p.end_date, p.status, p.previous_plan_id, p.activated_at, p.completed_at, p.created_at, p.updated_at FROM study_plans p
+SELECT p.id, p.student_id, p.start_date, p.end_date, p.status, p.previous_plan_id, p.activated_at, p.completed_at, p.created_at, p.updated_at, p.planned_end_date FROM study_plans p
 JOIN students s ON s.id = p.student_id
 WHERE p.id = $1 AND s.counselor_id = $2
 `
@@ -83,12 +84,13 @@ func (q *Queries) GetPlanForCounselor(ctx context.Context, arg GetPlanForCounsel
 		&i.CompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PlannedEndDate,
 	)
 	return i, err
 }
 
 const listPlansForStudent = `-- name: ListPlansForStudent :many
-SELECT p.id, p.student_id, p.start_date, p.end_date, p.status, p.previous_plan_id, p.activated_at, p.completed_at, p.created_at, p.updated_at FROM study_plans p
+SELECT p.id, p.student_id, p.start_date, p.end_date, p.status, p.previous_plan_id, p.activated_at, p.completed_at, p.created_at, p.updated_at, p.planned_end_date FROM study_plans p
 JOIN students s ON s.id = p.student_id
 WHERE p.student_id = $1 AND s.counselor_id = $2
 ORDER BY p.end_date DESC, p.start_date DESC, p.id DESC
@@ -120,6 +122,7 @@ func (q *Queries) ListPlansForStudent(ctx context.Context, arg ListPlansForStude
 			&i.CompletedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.PlannedEndDate,
 		); err != nil {
 			return nil, err
 		}
@@ -132,7 +135,7 @@ func (q *Queries) ListPlansForStudent(ctx context.Context, arg ListPlansForStude
 }
 
 const lockPlanForCounselor = `-- name: LockPlanForCounselor :one
-SELECT p.id, p.student_id, p.start_date, p.end_date, p.status, p.previous_plan_id, p.activated_at, p.completed_at, p.created_at, p.updated_at FROM study_plans p
+SELECT p.id, p.student_id, p.start_date, p.end_date, p.status, p.previous_plan_id, p.activated_at, p.completed_at, p.created_at, p.updated_at, p.planned_end_date FROM study_plans p
 JOIN students s ON s.id = p.student_id
 WHERE p.id = $1 AND s.counselor_id = $2
 FOR UPDATE OF p
@@ -166,6 +169,7 @@ func (q *Queries) LockPlanForCounselor(ctx context.Context, arg LockPlanForCouns
 		&i.CompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PlannedEndDate,
 	)
 	return i, err
 }
@@ -179,7 +183,7 @@ WHERE study_plans.id = $3
     SELECT 1 FROM daily_reports r
     WHERE r.plan_id = study_plans.id
       AND (r.report_date < $1::date OR r.report_date > $2::date))
-RETURNING id, student_id, start_date, end_date, status, previous_plan_id, activated_at, completed_at, created_at, updated_at
+RETURNING id, student_id, start_date, end_date, status, previous_plan_id, activated_at, completed_at, created_at, updated_at, planned_end_date
 `
 
 type UpdatePlanDatesParams struct {
@@ -210,6 +214,7 @@ func (q *Queries) UpdatePlanDates(ctx context.Context, arg UpdatePlanDatesParams
 		&i.CompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PlannedEndDate,
 	)
 	return i, err
 }

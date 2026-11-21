@@ -105,6 +105,7 @@ type StudyPlan struct {
 	CompletedAt    pgtype.Timestamptz
 	CreatedAt      pgtype.Timestamptz
 	UpdatedAt      pgtype.Timestamptz
+	PlannedEndDate pgtype.Date
 }
 
 type Subject struct {

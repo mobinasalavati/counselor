@@ -35,7 +35,7 @@ func (q *Queries) DeleteTaskProgressExcept(ctx context.Context, arg DeleteTaskPr
 }
 
 const getActivePlanForStudentSelf = `-- name: GetActivePlanForStudentSelf :one
-SELECT id, student_id, start_date, end_date, status, previous_plan_id, activated_at, completed_at, created_at, updated_at FROM study_plans
+SELECT id, student_id, start_date, end_date, status, previous_plan_id, activated_at, completed_at, created_at, updated_at, planned_end_date FROM study_plans
 WHERE student_id = $1 AND status = 'active'
 `
 
@@ -55,6 +55,7 @@ func (q *Queries) GetActivePlanForStudentSelf(ctx context.Context, studentID int
 		&i.CompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PlannedEndDate,
 	)
 	return i, err
 }
@@ -259,7 +260,7 @@ func (q *Queries) ListTasksWithTotalsForPlan(ctx context.Context, arg ListTasksW
 }
 
 const lockActivePlanShareForStudent = `-- name: LockActivePlanShareForStudent :one
-SELECT p.id, p.student_id, p.start_date, p.end_date, p.status, p.previous_plan_id, p.activated_at, p.completed_at, p.created_at, p.updated_at FROM study_plans p
+SELECT p.id, p.student_id, p.start_date, p.end_date, p.status, p.previous_plan_id, p.activated_at, p.completed_at, p.created_at, p.updated_at, p.planned_end_date FROM study_plans p
 WHERE p.student_id = $1 AND p.status = 'active'
 FOR SHARE OF p
 `
@@ -282,6 +283,7 @@ func (q *Queries) LockActivePlanShareForStudent(ctx context.Context, studentID i
 		&i.CompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PlannedEndDate,
 	)
 	return i, err
 }

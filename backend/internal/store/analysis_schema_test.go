@@ -48,11 +48,11 @@ func TestPlanSubjectAnalyses_RulesAndNullVersusZero(t *testing.T) {
 	f.analysis(w.plan)
 
 	insert := `INSERT INTO plan_subject_analyses (plan_id, subject_id, completion_pct, score_pct, attempted_total, trend, priority)
-	           VALUES ($1, $2, 80, $3::numeric, 0, $4, $5)`
+	           VALUES ($1, $2, 80, $3::numeric, $4::int, $5, $6)`
 
 	// controls: NULL score (no tests taken) and a negative score are both legal and are preserved as-is (spec §6-2)
-	f.must(insert, w.plan, w.subject, nil, "baseline", "medium")
-	f.must(insert, w.plan, other, "-33.33", "insufficient_data", "high")
+	f.must(insert, w.plan, w.subject, nil, 0, "baseline", "medium")
+	f.must(insert, w.plan, other, "-33.33", 3, "insufficient_data", "high")
 	if n := f.count(`SELECT count(*) FROM plan_subject_analyses WHERE score_pct IS NULL`); n != 1 {
 		t.Fatalf("NULL score_pct must stay NULL, not 0")
 	}
@@ -60,13 +60,13 @@ func TestPlanSubjectAnalyses_RulesAndNullVersusZero(t *testing.T) {
 		t.Fatalf("negative score_pct must be stored unclamped")
 	}
 
-	err := f.exec(insert, w.plan, w.subject, "10", "stable", "low")
+	err := f.exec(insert, w.plan, w.subject, "10", 3, "stable", "low")
 	requireViolation(t, err, uniqueViolation, "plan_subject_analyses_pkey")
 
 	third := f.subject(w.student, "chemistry")
-	err = f.exec(insert, w.plan, third, "10", "rising", "low")
+	err = f.exec(insert, w.plan, third, "10", 3, "rising", "low")
 	requireViolation(t, err, checkViolation, "plan_subject_analyses_trend_check")
-	err = f.exec(insert, w.plan, third, "10", "stable", "urgent")
+	err = f.exec(insert, w.plan, third, "10", 3, "stable", "urgent")
 	requireViolation(t, err, checkViolation, "plan_subject_analyses_priority_check")
 }
 
@@ -127,4 +127,107 @@ func TestAIGenerations_SurvivePlanDeletionWithNullPlan(t *testing.T) {
 	if n := f.count(`SELECT count(*) FROM ai_generations WHERE plan_id IS NULL`); n != 1 {
 		t.Fatalf("cost-tracking rows must survive plan deletion with plan_id = NULL (ON DELETE SET NULL)")
 	}
+}
+
+func TestPlanAnalyses_RangeChecks(t *testing.T) {
+	insert := `INSERT INTO plan_analyses
+	             (plan_id, overall_completion_pct, adherence_pct, reported_days, plan_days, regenerated_count)
+	           VALUES ($1, $2::numeric, $3::numeric, $4::int, $5::int, $6::int)`
+
+	cases := []struct {
+		name        string
+		overall     string
+		adherence   string
+		reported    int
+		planDays    int
+		regenerated int
+		constraint  string // empty = control that must succeed
+	}{
+		{"overall above 100", "100.01", "50", 1, 2, 0, "plan_analyses_overall_completion_pct_range"},
+		{"overall below 0", "-0.01", "50", 1, 2, 0, "plan_analyses_overall_completion_pct_range"},
+		{"adherence above 100", "50", "100.01", 1, 2, 0, "plan_analyses_adherence_pct_range"},
+		{"adherence below 0", "50", "-0.01", 1, 2, 0, "plan_analyses_adherence_pct_range"},
+		{"plan_days zero", "50", "50", 0, 0, 0, "plan_analyses_days_check"},
+		{"reported_days negative", "50", "50", -1, 3, 0, "plan_analyses_days_check"},
+		{"reported_days above plan_days", "50", "50", 4, 3, 0, "plan_analyses_days_check"},
+		{"regenerated_count negative", "50", "50", 1, 3, -1, "plan_analyses_regenerated_count_check"},
+		{"lower bounds", "0", "0", 0, 1, 0, ""},
+		{"upper bounds", "100", "100", 3, 3, 0, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFx(t)
+			w := f.world()
+			err := f.exec(insert, w.plan, tc.overall, tc.adherence, tc.reported, tc.planDays, tc.regenerated)
+			if tc.constraint == "" {
+				if err != nil {
+					t.Fatalf("control must succeed: %v", err)
+				}
+				return
+			}
+			requireViolation(t, err, checkViolation, tc.constraint)
+		})
+	}
+}
+
+func TestPlanSubjectAnalyses_RangeChecks(t *testing.T) {
+	insert := `INSERT INTO plan_subject_analyses (plan_id, subject_id, completion_pct, score_pct, attempted_total, trend, priority)
+	           VALUES ($1, $2, $3::numeric, $4::numeric, $5::int, 'stable', 'low')`
+
+	cases := []struct {
+		name       string
+		completion string
+		score      any
+		attempted  int
+		constraint string // empty = control that must succeed
+	}{
+		{"completion above 100", "100.01", "10", 3, "plan_subject_analyses_completion_pct_range"},
+		{"completion below 0", "-0.01", "10", 3, "plan_subject_analyses_completion_pct_range"},
+		{"score below the true minimum", "50", "-33.35", 3, "plan_subject_analyses_score_pct_range"},
+		{"score above 100", "50", "100.01", 3, "plan_subject_analyses_score_pct_range"},
+		{"attempted negative", "50", "10", -1, "plan_subject_analyses_attempted_total_check"},
+		{"score without attempts", "50", "10", 0, "plan_subject_analyses_score_null_iff_no_attempts"},
+		{"attempts without score", "50", nil, 5, "plan_subject_analyses_score_null_iff_no_attempts"},
+		{"all wrong is -33.33", "50", "-33.33", 3, ""},
+		{"perfect score and full completion", "100", "100", 3, ""},
+		{"no attempts and no score", "0", nil, 0, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFx(t)
+			w := f.world()
+			f.analysis(w.plan)
+			err := f.exec(insert, w.plan, w.subject, tc.completion, tc.score, tc.attempted)
+			if tc.constraint == "" {
+				if err != nil {
+					t.Fatalf("control must succeed: %v", err)
+				}
+				return
+			}
+			requireViolation(t, err, checkViolation, tc.constraint)
+		})
+	}
+}
+
+func TestPlanSubjectAnalyses_SubjectMustBelongToThePlansStudent(t *testing.T) {
+	f := newFx(t)
+	w := f.world()
+	otherStudent := f.student(w.counselor) // same counselor, different student
+	foreign := f.subject(otherStudent, "physics")
+	f.analysis(w.plan)
+
+	insert := `INSERT INTO plan_subject_analyses (plan_id, subject_id, completion_pct, attempted_total, trend, priority)
+	           VALUES ($1, $2, 80, 0, 'stable', 'low')`
+
+	err := f.exec(insert, w.plan, foreign)
+	requireViolation(t, err, checkViolation, "plan_subject_analyses_same_student")
+
+	f.must(insert, w.plan, w.subject) // control: a subject of the plan's own student
+	err = f.exec(`UPDATE plan_subject_analyses SET subject_id = $1 WHERE plan_id = $2`, foreign, w.plan)
+	requireViolation(t, err, checkViolation, "plan_subject_analyses_same_student")
+
+	// controls: an UPDATE of another column, and a move to a subject of the same student, are fine
+	f.must(`UPDATE plan_subject_analyses SET completion_pct = 90 WHERE plan_id = $1`, w.plan)
+	own := f.subject(w.student, "chemistry")
+	f.must(`UPDATE plan_subject_analyses SET subject_id = $1 WHERE plan_id = $2`, own, w.plan)
 }

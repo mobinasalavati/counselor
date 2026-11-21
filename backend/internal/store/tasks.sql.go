@@ -205,7 +205,7 @@ func (q *Queries) ListTasksForPlan(ctx context.Context, arg ListTasksForPlanPara
 
 const lockPlanShareForCounselor = `-- name: LockPlanShareForCounselor :one
 
-SELECT p.id, p.student_id, p.start_date, p.end_date, p.status, p.previous_plan_id, p.activated_at, p.completed_at, p.created_at, p.updated_at FROM study_plans p
+SELECT p.id, p.student_id, p.start_date, p.end_date, p.status, p.previous_plan_id, p.activated_at, p.completed_at, p.created_at, p.updated_at, p.planned_end_date FROM study_plans p
 JOIN students s ON s.id = p.student_id
 WHERE p.id = $1 AND s.counselor_id = $2
 FOR SHARE OF p
@@ -232,12 +232,13 @@ func (q *Queries) LockPlanShareForCounselor(ctx context.Context, arg LockPlanSha
 		&i.CompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PlannedEndDate,
 	)
 	return i, err
 }
 
 const lockTaskPlanShareForCounselor = `-- name: LockTaskPlanShareForCounselor :one
-SELECT p.id, p.student_id, p.start_date, p.end_date, p.status, p.previous_plan_id, p.activated_at, p.completed_at, p.created_at, p.updated_at FROM tasks t
+SELECT p.id, p.student_id, p.start_date, p.end_date, p.status, p.previous_plan_id, p.activated_at, p.completed_at, p.created_at, p.updated_at, p.planned_end_date FROM tasks t
 JOIN study_plans p ON p.id = t.plan_id
 JOIN students s ON s.id = p.student_id
 WHERE t.id = $1 AND s.counselor_id = $2
@@ -263,6 +264,7 @@ func (q *Queries) LockTaskPlanShareForCounselor(ctx context.Context, arg LockTas
 		&i.CompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PlannedEndDate,
 	)
 	return i, err
 }

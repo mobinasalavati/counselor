@@ -123,3 +123,33 @@ func TestUpdatedAt_StudyPlans(t *testing.T) {
 	p := f.plan(f.student(f.counselor()), "2026-01-01", "2026-01-14", "draft")
 	f.requireUpdatedAtTouched("study_plans", p, "status = status")
 }
+
+func TestStudyPlans_PlannedEndDateRules(t *testing.T) {
+	f := newFx(t)
+	s := f.student(f.counselor())
+
+	draft := f.plan(s, "2026-03-01", "2026-03-14", "draft")
+	var isNull bool
+	f.scan(&isNull, `SELECT planned_end_date IS NULL FROM study_plans WHERE id = $1`, draft)
+	if !isNull {
+		t.Fatalf("a new plan must have planned_end_date NULL")
+	}
+
+	set := `UPDATE study_plans SET planned_end_date = $1 WHERE id = $2`
+	err := f.exec(set, day("2026-03-20"), draft)
+	requireViolation(t, err, checkViolation, "study_plans_planned_end_date_check")
+
+	active := f.plan(s, "2026-02-01", "2026-02-14", "active")
+	err = f.exec(set, day("2026-02-20"), active)
+	requireViolation(t, err, checkViolation, "study_plans_planned_end_date_check")
+
+	completed := f.plan(s, "2026-01-01", "2026-01-14", "completed")
+	err = f.exec(set, day("2026-01-14"), completed) // equal to end_date
+	requireViolation(t, err, checkViolation, "study_plans_planned_end_date_check")
+	err = f.exec(set, day("2026-01-10"), completed) // earlier than end_date
+	requireViolation(t, err, checkViolation, "study_plans_planned_end_date_check")
+	f.must(set, day("2026-01-20"), completed) // control: later than end_date
+
+	// cancelling a plan whose planned_end_date is NULL is unaffected
+	f.must(`UPDATE study_plans SET status = 'cancelled' WHERE id = $1`, active)
+}

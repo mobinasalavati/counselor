@@ -31,6 +31,7 @@ var wantTables = []string{
 }
 
 var wantFunctions = []string{
+	"enforce_plan_subject_analysis_same_student",
 	"enforce_progress_matches_task_type",
 	"guard_task_type_after_progress",
 	"set_updated_at",
