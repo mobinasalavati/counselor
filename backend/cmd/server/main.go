@@ -111,22 +111,21 @@ func run(logger *slog.Logger) error {
 	return srv.Shutdown(shutdownCtx)
 }
 
-// buildRouter wires every service into the HTTP layer. A nil Students, Plans or Reporting service
-// silently drops its routes, so this is the single place that constructs them (and is covered by a
-// route-table test). reporting.New and plans.New panic on a missing Location (and reporting.New on a
-// backfill below 1), which config.Load already guarantees.
+// buildRouter wires every service into the HTTP layer. A nil Students, Plans, Reporting or Analytics
+// service silently drops its routes, so this is the single place that constructs them (and is covered by
+// a route-table test). reporting.New, plans.New and analytics.New panic on a missing Location (and
+// reporting.New on a backfill below 1), which config.Load already guarantees. Plans and Analytics share
+// one Trend, so a stored analysis and a computed one use the same TREND_* thresholds.
 func buildRouter(logger *slog.Logger, cfg config.Config, pool *pgxpool.Pool, authSvc *auth.Service) *gin.Engine {
-	plansSvc := plans.New(pool, plans.Options{
-		Location: cfg.Location,
-		Trend:    analytics.TrendConfig{MinAttempted: cfg.TrendMinAttempted, DeltaThreshold: float64(cfg.TrendDeltaThreshold)},
-	})
+	trend := analytics.TrendConfig{MinAttempted: cfg.TrendMinAttempted, DeltaThreshold: float64(cfg.TrendDeltaThreshold)}
 	return httpapi.NewRouter(httpapi.Deps{
 		Logger:         logger,
 		DB:             pool,
 		Auth:           authSvc,
 		Students:       students.New(pool, authSvc),
-		Plans:          plansSvc,
+		Plans:          plans.New(pool, plans.Options{Location: cfg.Location, Trend: trend}),
 		Reporting:      reporting.New(pool, reporting.Options{Location: cfg.Location, BackfillDays: cfg.ReportBackfillDays}),
+		Analytics:      analytics.New(pool, analytics.Options{Location: cfg.Location, Trend: trend}),
 		CookieSecure:   cfg.SessionCookieSecure,
 		TrustedProxies: cfg.TrustedProxies,
 		AllowedOrigins: cfg.AllowedOrigins,
