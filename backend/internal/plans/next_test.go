@@ -55,8 +55,8 @@ func TestGenerateNext_CreatesAFollowUpDraft(t *testing.T) {
 	}
 	for i, got := range n.Tasks {
 		want[i].ID = got.ID
-		if got != want[i] {
-			t.Errorf("task[%d] = %+v, want %+v", i, got, want[i])
+		if got.Task != want[i] {
+			t.Errorf("task[%d] = %+v, want %+v", i, got.Task, want[i])
 		}
 	}
 	if c := e.count(`SELECT count(*) FROM tasks WHERE plan_id = $1`, prev); c != 2 {

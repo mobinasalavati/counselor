@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"konkoor/internal/analytics"
 	"konkoor/internal/domain"
 	"konkoor/internal/numeric"
 	"konkoor/internal/store"
@@ -26,8 +27,9 @@ type PlanSummary struct {
 }
 
 // PlanTask is one task of the plan with what has been reported against it so far. DoneSoFar is the raw
-// cumulative sum (study: amounts; test: correct + wrong + blank); it is not capped by TargetValue. The
-// three totals are non-nil only for test tasks.
+// cumulative sum (study: amounts; test: correct + wrong + blank); it is not capped by TargetValue.
+// ProgressPct is min(DoneSoFar / TargetValue, 1) * 100 rounded to 2 decimals. The three totals are non-nil
+// only for test tasks.
 type PlanTask struct {
 	ID           int64   `json:"id"`
 	SubjectID    int64   `json:"subject_id"`
@@ -38,6 +40,7 @@ type PlanTask struct {
 	Unit         string  `json:"unit"`
 	Weight       int32   `json:"weight"`
 	DoneSoFar    float64 `json:"done_so_far"`
+	ProgressPct  float64 `json:"progress_pct"`
 	CorrectTotal *int64  `json:"correct_total"`
 	WrongTotal   *int64  `json:"wrong_total"`
 	BlankTotal   *int64  `json:"blank_total"`
@@ -107,13 +110,16 @@ func planTask(r store.ListTasksWithTotalsForPlanRow) PlanTask {
 		Unit:        r.Unit,
 		Weight:      r.Weight,
 	}
+	facts := analytics.TaskFacts{
+		TaskID: r.ID, SubjectID: r.SubjectID, TaskType: r.TaskType, Target: t.TargetValue, Weight: r.Weight,
+		AmountTotal: numeric.ToFloat(r.AmountTotal), Correct: r.CorrectTotal, Wrong: r.WrongTotal, Blank: r.BlankTotal,
+	}
 	if r.TaskType == "test" {
 		c, w, b := r.CorrectTotal, r.WrongTotal, r.BlankTotal
 		t.CorrectTotal, t.WrongTotal, t.BlankTotal = &c, &w, &b
-		t.DoneSoFar = float64(c + w + b)
-	} else {
-		t.DoneSoFar = numeric.ToFloat(r.AmountTotal)
 	}
+	t.DoneSoFar = facts.DoneSoFar()
+	t.ProgressPct = analytics.Round2(analytics.ProgressPct(facts))
 	return t
 }
 
@@ -131,6 +137,31 @@ func (s *Service) List(ctx context.Context, studentID int64, from, to string) ([
 	if err != nil {
 		return nil, fmt.Errorf("list reports: %w", err)
 	}
+	return s.reportsWithEntries(ctx, studentID, reports)
+}
+
+// ListForPlan returns every report of the counselor's plan (any status), ascending by date then id, each with
+// its entries. A plan that is missing or belongs to another counselor is domain.ErrNotFound. The result is
+// never nil.
+func (s *Service) ListForPlan(ctx context.Context, counselorID, planID int64) ([]Report, error) {
+	plan, err := s.q.GetPlanForCounselor(ctx, store.GetPlanForCounselorParams{ID: planID, CounselorID: counselorID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, domain.ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get plan: %w", err)
+	}
+	reports, err := s.q.ListReportsForPlanForCounselor(ctx, store.ListReportsForPlanForCounselorParams{
+		PlanID: planID, CounselorID: counselorID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list plan reports: %w", err)
+	}
+	return s.reportsWithEntries(ctx, plan.StudentID, reports)
+}
+
+// reportsWithEntries attaches each report's entries (ordered by task id). reports must all be the student's.
+func (s *Service) reportsWithEntries(ctx context.Context, studentID int64, reports []store.DailyReport) ([]Report, error) {
 	out := make([]Report, 0, len(reports))
 	if len(reports) == 0 {
 		return out, nil

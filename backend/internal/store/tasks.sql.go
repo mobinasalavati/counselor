@@ -236,6 +236,82 @@ func (q *Queries) ListTasksForPlan(ctx context.Context, arg ListTasksForPlanPara
 	return items, nil
 }
 
+const listTasksWithTotalsForCounselor = `-- name: ListTasksWithTotalsForCounselor :many
+SELECT t.id, t.plan_id, t.subject_id, sb.name AS subject_name, t.title, t.task_type, t.target_value,
+       t.unit, t.weight, t.source,
+       COALESCE(SUM(tp.amount), 0)::numeric AS amount_total,
+       COALESCE(SUM(tp.correct_count), 0)::bigint AS correct_total,
+       COALESCE(SUM(tp.wrong_count), 0)::bigint AS wrong_total,
+       COALESCE(SUM(tp.blank_count), 0)::bigint AS blank_total
+FROM tasks t
+JOIN subjects sb ON sb.id = t.subject_id AND sb.student_id = t.student_id
+JOIN students s ON s.id = t.student_id
+LEFT JOIN task_progress tp ON tp.task_id = t.id
+WHERE t.plan_id = $1 AND s.counselor_id = $2
+GROUP BY t.id, sb.name
+ORDER BY t.id
+`
+
+type ListTasksWithTotalsForCounselorParams struct {
+	PlanID      int64
+	CounselorID int64
+}
+
+type ListTasksWithTotalsForCounselorRow struct {
+	ID           int64
+	PlanID       int64
+	SubjectID    int64
+	SubjectName  string
+	Title        string
+	TaskType     string
+	TargetValue  pgtype.Numeric
+	Unit         string
+	Weight       int32
+	Source       string
+	AmountTotal  pgtype.Numeric
+	CorrectTotal int64
+	WrongTotal   int64
+	BlankTotal   int64
+}
+
+// ListTasksForPlan plus what has been reported against each task: the four totals are zero for a task with no
+// progress (the LEFT JOIN row is NULL, COALESCE makes it 0). The service decides which total applies to the
+// task's type. Ownership is in the WHERE (students.counselor_id), like ListTasksForPlan.
+func (q *Queries) ListTasksWithTotalsForCounselor(ctx context.Context, arg ListTasksWithTotalsForCounselorParams) ([]ListTasksWithTotalsForCounselorRow, error) {
+	rows, err := q.db.Query(ctx, listTasksWithTotalsForCounselor, arg.PlanID, arg.CounselorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTasksWithTotalsForCounselorRow
+	for rows.Next() {
+		var i ListTasksWithTotalsForCounselorRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PlanID,
+			&i.SubjectID,
+			&i.SubjectName,
+			&i.Title,
+			&i.TaskType,
+			&i.TargetValue,
+			&i.Unit,
+			&i.Weight,
+			&i.Source,
+			&i.AmountTotal,
+			&i.CorrectTotal,
+			&i.WrongTotal,
+			&i.BlankTotal,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockPlanShareForCounselor = `-- name: LockPlanShareForCounselor :one
 
 SELECT p.id, p.student_id, p.start_date, p.end_date, p.status, p.previous_plan_id, p.activated_at, p.completed_at, p.created_at, p.updated_at, p.planned_end_date FROM study_plans p

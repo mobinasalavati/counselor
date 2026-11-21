@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"konkoor/internal/analytics"
 	"konkoor/internal/domain"
 	"konkoor/internal/numeric"
 	"konkoor/internal/store"
@@ -34,11 +35,22 @@ type Task struct {
 	Source      string  `json:"source"`
 }
 
-// PlanDetail is GET /plans/:id. Progress percentages are not part of it yet: they derive from
-// task_progress, which has no writer until Phase 5 (spec section 6 calculations are Phase 6).
+// TaskProgress is a task of GET /plans/:id with what has been reported against it so far (spec section 6-1).
+// DoneSoFar is the raw sum (study: amounts; test: attempted) and ProgressPct is min(done/target, 1) * 100
+// rounded to 2 decimals. Attempted and ScorePct are nil for a study task; ScorePct is also nil (never 0) for a
+// test task with no attempted question, and it is not clamped. Both are always present in the JSON.
+type TaskProgress struct {
+	Task
+	DoneSoFar   float64  `json:"done_so_far"`
+	ProgressPct float64  `json:"progress_pct"`
+	Attempted   *int64   `json:"attempted"`
+	ScorePct    *float64 `json:"score_pct"`
+}
+
+// PlanDetail is GET /plans/:id: the plan with its tasks and their live progress.
 type PlanDetail struct {
 	Plan
-	Tasks []Task `json:"tasks"`
+	Tasks []TaskProgress `json:"tasks"`
 }
 
 // TaskInput is one item of a batch create. There is deliberately no source: tasks made through the API
@@ -99,6 +111,28 @@ func taskView(r store.ListTasksForPlanRow) Task {
 		ID: r.ID, PlanID: r.PlanID, SubjectID: r.SubjectID, SubjectName: r.SubjectName, Title: r.Title,
 		TaskType: r.TaskType, TargetValue: numeric.ToFloat(r.TargetValue), Unit: r.Unit, Weight: r.Weight, Source: r.Source,
 	}
+}
+
+func taskProgressView(r store.ListTasksWithTotalsForCounselorRow) TaskProgress {
+	target := numeric.ToFloat(r.TargetValue)
+	facts := analytics.TaskFacts{
+		TaskID: r.ID, SubjectID: r.SubjectID, TaskType: r.TaskType, Target: target, Weight: r.Weight,
+		AmountTotal: numeric.ToFloat(r.AmountTotal), Correct: r.CorrectTotal, Wrong: r.WrongTotal, Blank: r.BlankTotal,
+	}
+	tp := TaskProgress{
+		Task: Task{
+			ID: r.ID, PlanID: r.PlanID, SubjectID: r.SubjectID, SubjectName: r.SubjectName, Title: r.Title,
+			TaskType: r.TaskType, TargetValue: target, Unit: r.Unit, Weight: r.Weight, Source: r.Source,
+		},
+		DoneSoFar:   facts.DoneSoFar(),
+		ProgressPct: analytics.Round2(analytics.ProgressPct(facts)),
+	}
+	if r.TaskType == "test" {
+		attempted := facts.Attempted()
+		tp.Attempted = &attempted
+		tp.ScorePct = analytics.ScorePct(r.CorrectTotal, r.WrongTotal, attempted)
+	}
+	return tp
 }
 
 type cleanedTask struct {
@@ -371,19 +405,20 @@ func (s *Service) DeleteTask(ctx context.Context, counselorID, taskID int64) err
 	})
 }
 
-// Detail is the plan with its tasks (spec section 10 GET /plans/:id). Tasks is never nil.
+// Detail is the plan with its tasks and their live progress (spec section 10 GET /plans/:id). Tasks is never
+// nil.
 func (s *Service) Detail(ctx context.Context, counselorID, id int64) (PlanDetail, error) {
 	p, err := s.Get(ctx, counselorID, id)
 	if err != nil {
 		return PlanDetail{}, err
 	}
-	rows, err := s.q.ListTasksForPlan(ctx, store.ListTasksForPlanParams{PlanID: id, CounselorID: counselorID})
+	rows, err := s.q.ListTasksWithTotalsForCounselor(ctx, store.ListTasksWithTotalsForCounselorParams{PlanID: id, CounselorID: counselorID})
 	if err != nil {
 		return PlanDetail{}, fmt.Errorf("list tasks: %w", err)
 	}
-	tasks := make([]Task, 0, len(rows))
+	tasks := make([]TaskProgress, 0, len(rows))
 	for _, r := range rows {
-		tasks = append(tasks, taskView(r))
+		tasks = append(tasks, taskProgressView(r))
 	}
 	return PlanDetail{Plan: p, Tasks: tasks}, nil
 }

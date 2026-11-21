@@ -76,3 +76,21 @@ JOIN subjects sb ON sb.id = t.subject_id AND sb.student_id = t.student_id
 JOIN students s ON s.id = t.student_id
 WHERE t.plan_id = sqlc.arg(plan_id) AND s.counselor_id = sqlc.arg(counselor_id)
 ORDER BY t.id;
+
+-- ListTasksForPlan plus what has been reported against each task: the four totals are zero for a task with no
+-- progress (the LEFT JOIN row is NULL, COALESCE makes it 0). The service decides which total applies to the
+-- task's type. Ownership is in the WHERE (students.counselor_id), like ListTasksForPlan.
+-- name: ListTasksWithTotalsForCounselor :many
+SELECT t.id, t.plan_id, t.subject_id, sb.name AS subject_name, t.title, t.task_type, t.target_value,
+       t.unit, t.weight, t.source,
+       COALESCE(SUM(tp.amount), 0)::numeric AS amount_total,
+       COALESCE(SUM(tp.correct_count), 0)::bigint AS correct_total,
+       COALESCE(SUM(tp.wrong_count), 0)::bigint AS wrong_total,
+       COALESCE(SUM(tp.blank_count), 0)::bigint AS blank_total
+FROM tasks t
+JOIN subjects sb ON sb.id = t.subject_id AND sb.student_id = t.student_id
+JOIN students s ON s.id = t.student_id
+LEFT JOIN task_progress tp ON tp.task_id = t.id
+WHERE t.plan_id = sqlc.arg(plan_id) AND s.counselor_id = sqlc.arg(counselor_id)
+GROUP BY t.id, sb.name
+ORDER BY t.id;

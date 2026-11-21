@@ -602,3 +602,87 @@ func TestUpdateAndDeleteTask_RacingNeverReturnAnInternalError(t *testing.T) {
 		}
 	}
 }
+
+// progressRow inserts one daily report (with its entry) for a task of an active plan, straight into the tables.
+func (e *env) progressRow(planID, studentID, taskID int64, date string, amount *float64, correct, wrong, blank *int) {
+	e.t.Helper()
+	rid := e.insertID(`INSERT INTO daily_reports (plan_id, student_id, report_date) VALUES ($1, $2, $3) RETURNING id`,
+		planID, studentID, day(date))
+	e.exec(`INSERT INTO task_progress (plan_id, task_id, daily_report_id, amount, correct_count, wrong_count, blank_count)
+	        VALUES ($1, $2, $3, $4, $5, $6, $7)`, planID, taskID, rid, amount, correct, wrong, blank)
+}
+
+func TestDetail_ShowsLiveProgress(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	subj := e.subject(sid, "Math")
+	active := e.plan(sid, "active", "2026-10-01", "2026-10-31")
+	study := e.namedTask(active, sid, subj, "Reading", "study", 5, "chapter", 1, "counselor")
+	test := e.namedTask(active, sid, subj, "Tests", "test", 60, "question", 1, "counselor")
+	idle := e.namedTask(active, sid, subj, "Idle tests", "test", 10, "question", 1, "counselor")
+	e.progressRow(active, sid, study, "2026-10-03", ptr(1.0), nil, nil, nil)
+	e.progressRow(active, sid, study, "2026-10-04", ptr(2.0), nil, nil, nil)
+	e.progressRow(active, sid, test, "2026-10-05", nil, ptr(12), ptr(6), ptr(3))
+	e.progressRow(active, sid, test, "2026-10-06", nil, ptr(8), ptr(3), ptr(3))
+
+	d, err := e.svc.Detail(ctx, cid, active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Tasks) != 3 || d.Tasks[0].ID != study || d.Tasks[1].ID != test || d.Tasks[2].ID != idle {
+		t.Fatalf("tasks = %+v, want study, test, idle in id order", d.Tasks)
+	}
+	s, ts, id := d.Tasks[0], d.Tasks[1], d.Tasks[2]
+	if s.DoneSoFar != 3 || s.ProgressPct != 60 || s.Attempted != nil || s.ScorePct != nil {
+		t.Errorf("study = %+v, want done 3, progress 60, attempted nil, score nil", s)
+	}
+	if ts.DoneSoFar != 35 || ts.ProgressPct != 58.33 || ts.Attempted == nil || *ts.Attempted != 35 ||
+		ts.ScorePct == nil || *ts.ScorePct != 48.57 {
+		t.Errorf("test = %+v, want done 35, progress 58.33, attempted 35, score 48.57", ts)
+	}
+	if id.DoneSoFar != 0 || id.ProgressPct != 0 || id.Attempted == nil || *id.Attempted != 0 || id.ScorePct != nil {
+		t.Errorf("idle test = %+v, want zero progress, attempted 0, score nil (never 0)", id)
+	}
+	if ts.Title != "Tests" || ts.SubjectName != "Math" || ts.TargetValue != 60 {
+		t.Errorf("embedded task fields lost: %+v", ts.Task)
+	}
+
+	raw, err := json.Marshal(d.Tasks[0])
+	if err != nil || !strings.Contains(string(raw), `"score_pct":null`) || !strings.Contains(string(raw), `"attempted":null`) ||
+		!strings.Contains(string(raw), `"progress_pct":60`) || !strings.Contains(string(raw), `"title":"Reading"`) {
+		t.Fatalf("study task json = %s, %v", raw, err)
+	}
+
+	// A draft has no reports: every task shows zero progress and no score.
+	draft := e.plan(sid, "draft", "2026-11-01", "2026-11-10")
+	e.namedTask(draft, sid, subj, "Next tests", "test", 40, "question", 1, "counselor")
+	e.namedTask(draft, sid, subj, "Next reading", "study", 4, "page", 1, "counselor")
+	dd, err := e.svc.Detail(ctx, cid, draft)
+	if err != nil || len(dd.Tasks) != 2 {
+		t.Fatalf("draft detail = %+v, %v", dd, err)
+	}
+	for _, task := range dd.Tasks {
+		if task.DoneSoFar != 0 || task.ProgressPct != 0 || task.ScorePct != nil {
+			t.Errorf("draft task = %+v, want zero progress and nil score", task)
+		}
+	}
+}
+
+func TestDetail_ProgressIsCappedAtOneHundred(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	subj := e.subject(sid, "Math")
+	active := e.plan(sid, "active", "2026-10-01", "2026-10-31")
+	study := e.namedTask(active, sid, subj, "Reading", "study", 4, "page", 1, "counselor")
+	e.progressRow(active, sid, study, "2026-10-03", ptr(9.0), nil, nil, nil)
+
+	d, err := e.svc.Detail(ctx, cid, active)
+	if err != nil || len(d.Tasks) != 1 {
+		t.Fatalf("detail = %+v, %v", d, err)
+	}
+	if d.Tasks[0].DoneSoFar != 9 || d.Tasks[0].ProgressPct != 100 {
+		t.Errorf("task = %+v, want raw done 9 and progress capped at 100", d.Tasks[0])
+	}
+}

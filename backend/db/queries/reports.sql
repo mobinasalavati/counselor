@@ -94,3 +94,12 @@ JOIN study_plans p ON p.id = r.plan_id
 WHERE p.student_id = sqlc.arg(student_id) AND r.student_id = sqlc.arg(student_id)
   AND r.report_date BETWEEN sqlc.arg(from_date)::date AND sqlc.arg(to_date)::date
 ORDER BY r.report_date, r.id;
+
+-- A plan's reports for its counselor: the owner is checked in the WHERE (students.counselor_id), and the
+-- report must agree with the plan on the student. Any plan status.
+-- name: ListReportsForPlanForCounselor :many
+SELECT r.* FROM daily_reports r
+JOIN study_plans p ON p.id = r.plan_id
+JOIN students s ON s.id = p.student_id
+WHERE r.plan_id = sqlc.arg(plan_id) AND s.counselor_id = sqlc.arg(counselor_id) AND r.student_id = p.student_id
+ORDER BY r.report_date, r.id;

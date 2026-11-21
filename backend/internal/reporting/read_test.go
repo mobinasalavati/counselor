@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"konkoor/internal/domain"
 	"konkoor/internal/reporting"
 )
 
@@ -348,5 +349,109 @@ func TestList_SameDateAcrossCancelledAndActivePlan_OrderedByReportID(t *testing.
 			t.Fatalf("call %d: plan ids = %d, %d, %d; want %d, %d, %d (date, then report id)",
 				i+1, rs[0].PlanID, rs[1].PlanID, rs[2].PlanID, cancelled, active, cancelled)
 		}
+	}
+}
+
+func TestActivePlan_IncludesProgressPct(t *testing.T) {
+	e := newEnv(t)
+	f := e.activePlanWithTasks() // study target 50, test target 100
+
+	// No reports: 0, not missing.
+	p, err := e.svc.ActivePlan(ctx, f.sid)
+	if err != nil || len(p.Tasks) != 2 {
+		t.Fatalf("plan = %+v, %v", p, err)
+	}
+	if p.Tasks[0].ProgressPct != 0 || p.Tasks[1].ProgressPct != 0 {
+		t.Fatalf("progress with no reports = %v, %v, want 0, 0", p.Tasks[0].ProgressPct, p.Tasks[1].ProgressPct)
+	}
+
+	// Study over-reported (70 of 50) is capped at 100 while done_so_far stays raw; the test task is
+	// 15 + 3 + 2 = 20 attempted of 100 = 20 %.
+	e.reportOn(f.sid, "2026-10-05", studyEntry(f.studyID, 70), testEntry(f.testID, 15, 3, 2))
+	p, err = e.svc.ActivePlan(ctx, f.sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Tasks[0]; got.ProgressPct != 100 || got.DoneSoFar != 70 {
+		t.Errorf("over-reported study = %+v, want progress 100 and raw done 70", got)
+	}
+	if got := p.Tasks[1]; got.ProgressPct != 20 || got.DoneSoFar != 20 {
+		t.Errorf("test = %+v, want progress 20 and done 20", got)
+	}
+
+	// Rounded to two decimals: 1 of 3 pages is 33.33.
+	f2 := e.activePlanWithTasks()
+	e.exec(`UPDATE tasks SET target_value = 3 WHERE id = $1`, f2.studyID)
+	e.reportOn(f2.sid, "2026-10-05", studyEntry(f2.studyID, 1))
+	p, err = e.svc.ActivePlan(ctx, f2.sid)
+	if err != nil || p.Tasks[0].ProgressPct != 33.33 {
+		t.Fatalf("progress = %+v, %v, want 33.33", p.Tasks, err)
+	}
+	raw, err := json.Marshal(p.Tasks[0])
+	if err != nil || !strings.Contains(string(raw), `"progress_pct":33.33`) {
+		t.Fatalf("json = %s, %v", raw, err)
+	}
+}
+
+func TestListForPlan_CounselorSeesThePlansReports(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	subj := e.subject(sid, "Math")
+	cancelled := e.plan(sid, "cancelled", "2026-09-01", "2026-09-30")
+	cancelledTask := e.studyTask(cancelled, sid, subj)
+	e.oldReport(sid, cancelled, cancelledTask, "2026-09-12", 4)
+	e.oldReport(sid, cancelled, cancelledTask, "2026-09-10", 2)
+
+	active := e.plan(sid, "active", "2026-10-01", "2026-10-31")
+	study, test := e.studyTask(active, sid, subj), e.testTask(active, sid, subj)
+	e.reportOn(sid, "2026-10-06", studyEntry(study, 2))
+	e.reportOn(sid, "2026-10-02", studyEntry(study, 1), testEntry(test, 5, 3, 2))
+	empty := e.plan(sid, "draft", "2026-11-01", "2026-11-10")
+
+	got, err := e.svc.ListForPlan(ctx, cid, active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameDates(t, "active plan", got, "2026-10-02", "2026-10-06")
+	for _, r := range got {
+		if r.PlanID != active {
+			t.Errorf("report of plan %d in the answer for plan %d", r.PlanID, active)
+		}
+	}
+	if len(got[0].Entries) != 2 || got[0].Entries[0].TaskID != study || got[0].Entries[0].Amount == nil ||
+		*got[0].Entries[0].Amount != 1 || got[0].Entries[1].TaskID != test || got[0].Entries[1].Correct == nil ||
+		*got[0].Entries[1].Correct != 5 || *got[0].Entries[1].Wrong != 3 || *got[0].Entries[1].Blank != 2 {
+		t.Errorf("entries of the first report = %+v", got[0].Entries)
+	}
+	if len(got[1].Entries) != 1 || got[1].Entries[0].TaskID != study {
+		t.Errorf("entries of the second report = %+v", got[1].Entries)
+	}
+
+	old, err := e.svc.ListForPlan(ctx, cid, cancelled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameDates(t, "cancelled plan", old, "2026-09-10", "2026-09-12")
+	if len(old[0].Entries) != 1 || *old[0].Entries[0].Amount != 2 {
+		t.Errorf("entries of the cancelled plan's first report = %+v", old[0].Entries)
+	}
+
+	// A plan without reports is an empty list, and it marshals as [] not null.
+	none, err := e.svc.ListForPlan(ctx, cid, empty)
+	if err != nil || none == nil || len(none) != 0 {
+		t.Fatalf("empty plan = %#v, %v, want a non-nil empty list", none, err)
+	}
+	if raw, _ := json.Marshal(none); string(raw) != "[]" {
+		t.Errorf("json = %s, want []", raw)
+	}
+
+	// Another counselor, and a missing plan, are not found.
+	other := e.counselor()
+	if _, err := e.svc.ListForPlan(ctx, other, active); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("another counselor: err = %v, want ErrNotFound", err)
+	}
+	if _, err := e.svc.ListForPlan(ctx, cid, 999999); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("missing plan: err = %v, want ErrNotFound", err)
 	}
 }

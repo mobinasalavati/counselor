@@ -109,6 +109,49 @@ func (q *Queries) ListProgressForReports(ctx context.Context, arg ListProgressFo
 	return items, nil
 }
 
+const listReportsForPlanForCounselor = `-- name: ListReportsForPlanForCounselor :many
+SELECT r.id, r.plan_id, r.student_id, r.report_date, r.note, r.created_at, r.updated_at FROM daily_reports r
+JOIN study_plans p ON p.id = r.plan_id
+JOIN students s ON s.id = p.student_id
+WHERE r.plan_id = $1 AND s.counselor_id = $2 AND r.student_id = p.student_id
+ORDER BY r.report_date, r.id
+`
+
+type ListReportsForPlanForCounselorParams struct {
+	PlanID      int64
+	CounselorID int64
+}
+
+// A plan's reports for its counselor: the owner is checked in the WHERE (students.counselor_id), and the
+// report must agree with the plan on the student. Any plan status.
+func (q *Queries) ListReportsForPlanForCounselor(ctx context.Context, arg ListReportsForPlanForCounselorParams) ([]DailyReport, error) {
+	rows, err := q.db.Query(ctx, listReportsForPlanForCounselor, arg.PlanID, arg.CounselorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DailyReport
+	for rows.Next() {
+		var i DailyReport
+		if err := rows.Scan(
+			&i.ID,
+			&i.PlanID,
+			&i.StudentID,
+			&i.ReportDate,
+			&i.Note,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReportsForStudentInRange = `-- name: ListReportsForStudentInRange :many
 SELECT r.id, r.plan_id, r.student_id, r.report_date, r.note, r.created_at, r.updated_at FROM daily_reports r
 JOIN study_plans p ON p.id = r.plan_id
