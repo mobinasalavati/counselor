@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"konkoor/internal/plans"
+	"konkoor/internal/reporting"
 	"konkoor/internal/students"
 )
 
@@ -43,6 +44,23 @@ func TestPatchWireStructsMirrorTheServiceInputs(t *testing.T) {
 		wire, svc := jsonTags(t, tc.wire), jsonTags(t, tc.svc)
 		if !reflect.DeepEqual(wire, svc) {
 			t.Errorf("%s: wire json fields %v differ from service input fields %v; update the wire struct and its mapping", tc.name, wire, svc)
+		}
+	}
+}
+
+// PUT /s/me/reports/:date decodes straight into the service inputs (there is no null-sensitive field
+// to guard), so these tags are the API. A rename in the service must fail here, not change the wire.
+func TestReportingWireStructsAreDecodedDirectly(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		v    any
+		want []string
+	}{
+		{"UpsertInput", reporting.UpsertInput{}, []string{"entries", "note"}},
+		{"EntryInput", reporting.EntryInput{}, []string{"amount", "blank", "correct", "task_id", "wrong"}},
+	} {
+		if got := jsonTags(t, tc.v); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s json fields = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"konkoor/internal/httpapi"
 	"konkoor/internal/plans"
 	"konkoor/internal/ratelimit"
+	"konkoor/internal/reporting"
 	"konkoor/internal/students"
 	"konkoor/internal/testdb"
 )
@@ -63,6 +64,10 @@ func newAuthEnvWith(t *testing.T, tweak func(d *httpapi.Deps, clock *fakeClock))
 		t.Fatal(err)
 	}
 	clock := newFakeClock()
+	tehran, err := time.LoadLocation("Asia/Tehran")
+	if err != nil {
+		t.Fatal(err)
+	}
 	logger, logs := newLogger()
 	deps := httpapi.Deps{
 		Logger:       logger,
@@ -70,6 +75,7 @@ func newAuthEnvWith(t *testing.T, tweak func(d *httpapi.Deps, clock *fakeClock))
 		Auth:         svc,
 		Students:     students.New(pool, svc),
 		Plans:        plans.New(pool),
+		Reporting:    reporting.New(pool, reporting.Options{Location: tehran, BackfillDays: 7, Now: clock.Now}),
 		CookieSecure: true,
 		Limits:       httpapi.NewLimits(ratelimit.WithClock(clock.Now)),
 	}

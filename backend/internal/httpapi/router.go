@@ -8,26 +8,28 @@ import (
 
 	"konkoor/internal/auth"
 	"konkoor/internal/plans"
+	"konkoor/internal/reporting"
 	"konkoor/internal/students"
 )
 
 type Deps struct {
 	Logger         *slog.Logger
 	DB             Pinger
-	TrustedProxies []string          // validated by config.Load; empty = trust no proxy
-	AllowedOrigins []string          // extra allowed Origin values for mutating requests
-	Auth           *auth.Service     // nil disables all authentication routes
-	Students       *students.Service // nil disables the student and subject routes
-	Plans          *plans.Service    // nil disables the plan and task routes
-	Limits         *Limits           // nil = production limits
-	CookieSecure   bool              // SESSION_COOKIE_SECURE
+	TrustedProxies []string           // validated by config.Load; empty = trust no proxy
+	AllowedOrigins []string           // extra allowed Origin values for mutating requests
+	Auth           *auth.Service      // nil disables all authentication routes
+	Students       *students.Service  // nil disables the student and subject routes
+	Plans          *plans.Service     // nil disables the plan and task routes
+	Reporting      *reporting.Service // nil disables the student plan and report routes
+	Limits         *Limits            // nil = production limits
+	CookieSecure   bool               // SESSION_COOKIE_SECURE
 }
 
 // NewRouter builds the engine. All API routes live under /api/v1 (spec §3-3).
 func NewRouter(d Deps) *gin.Engine {
-	if d.Auth == nil && (d.Students != nil || d.Plans != nil) {
+	if d.Auth == nil && (d.Students != nil || d.Plans != nil || d.Reporting != nil) {
 		// Without Auth, no counselor route is registered at all; fail loudly instead of silently serving nothing.
-		panic("httpapi: workspace services require Deps.Auth")
+		panic("httpapi: workspace and student work services require Deps.Auth")
 	}
 	r := gin.New()
 	if err := ConfigureProxies(r, d.TrustedProxies); err != nil {
