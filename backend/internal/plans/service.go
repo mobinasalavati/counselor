@@ -2,6 +2,15 @@
 // The database guarantees one active and one draft plan per student and no overlap of real plans;
 // this package adds what no constraint can: status/activated_at/completed_at coupling, allowed
 // transitions and "tasks are only edited while the plan is a draft".
+//
+// Lock order (shared with internal/reporting): student FOR SHARE -> plan (FOR SHARE for task edits and
+// report upserts; FOR UPDATE for approve, cancel, update, delete and complete) -> daily_report row -> task
+// row -> subject FOR SHARE. Approve with replace_active locks the draft and then the student's active plan,
+// both FOR UPDATE, and completes the active plan (completeLocked) while holding both. Completion writes
+// end_date, planned_end_date and the analysis rows under the plan's FOR UPDATE lock, so it adds no lock of
+// its own; report upserts hold the plan FOR SHARE, so a completion waits for an in-flight report and counts
+// it, and a report that arrives during a completion waits and then finds no active plan. Every transaction
+// is READ COMMITTED (txn.Run).
 package plans
 
 import (

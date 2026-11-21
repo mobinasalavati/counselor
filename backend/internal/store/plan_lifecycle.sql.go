@@ -7,6 +7,8 @@ package store
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const activatePlanForCounselor = `-- name: ActivatePlanForCounselor :one
@@ -22,7 +24,8 @@ type ActivatePlanForCounselorParams struct {
 	CounselorID int64
 }
 
-// Step 2: activate the draft. May raise uq_one_active_plan (23505) or no_plan_overlap (23P01).
+// Activates the draft (after a replacing approval has completed the old plan: uq_one_active_plan is checked
+// per statement, so the order matters). May raise uq_one_active_plan (23505) or no_plan_overlap (23P01).
 func (q *Queries) ActivatePlanForCounselor(ctx context.Context, arg ActivatePlanForCounselorParams) (StudyPlan, error) {
 	row := q.db.QueryRow(ctx, activatePlanForCounselor, arg.ID, arg.CounselorID)
 	var i StudyPlan
@@ -74,26 +77,52 @@ func (q *Queries) CancelPlanForCounselor(ctx context.Context, arg CancelPlanForC
 	return i, err
 }
 
-const completeActivePlanForStudent = `-- name: CompleteActivePlanForStudent :execrows
-UPDATE study_plans SET status = 'completed', completed_at = now()
-WHERE study_plans.student_id = $1
+const completePlanForCounselor = `-- name: CompletePlanForCounselor :one
+UPDATE study_plans SET
+  status = 'completed',
+  completed_at = now(),
+  planned_end_date = CASE WHEN $1::date < study_plans.end_date THEN study_plans.end_date END,
+  end_date = LEAST(study_plans.end_date, $1::date)
+WHERE study_plans.id = $2
   AND study_plans.status = 'active'
-  AND study_plans.student_id IN (SELECT s.id FROM students s WHERE s.counselor_id = $2)
+  AND study_plans.student_id IN (SELECT s.id FROM students s WHERE s.counselor_id = $3)
+  AND NOT EXISTS (
+    SELECT 1 FROM daily_reports r
+    WHERE r.plan_id = study_plans.id AND r.report_date > $1::date)
+RETURNING id, student_id, start_date, end_date, status, previous_plan_id, activated_at, completed_at, created_at, updated_at, planned_end_date
 `
 
-type CompleteActivePlanForStudentParams struct {
-	StudentID   int64
+type CompletePlanForCounselorParams struct {
+	Cutoff      pgtype.Date
+	ID          int64
 	CounselorID int64
 }
 
-// Step 1 of a replacing approval: complete the student's current active plan. Must run BEFORE the
-// activation, because uq_one_active_plan is checked per statement.
-func (q *Queries) CompleteActivePlanForStudent(ctx context.Context, arg CompleteActivePlanForStudentParams) (int64, error) {
-	result, err := q.db.Exec(ctx, completeActivePlanForStudent, arg.StudentID, arg.CounselorID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+// Completes a locked active plan at cutoff (Complete: today; a replacing approval: min(today, draft start - 1)).
+// Cutoff rule: end_date becomes LEAST(end_date, cutoff), so a plan closed early stores the range it really
+// ran; the caller has already refused cutoff < start_date. A report dated after the cutoff would fall
+// outside that range, so the NOT EXISTS guard makes the statement match no row (-> reports_outside_range).
+// planned_end_date rule: it keeps the original end_date only when the cutoff shortens the range, and stays
+// NULL otherwise. Every right-hand side of SET sees the OLD row, so planned_end_date gets the pre-close
+// end_date even though end_date is assigned in the same statement. This is the only statement that writes
+// planned_end_date (study_plans_planned_end_date_check: NULL, or completed with planned_end_date > end_date).
+func (q *Queries) CompletePlanForCounselor(ctx context.Context, arg CompletePlanForCounselorParams) (StudyPlan, error) {
+	row := q.db.QueryRow(ctx, completePlanForCounselor, arg.Cutoff, arg.ID, arg.CounselorID)
+	var i StudyPlan
+	err := row.Scan(
+		&i.ID,
+		&i.StudentID,
+		&i.StartDate,
+		&i.EndDate,
+		&i.Status,
+		&i.PreviousPlanID,
+		&i.ActivatedAt,
+		&i.CompletedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.PlannedEndDate,
+	)
+	return i, err
 }
 
 const countTasksForPlan = `-- name: CountTasksForPlan :one
@@ -137,4 +166,37 @@ func (q *Queries) DeleteDraftPlanForCounselor(ctx context.Context, arg DeleteDra
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const lockActivePlanForStudentUpdate = `-- name: LockActivePlanForStudentUpdate :one
+SELECT p.id, p.student_id, p.start_date, p.end_date, p.status, p.previous_plan_id, p.activated_at, p.completed_at, p.created_at, p.updated_at, p.planned_end_date FROM study_plans p
+JOIN students s ON s.id = p.student_id
+WHERE p.student_id = $1 AND p.status = 'active' AND s.counselor_id = $2
+FOR UPDATE OF p
+`
+
+type LockActivePlanForStudentUpdateParams struct {
+	StudentID   int64
+	CounselorID int64
+}
+
+// The active plan a replacing approval must close, row-locked (FOR UPDATE, taken after the draft's lock).
+// Report upserts hold this row FOR SHARE, so the approval waits for an in-flight report and then counts it.
+func (q *Queries) LockActivePlanForStudentUpdate(ctx context.Context, arg LockActivePlanForStudentUpdateParams) (StudyPlan, error) {
+	row := q.db.QueryRow(ctx, lockActivePlanForStudentUpdate, arg.StudentID, arg.CounselorID)
+	var i StudyPlan
+	err := row.Scan(
+		&i.ID,
+		&i.StudentID,
+		&i.StartDate,
+		&i.EndDate,
+		&i.Status,
+		&i.PreviousPlanID,
+		&i.ActivatedAt,
+		&i.CompletedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.PlannedEndDate,
+	)
+	return i, err
 }

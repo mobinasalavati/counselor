@@ -2,7 +2,10 @@ package plans
 
 import (
 	"context"
+	"errors"
 	"fmt"
+
+	"github.com/jackc/pgx/v5"
 
 	"konkoor/internal/domain"
 	"konkoor/internal/store"
@@ -14,15 +17,23 @@ import (
 // The plan row is locked first, so concurrent approvals serialise and the loser sees a non-draft plan.
 // A plan without tasks is refused (spec §6-4: Σ weight would be 0). If the student already has an active
 // plan: replaceActive=false answers ErrActivePlanExists; replaceActive=true completes it first and then
-// activates the draft, as two ordered statements in one transaction (uq_one_active_plan is checked per
-// statement, so the order matters; any failure, including no_plan_overlap, rolls both back).
-// The database can still object at the activation (uq_one_active_plan from a concurrent writer,
-// no_plan_overlap); both surface as 409 conflicts.
+// activates the draft, in one transaction (uq_one_active_plan is checked per statement, so the order
+// matters; any failure rolls both back). The database can still object at the activation
+// (uq_one_active_plan from a concurrent writer, no_plan_overlap with a completed plan); both surface as 409
+// conflicts.
 //
-// replaceActive completes the old plan with its ORIGINAL end_date, so it only works when the draft starts
-// after the old plan's end. A draft that overlaps the plan it would replace fails with ErrPlanOverlap and
-// both plans stay as they were (TestApprove_ReplaceIsAtomicWhenTheNewRangeOverlaps); the counselor must
-// cancel the old plan first (cancelled plans are excluded from the no_plan_overlap constraint).
+// replaceActive closes the old plan through the same routine as Complete (completeLocked), with
+// cutoff = min(today, draft start_date - 1): the old plan's end_date becomes min(end_date, cutoff), so its
+// range ends before the draft starts and no_plan_overlap is satisfied; when that shortens the range the
+// original end is kept in planned_end_date, and the old plan's analysis is stored. Refusals, with nothing
+// changed: cutoff < the old plan's start_date (the draft starts on or before the old plan's first day)
+// answers ErrPlanOverlap, and the counselor cancels the old plan instead; a report of the old plan dated
+// after the cutoff (a draft starting today or earlier) answers ErrReportsOutsideRange. Without an active
+// plan replaceActive is a plain approval.
+//
+// Lock order: the draft FOR UPDATE, then the student's active plan FOR UPDATE
+// (LockActivePlanForStudentUpdate). Report upserts hold the active plan FOR SHARE, so an in-flight report
+// is waited for and counted in the old plan's analysis.
 //
 // A plan that is not a draft answers ErrPlanNotDraft with Details {"status": <current status>}.
 // When the student has an active plan and replaceActive is false, ErrActivePlanExists wins over an overlap
@@ -60,8 +71,8 @@ func (s *Service) Approve(ctx context.Context, counselorID, id int64, replaceAct
 			return ErrPlanEmpty
 		}
 		if replaceActive {
-			if _, err := q.CompleteActivePlanForStudent(ctx, store.CompleteActivePlanForStudentParams{StudentID: p.StudentID, CounselorID: counselorID}); err != nil {
-				return wrap("complete active plan", err)
+			if err := s.closeActiveForReplacement(ctx, q, counselorID, p); err != nil {
+				return err
 			}
 		}
 		row, err := q.ActivatePlanForCounselor(ctx, store.ActivatePlanForCounselorParams{ID: p.ID, CounselorID: counselorID})
@@ -75,6 +86,29 @@ func (s *Service) Approve(ctx context.Context, counselorID, id int64, replaceAct
 		return Plan{}, err
 	}
 	return out, nil
+}
+
+// closeActiveForReplacement completes the student's active plan, if there is one, at
+// min(today, draft start - 1) before the locked draft is activated (see Approve).
+func (s *Service) closeActiveForReplacement(ctx context.Context, q *store.Queries, counselorID int64, draft store.StudyPlan) error {
+	active, err := q.LockActivePlanForStudentUpdate(ctx, store.LockActivePlanForStudentUpdateParams{
+		StudentID: draft.StudentID, CounselorID: counselorID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // nothing to replace
+	}
+	if err != nil {
+		return fmt.Errorf("lock active plan: %w", err)
+	}
+	cutoff := s.today()
+	if dayBefore := draft.StartDate.Time.AddDate(0, 0, -1); dayBefore.Before(cutoff) {
+		cutoff = dayBefore
+	}
+	if cutoff.Before(active.StartDate.Time) {
+		return ErrPlanOverlap
+	}
+	_, _, err = s.completeLocked(ctx, q, counselorID, active, cutoff)
+	return err
 }
 
 // Cancel moves a draft or active plan to cancelled (spec §10). Cancelled plans keep their history.

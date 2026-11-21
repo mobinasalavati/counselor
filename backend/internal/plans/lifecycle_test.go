@@ -62,7 +62,7 @@ func TestApprove_ConflictsWithExistingActivePlanUnlessReplacing(t *testing.T) {
 	e := newEnv(t)
 	cid := e.counselor()
 	sid := e.student(cid)
-	old := e.plan(sid, "active", "2026-10-01", "2026-10-14")
+	old := e.activeWithTask(sid, "2026-10-01", "2026-10-14")
 	draft := e.draftWithTask(sid, "2026-10-15", "2026-10-28")
 
 	if _, err := e.svc.Approve(ctx, cid, draft, false); !errors.Is(err, plans.ErrActivePlanExists) {
@@ -82,19 +82,122 @@ func TestApprove_ConflictsWithExistingActivePlanUnlessReplacing(t *testing.T) {
 	e.assertLifecycleColumns() // completed_at was stamped on the old plan, activated_at on the new one
 }
 
-func TestApprove_ReplaceIsAtomicWhenTheNewRangeOverlaps(t *testing.T) {
+// replace_active closes the old plan through the completion routine at min(today, draft start - 1): an
+// overlapping draft no longer fails, the old plan keeps its original end in planned_end_date and gets its
+// analysis, all in the approval's transaction.
+func TestApprove_ReplaceClosesTheOldPlanAtTheDayBeforeTheDraft(t *testing.T) {
 	e := newEnv(t)
+	e.setToday("2026-10-08")
 	cid := e.counselor()
 	sid := e.student(cid)
-	old := e.plan(sid, "active", "2026-10-01", "2026-10-14")
-	draft := e.draftWithTask(sid, "2026-10-10", "2026-10-28") // overlaps the plan it would replace
+	old := e.activeWithTask(sid, "2026-10-01", "2026-10-31")
+	draft := e.draftWithTask(sid, "2026-10-09", "2026-10-20") // overlaps the plan it replaces
 
-	_, err := e.svc.Approve(ctx, cid, draft, true)
-	if !errors.Is(err, plans.ErrPlanOverlap) {
-		t.Fatalf("err = %v, want ErrPlanOverlap (23P01 no_plan_overlap)", err)
+	p, err := e.svc.Approve(ctx, cid, draft, true)
+	if err != nil || p.ID != draft || p.Status != plans.StatusActive || p.PlannedEndDate != nil {
+		t.Fatalf("approve(replace) = %+v, %v", p, err)
+	}
+	if e.status(old) != "completed" {
+		t.Fatalf("old plan is %s, want completed", e.status(old))
+	}
+	if end, planned := e.dates(old); end != "2026-10-08" || planned != "2026-10-31" {
+		t.Fatalf("old plan end=%s planned=%s, want 2026-10-08 and 2026-10-31", end, planned)
+	}
+	if np, ns := e.analysisRows(old); np != 1 || ns != 1 {
+		t.Fatalf("old plan analyses = %d/%d, want 1/1", np, ns)
+	}
+	if np, _ := e.analysisRows(draft); np != 0 {
+		t.Fatal("the activated draft must not have an analysis")
+	}
+	e.assertLifecycleColumns()
+}
+
+func TestApprove_ReplaceWithAFutureDraftClosesAtToday(t *testing.T) {
+	e := newEnv(t)
+	e.setToday("2026-10-08")
+	cid := e.counselor()
+	sid := e.student(cid)
+	old := e.activeWithTask(sid, "2026-10-01", "2026-10-31")
+	draft := e.draftWithTask(sid, "2026-10-15", "2026-10-20")
+
+	if _, err := e.svc.Approve(ctx, cid, draft, true); err != nil {
+		t.Fatal(err)
+	}
+	// min(today 10-08, day before the draft 10-14)
+	if end, planned := e.dates(old); end != "2026-10-08" || planned != "2026-10-31" {
+		t.Fatalf("old plan end=%s planned=%s, want 2026-10-08 and 2026-10-31", end, planned)
+	}
+	if e.status(old) != "completed" || e.status(draft) != "active" {
+		t.Fatalf("old=%s draft=%s", e.status(old), e.status(draft))
+	}
+	e.assertLifecycleColumns()
+}
+
+func TestApprove_ReplaceAfterTheOldPlanEndedLeavesPlannedEndNull(t *testing.T) {
+	e := newEnv(t)
+	e.setToday("2026-10-08")
+	cid := e.counselor()
+	sid := e.student(cid)
+	old := e.activeWithTask(sid, "2026-09-20", "2026-10-05") // past its end, still active
+	draft := e.draftWithTask(sid, "2026-10-09", "2026-10-20")
+
+	if _, err := e.svc.Approve(ctx, cid, draft, true); err != nil {
+		t.Fatal(err)
+	}
+	if end, planned := e.dates(old); end != "2026-10-05" || planned != "" {
+		t.Fatalf("old plan end=%s planned=%q, want 2026-10-05 and NULL", end, planned)
+	}
+	if np, _ := e.analysisRows(old); np != 1 {
+		t.Fatalf("old plan analyses = %d, want 1", np)
+	}
+	e.assertLifecycleColumns()
+}
+
+func TestApprove_ReplaceRefusedWhenOldReportsFallAfterTheCutoff(t *testing.T) {
+	e := newEnv(t)
+	e.setToday("2026-10-08")
+	cid := e.counselor()
+	sid := e.student(cid)
+	old := e.activeWithTask(sid, "2026-10-01", "2026-10-31")
+	e.report(old, sid, "2026-10-06")
+	draft := e.draftWithTask(sid, "2026-10-05", "2026-10-20") // cutoff 10-04, before the 10-06 report
+
+	if _, err := e.svc.Approve(ctx, cid, draft, true); !errors.Is(err, plans.ErrReportsOutsideRange) {
+		t.Fatalf("err = %v, want ErrReportsOutsideRange", err)
 	}
 	if e.status(old) != "active" || e.status(draft) != "draft" {
-		t.Fatalf("the failed activation must roll the completion back: old=%s draft=%s", e.status(old), e.status(draft))
+		t.Fatalf("a refused replacement must change nothing: old=%s draft=%s", e.status(old), e.status(draft))
+	}
+	if end, planned := e.dates(old); end != "2026-10-31" || planned != "" {
+		t.Fatalf("old plan end=%s planned=%q", end, planned)
+	}
+	if np, ns := e.analysisRows(old); np != 0 || ns != 0 {
+		t.Fatalf("analyses = %d/%d, want none", np, ns)
+	}
+	e.assertLifecycleColumns()
+}
+
+func TestApprove_ReplaceRefusedWhenTheDraftStartsBeforeTheOldPlan(t *testing.T) {
+	e := newEnv(t)
+	e.setToday("2026-10-08")
+	cid := e.counselor()
+	for _, draftStart := range []string{"2026-10-01", "2026-09-20"} { // on and before the old start
+		sid := e.student(cid)
+		old := e.activeWithTask(sid, "2026-10-01", "2026-10-31")
+		draft := e.draftWithTask(sid, draftStart, "2026-10-20")
+
+		if _, err := e.svc.Approve(ctx, cid, draft, true); !errors.Is(err, plans.ErrPlanOverlap) {
+			t.Fatalf("draft from %s: err = %v, want ErrPlanOverlap", draftStart, err)
+		}
+		if e.status(old) != "active" || e.status(draft) != "draft" {
+			t.Fatalf("draft from %s: old=%s draft=%s, want unchanged", draftStart, e.status(old), e.status(draft))
+		}
+		if end, planned := e.dates(old); end != "2026-10-31" || planned != "" {
+			t.Fatalf("draft from %s: old plan end=%s planned=%q", draftStart, end, planned)
+		}
+		if np, _ := e.analysisRows(old); np != 0 {
+			t.Fatalf("draft from %s: an analysis was stored", draftStart)
+		}
 	}
 	e.assertLifecycleColumns()
 }
@@ -142,14 +245,22 @@ func TestApprove_ActivePlanExistsWinsOverOverlapWhenNotReplacing(t *testing.T) {
 	}
 }
 
-func TestApprove_ReplaceActiveWithoutAnActivePlanIsAPlainApprove(t *testing.T) {
+func TestApprove_ReplaceWithoutActivePlanJustActivates(t *testing.T) {
 	e := newEnv(t)
 	cid := e.counselor()
-	draft := e.draftWithTask(e.student(cid), "2026-10-10", "2026-10-23")
+	sid := e.student(cid)
+	done := e.plan(sid, "completed", "2026-09-01", "2026-09-14")
+	draft := e.draftWithTask(sid, "2026-10-10", "2026-10-23")
 
 	p, err := e.svc.Approve(ctx, cid, draft, true)
 	if err != nil || p.Status != plans.StatusActive || p.ActivatedAt == nil {
 		t.Fatalf("approve(replace) without an active plan = %+v, %v", p, err)
+	}
+	if e.count(`SELECT count(*) FROM plan_analyses`) != 0 {
+		t.Fatal("nothing was completed, so no analysis may be stored")
+	}
+	if end, planned := e.dates(done); end != "2026-09-14" || planned != "" {
+		t.Fatalf("an earlier completed plan was touched: end=%s planned=%q", end, planned)
 	}
 	e.assertLifecycleColumns()
 }

@@ -1,0 +1,106 @@
+package plans
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"konkoor/internal/analytics"
+	"konkoor/internal/domain"
+	"konkoor/internal/store"
+	"konkoor/internal/txn"
+)
+
+// Completion is the answer of Complete: the closed plan and the analysis stored with it.
+type Completion struct {
+	Plan     Plan                   `json:"plan"`
+	Analysis analytics.PlanAnalysis `json:"analysis"`
+}
+
+// Complete closes an active plan at today (Tehran) and stores its numeric analysis in the same
+// transaction (spec §9 step 1, §6).
+//
+// Precedence: a plan that is not the counselor's is domain.ErrNotFound; a plan that is not active is
+// ErrPlanNotCompletable (plan_not_active) with Details {"status": <current status>}; an active plan whose
+// start_date is after today is ErrPlanNotStarted (it never ran: cancel it instead). An archived student's
+// plan can be completed. A plan closed before its end_date stores today as end_date and the original
+// end in planned_end_date (see completeLocked).
+//
+// The plan row is locked FOR UPDATE. Report upserts hold it FOR SHARE, so a report in flight commits first
+// and is counted, and a report that arrives during the completion waits and then gets plan_not_active.
+// After completion no report can be written for the plan, including today's and the backfill window's.
+func (s *Service) Complete(ctx context.Context, counselorID, id int64) (Completion, error) {
+	var out Completion
+	err := txn.Run(ctx, s.pool, func(q *store.Queries) error {
+		p, err := lockPlan(ctx, q, counselorID, id)
+		if err != nil {
+			return err
+		}
+		if !CanTransition(p.Status, StatusCompleted) {
+			return ErrPlanNotCompletable.With(map[string]any{"status": p.Status})
+		}
+		cutoff := s.today()
+		if cutoff.Before(p.StartDate.Time) {
+			return ErrPlanNotStarted
+		}
+		row, a, err := s.completeLocked(ctx, q, counselorID, p, cutoff)
+		if err != nil {
+			return err
+		}
+		out = Completion{Plan: planView(row), Analysis: a}
+		return nil
+	})
+	if err != nil {
+		return Completion{}, err
+	}
+	return out, nil
+}
+
+// completeLocked completes the active plan p, which the caller has locked FOR UPDATE in q's transaction,
+// at cutoff (the last day it counts as having run): end_date = min(end_date, cutoff), and planned_end_date
+// keeps the original end_date when that shortens the range (CompletePlanForCounselor). The caller has
+// already refused cutoff < start_date. A report of the plan dated after cutoff makes the UPDATE match no
+// row: ErrReportsOutsideRange. Then the analysis is computed on the updated row and written; the returned
+// analysis is the stored one (Stored true, AIStatus "skipped").
+func (s *Service) completeLocked(ctx context.Context, q *store.Queries, counselorID int64, p store.StudyPlan, cutoff time.Time) (store.StudyPlan, analytics.PlanAnalysis, error) {
+	row, err := q.CompletePlanForCounselor(ctx, store.CompletePlanForCounselorParams{
+		Cutoff: domain.PgDate(cutoff), ID: p.ID, CounselorID: counselorID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		// p is locked, active and owned, so only the reports-after-cutoff guard can match nothing.
+		return store.StudyPlan{}, analytics.PlanAnalysis{}, ErrReportsOutsideRange
+	}
+	if err != nil {
+		return store.StudyPlan{}, analytics.PlanAnalysis{}, wrap("complete plan", err)
+	}
+
+	ref := analytics.PlanRef{
+		ID: row.ID, StudentID: row.StudentID, Start: row.StartDate.Time, End: row.EndDate.Time, Status: row.Status,
+	}
+	if row.PlannedEndDate.Valid {
+		planned := row.PlannedEndDate.Time
+		ref.PlannedEnd = &planned
+	}
+	a, err := analytics.Compute(ctx, q, counselorID, ref, s.trend)
+	if errors.Is(err, domain.ErrNotFound) {
+		// An active plan always has tasks (Approve refuses an empty draft, tasks are edited only in drafts).
+		return store.StudyPlan{}, analytics.PlanAnalysis{}, fmt.Errorf("plan %d has no tasks to analyse", row.ID)
+	}
+	if err != nil {
+		return store.StudyPlan{}, analytics.PlanAnalysis{}, fmt.Errorf("compute analysis: %w", err)
+	}
+	if err := analytics.Write(ctx, q, counselorID, a); err != nil {
+		return store.StudyPlan{}, analytics.PlanAnalysis{}, err
+	}
+	stored, ok, err := analytics.LoadStored(ctx, q, counselorID, row.ID)
+	if err != nil {
+		return store.StudyPlan{}, analytics.PlanAnalysis{}, err
+	}
+	if !ok {
+		return store.StudyPlan{}, analytics.PlanAnalysis{}, fmt.Errorf("analysis of plan %d was written but not found", row.ID)
+	}
+	return row, stored, nil
+}

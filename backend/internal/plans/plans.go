@@ -13,12 +13,14 @@ import (
 	"konkoor/internal/txn"
 )
 
-// Plan is the API view of a study_plans row.
+// Plan is the API view of a study_plans row. PlannedEndDate is null except on a completed plan that was
+// closed before its planned last day: it then holds that original last day, and EndDate the day it closed.
 type Plan struct {
 	ID             int64      `json:"id"`
 	StudentID      int64      `json:"student_id"`
 	StartDate      string     `json:"start_date"`
 	EndDate        string     `json:"end_date"`
+	PlannedEndDate *string    `json:"planned_end_date"`
 	Status         string     `json:"status"`
 	PreviousPlanID *int64     `json:"previous_plan_id"`
 	ActivatedAt    *time.Time `json:"activated_at"`
@@ -29,7 +31,7 @@ type Plan struct {
 func planView(p store.StudyPlan) Plan {
 	v := Plan{
 		ID: p.ID, StudentID: p.StudentID, StartDate: domain.DateString(p.StartDate), EndDate: domain.DateString(p.EndDate),
-		Status: p.Status, CreatedAt: p.CreatedAt.Time,
+		PlannedEndDate: domain.DatePtr(p.PlannedEndDate), Status: p.Status, CreatedAt: p.CreatedAt.Time,
 	}
 	if p.PreviousPlanID.Valid {
 		id := p.PreviousPlanID.Int64

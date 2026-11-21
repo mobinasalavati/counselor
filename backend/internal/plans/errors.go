@@ -17,6 +17,8 @@ var (
 	ErrPlanOverlap         = domain.Conflict("plan_overlap", "بازهٔ برنامه با برنامهٔ فعال یا تمام‌شدهٔ دیگری همپوشانی دارد")
 	ErrPlanReferenced      = domain.Conflict("plan_referenced", "این برنامه مبنای برنامهٔ دیگری است و حذف نمی‌شود؛ آن را لغو کنید")
 	ErrReportsOutsideRange = domain.Conflict("reports_outside_range", "گزارش‌های ثبت‌شده خارج از بازهٔ جدید قرار می‌گیرند")
+	ErrPlanNotCompletable  = domain.Conflict("plan_not_active", "فقط برنامهٔ فعال قابل بستن است")
+	ErrPlanNotStarted      = domain.Conflict("plan_not_started", "این برنامه هنوز شروع نشده است؛ به‌جای بستن، آن را لغو کنید")
 )
 
 // mapPgError translates the database constraints that guard plan state into conflicts, or returns nil

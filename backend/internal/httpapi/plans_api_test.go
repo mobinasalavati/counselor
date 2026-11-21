@@ -9,14 +9,15 @@ import (
 )
 
 type planBody struct {
-	ID          int64   `json:"id"`
-	StudentID   int64   `json:"student_id"`
-	Status      string  `json:"status"`
-	StartDate   string  `json:"start_date"`
-	EndDate     string  `json:"end_date"`
-	ActivatedAt *string `json:"activated_at"`
-	CompletedAt *string `json:"completed_at"`
-	Tasks       []struct {
+	ID             int64   `json:"id"`
+	StudentID      int64   `json:"student_id"`
+	Status         string  `json:"status"`
+	StartDate      string  `json:"start_date"`
+	EndDate        string  `json:"end_date"`
+	PlannedEndDate *string `json:"planned_end_date"`
+	ActivatedAt    *string `json:"activated_at"`
+	CompletedAt    *string `json:"completed_at"`
+	Tasks          []struct {
 		ID          int64   `json:"id"`
 		SubjectName string  `json:"subject_name"`
 		Weight      int     `json:"weight"`
@@ -213,6 +214,7 @@ func TestApprove_DatabaseConflictsAreAll409(t *testing.T) {
 	s1 := cn.createStudent("One").Student.ID
 	subj1 := cn.createSubject(s1, "Math")
 	old := e.insertPlan(s1, "active", "2026-10-01", "2026-10-14")
+	e.insertTask(old, s1, subj1) // an active plan has tasks; completing it stores their analysis
 	draft := cn.createPlan(s1, "2026-10-15", "2026-10-28").ID
 	e.insertTask(draft, s1, subj1)
 	rec := cn.do(http.MethodPost, "/api/v1/plans/"+itoa(draft)+"/approve", nil)
@@ -234,14 +236,32 @@ func TestApprove_DatabaseConflictsAreAll409(t *testing.T) {
 	if rec.Code != http.StatusConflict || errorCode(t, rec) != "plan_overlap" {
 		t.Fatalf("overlap = %d %s", rec.Code, rec.Body.String())
 	}
+	// An overlapping replace closes the old plan at the day before the draft (today 2026-10-08 is earlier,
+	// so at today) and keeps its original end in planned_end_date; only a draft that starts on or before
+	// the old plan's first day is still plan_overlap, and then nothing changes.
 	s3 := cn.createStudent("Three").Student.ID
 	subj3 := cn.createSubject(s3, "Math")
 	active3 := e.insertPlan(s3, "active", "2026-10-01", "2026-10-14")
+	e.insertTask(active3, s3, subj3)
 	draft3 := cn.createPlan(s3, "2026-10-10", "2026-10-28").ID
 	e.insertTask(draft3, s3, subj3)
 	rec = cn.do(http.MethodPost, "/api/v1/plans/"+itoa(draft3)+"/approve", map[string]any{"replace_active": true})
-	if rec.Code != http.StatusConflict || errorCode(t, rec) != "plan_overlap" || cn.planStatus(active3) != "active" || cn.planStatus(draft3) != "draft" {
+	if rec.Code != http.StatusOK || cn.planStatus(active3) != "completed" || cn.planStatus(draft3) != "active" {
 		t.Fatalf("overlapping replace = %d %s (old=%s)", rec.Code, rec.Body.String(), cn.planStatus(active3))
+	}
+	closed := decodeJSON[planBody](t, cn.do(http.MethodGet, "/api/v1/plans/"+itoa(active3), nil))
+	if closed.EndDate != "2026-10-08" || closed.PlannedEndDate == nil || *closed.PlannedEndDate != "2026-10-14" {
+		t.Fatalf("closed plan = %+v", closed)
+	}
+	s5 := cn.createStudent("Five").Student.ID
+	subj5 := cn.createSubject(s5, "Math")
+	active5 := e.insertPlan(s5, "active", "2026-10-01", "2026-10-14")
+	e.insertTask(active5, s5, subj5)
+	draft5 := cn.createPlan(s5, "2026-10-01", "2026-10-28").ID
+	e.insertTask(draft5, s5, subj5)
+	rec = cn.do(http.MethodPost, "/api/v1/plans/"+itoa(draft5)+"/approve", map[string]any{"replace_active": true})
+	if rec.Code != http.StatusConflict || errorCode(t, rec) != "plan_overlap" || cn.planStatus(active5) != "active" || cn.planStatus(draft5) != "draft" {
+		t.Fatalf("replace from the old start = %d %s (old=%s)", rec.Code, rec.Body.String(), cn.planStatus(active5))
 	}
 
 	// 23503 plan_referenced on delete.
