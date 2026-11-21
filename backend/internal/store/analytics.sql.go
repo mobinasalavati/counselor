@@ -54,6 +54,28 @@ func (q *Queries) CountReportedDaysForPlans(ctx context.Context, arg CountReport
 	return items, nil
 }
 
+const getOwnedSubjectOfStudent = `-- name: GetOwnedSubjectOfStudent :one
+SELECT sub.name FROM subjects sub
+JOIN students s ON s.id = sub.student_id
+WHERE sub.id = $1 AND sub.student_id = $2
+  AND s.counselor_id = $3
+`
+
+type GetOwnedSubjectOfStudentParams struct {
+	SubjectID   int64
+	StudentID   int64
+	CounselorID int64
+}
+
+// The name of a subject of an owned student (archived subjects included). No row: the subject is not
+// that student's, or the student is not the counselor's.
+func (q *Queries) GetOwnedSubjectOfStudent(ctx context.Context, arg GetOwnedSubjectOfStudentParams) (string, error) {
+	row := q.db.QueryRow(ctx, getOwnedSubjectOfStudent, arg.SubjectID, arg.StudentID, arg.CounselorID)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}
+
 const getPlanAnalysisForCounselor = `-- name: GetPlanAnalysisForCounselor :one
 SELECT a.plan_id, a.overall_completion_pct, a.adherence_pct, a.reported_days, a.plan_days,
        a.ai_summary, a.ai_status, a.generated_at, a.regenerated_count, p.planned_end_date
@@ -172,6 +194,107 @@ func (q *Queries) InsertPlanSubjectAnalysis(ctx context.Context, arg InsertPlanS
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const listCompletedPlansWithSubject = `-- name: ListCompletedPlansWithSubject :many
+SELECT p.id, p.student_id, p.start_date, p.end_date, p.status, p.previous_plan_id, p.activated_at, p.completed_at, p.created_at, p.updated_at, p.planned_end_date FROM study_plans p
+JOIN students s ON s.id = p.student_id
+WHERE p.student_id = $1 AND s.counselor_id = $2
+  AND p.status = 'completed'
+  AND EXISTS (SELECT 1 FROM tasks t WHERE t.plan_id = p.id AND t.subject_id = $3)
+ORDER BY p.end_date, p.id
+`
+
+type ListCompletedPlansWithSubjectParams struct {
+	StudentID   int64
+	CounselorID int64
+	SubjectID   int64
+}
+
+// The completed plans of an owned student that have at least one task of the subject, oldest first.
+func (q *Queries) ListCompletedPlansWithSubject(ctx context.Context, arg ListCompletedPlansWithSubjectParams) ([]StudyPlan, error) {
+	rows, err := q.db.Query(ctx, listCompletedPlansWithSubject, arg.StudentID, arg.CounselorID, arg.SubjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StudyPlan
+	for rows.Next() {
+		var i StudyPlan
+		if err := rows.Scan(
+			&i.ID,
+			&i.StudentID,
+			&i.StartDate,
+			&i.EndDate,
+			&i.Status,
+			&i.PreviousPlanID,
+			&i.ActivatedAt,
+			&i.CompletedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.PlannedEndDate,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDashboardStudents = `-- name: ListDashboardStudents :many
+SELECT s.id AS student_id, s.name, s.track, s.grade, s.target_rank, s.exam_date,
+       p.id AS plan_id, p.start_date, p.end_date
+FROM students s
+LEFT JOIN study_plans p ON p.student_id = s.id AND p.status = 'active'
+WHERE s.counselor_id = $1 AND NOT s.is_archived
+ORDER BY s.name, s.id
+`
+
+type ListDashboardStudentsRow struct {
+	StudentID  int64
+	Name       string
+	Track      string
+	Grade      string
+	TargetRank pgtype.Int4
+	ExamDate   pgtype.Date
+	PlanID     pgtype.Int8
+	StartDate  pgtype.Date
+	EndDate    pgtype.Date
+}
+
+// The counselor's dashboard: one row per non-archived student with their active plan, if any (archived
+// students are left out even when a plan is still active). The plan columns are NULL without an active plan.
+func (q *Queries) ListDashboardStudents(ctx context.Context, counselorID int64) ([]ListDashboardStudentsRow, error) {
+	rows, err := q.db.Query(ctx, listDashboardStudents, counselorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDashboardStudentsRow
+	for rows.Next() {
+		var i ListDashboardStudentsRow
+		if err := rows.Scan(
+			&i.StudentID,
+			&i.Name,
+			&i.Track,
+			&i.Grade,
+			&i.TargetRank,
+			&i.ExamDate,
+			&i.PlanID,
+			&i.StartDate,
+			&i.EndDate,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listPlanSubjectAnalysesForCounselor = `-- name: ListPlanSubjectAnalysesForCounselor :many

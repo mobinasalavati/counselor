@@ -163,3 +163,30 @@ func (e *env) ref(planID int64) analytics.PlanRef {
 	r.PlannedEnd = planned
 	return r
 }
+
+// tehran is Asia/Tehran as a fixed zone: Iran has had no DST since 2022, so it is UTC+03:30 for the dates
+// used here, and the tests do not depend on the container's tzdata.
+var tehran = time.FixedZone("Asia/Tehran", 3*3600+30*60)
+
+// clockAt is a clock fixed at 09:00 UTC (12:30 in Tehran) of the given date.
+func clockAt(date string) func() time.Time {
+	n := day(date).Add(9 * time.Hour)
+	return func() time.Time { return n }
+}
+
+// service builds the read service with today = the given Tehran date.
+func (e *env) service(today string) *analytics.Service {
+	return analytics.New(e.pool, analytics.Options{Location: tehran, Now: clockAt(today)})
+}
+
+// namedStudent inserts a student with the dashboard-visible fields; examDate may be empty.
+func (e *env) namedStudent(counselorID int64, name, examDate string, archived bool) int64 {
+	var exam *time.Time
+	if examDate != "" {
+		d := day(examDate)
+		exam = &d
+	}
+	return e.insertID(`INSERT INTO students (counselor_id, name, track, grade, access_token, pin_hash, exam_date, is_archived)
+	                   VALUES ($1, $2, 'math', '12', $3, 'pinhash', $4, $5) RETURNING id`,
+		counselorID, name, fmt.Sprintf("token-%d", seq.Add(1)), exam, archived)
+}

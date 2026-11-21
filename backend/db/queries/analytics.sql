@@ -98,3 +98,30 @@ JOIN students s ON s.id = p.student_id
 JOIN subjects sub ON sub.id = psa.subject_id
 WHERE psa.plan_id = sqlc.arg(plan_id) AND s.counselor_id = sqlc.arg(counselor_id)
 ORDER BY psa.subject_id;
+
+-- The counselor's dashboard: one row per non-archived student with their active plan, if any (archived
+-- students are left out even when a plan is still active). The plan columns are NULL without an active plan.
+-- name: ListDashboardStudents :many
+SELECT s.id AS student_id, s.name, s.track, s.grade, s.target_rank, s.exam_date,
+       p.id AS plan_id, p.start_date, p.end_date
+FROM students s
+LEFT JOIN study_plans p ON p.student_id = s.id AND p.status = 'active'
+WHERE s.counselor_id = sqlc.arg(counselor_id) AND NOT s.is_archived
+ORDER BY s.name, s.id;
+
+-- The completed plans of an owned student that have at least one task of the subject, oldest first.
+-- name: ListCompletedPlansWithSubject :many
+SELECT p.* FROM study_plans p
+JOIN students s ON s.id = p.student_id
+WHERE p.student_id = sqlc.arg(student_id) AND s.counselor_id = sqlc.arg(counselor_id)
+  AND p.status = 'completed'
+  AND EXISTS (SELECT 1 FROM tasks t WHERE t.plan_id = p.id AND t.subject_id = sqlc.arg(subject_id))
+ORDER BY p.end_date, p.id;
+
+-- The name of a subject of an owned student (archived subjects included). No row: the subject is not
+-- that student's, or the student is not the counselor's.
+-- name: GetOwnedSubjectOfStudent :one
+SELECT sub.name FROM subjects sub
+JOIN students s ON s.id = sub.student_id
+WHERE sub.id = sqlc.arg(subject_id) AND sub.student_id = sqlc.arg(student_id)
+  AND s.counselor_id = sqlc.arg(counselor_id);
