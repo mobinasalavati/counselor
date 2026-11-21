@@ -177,6 +177,44 @@ Every number is computed in Go from the raw reports and pinned by tests; no LLM 
 
 **Concurrency.** `complete` takes only the plan row `FOR UPDATE`, while a report upsert holds the same row `FOR SHARE` (the global lock order is student `FOR SHARE` -> plan -> report row -> task -> subject `FOR SHARE`). A report racing a completion is therefore either committed first and counted in the stored analysis, or it waits and is refused with `plan_not_active`; it is never lost silently, and a double-clicked complete stores exactly one analysis. `replace_active` locks the draft and then the old active plan, both `FOR UPDATE`; `generate-next` takes the student `FOR SHARE` and then the subjects `FOR SHARE`.
 
+## Counselor web app
+
+A Persian, right-to-left single-page app (React, TypeScript, Vite, TanStack Query, React Router) in `frontend/`. It is the counselor's side of the product; the student pages come in a later phase.
+
+**Opening it.** Development: http://localhost:5173 (Vite proxies `/api/v1` to the backend). Production-like stack: http://localhost (nginx serves the built app and proxies `/api`). Log in with the account created by `create-counselor` (see "Authentication and access security"); there is no signup. Any URL below can be opened directly or reloaded: nginx falls back to the SPA shell (`scripts/smoke.sh` step 6 checks `/plans/1`). An unauthenticated visit lands on `/login` and returns to the requested page after signing in; the logout button in the header ends the session.
+
+**Screens and routes**
+
+| Route | Screen |
+|---|---|
+| `/login` | Email and password sign-in. |
+| `/` | Dashboard: one card per active student, refreshed every minute (see below). |
+| `/students` | Student list with an active/archived toggle (`?archived=1`). |
+| `/students/new` | Create a student; the one-time link and PIN are shown right after (see below). |
+| `/students/:studentId` | Profile editing, subjects (batch creation, rename, archive), the student's plans, access management (copy the access link, set or regenerate the PIN, regenerate the link) and archiving. |
+| `/students/:studentId/subjects/:subjectId/history` | Score and completion trend of one subject across the student's completed plans (chart plus table). |
+| `/plans/:planId` | Plan page: dates, tasks with live progress, and the lifecycle actions. A draft has the task editor (batch add, edit, delete), approve (with a replace-active confirmation when the student already has an active plan), cancel and delete; an active plan can be closed ("complete") or cancelled; a completed plan offers "generate next draft". |
+| `/plans/:planId/analysis` | The stored analysis of a completed plan (summary, per-subject completion, score, trend and priority). |
+| `/plans/:planId/reports` | The plan's days, newest first, with each daily report or "not reported". |
+| anything else | A Persian "not found" page. |
+
+**Conventions**
+- Everything is Persian and right-to-left (`<html lang="fa" dir="rtl">`, logical CSS properties); the Vazirmatn font is bundled, nothing is loaded from a CDN.
+- The API speaks Gregorian `YYYY-MM-DD`. The UI displays Jalali dates and Persian digits; dates are chosen with Jalali day/month/year selects, and typed numbers (targets, amounts) accept Persian, Arabic-Indic or Latin digits. The client converts at the edge, so what is sent to the API is always Gregorian.
+- "Today" is the calendar date in `Asia/Tehran`, the same rule the backend uses. The dashboard shows the server's own `today`; other client-side "today" decisions use Tehran time, never the browser's zone.
+- All numbers and colors come from the backend (spec §6); the frontend does not recompute any formula.
+
+**Dashboard colors.** The chip on each card is the server's `status_color`, shown as text plus a tint: green «مطابق برنامه» (overall completion is at least 90% of the expected completion up to today), yellow «کمی عقب» (at least 60% of it), red «نیاز به توجه» (below that, or adherence under 50%; adherence is the share of elapsed days with a report). A plan that has not started shows «شروع نشده» with its start date, and a plan whose last day has passed shows «آمادهٔ بستن» linking to the plan page. A student whose PIN is locked gets a «PIN قفل است» badge.
+
+**Pending-today note.** The expected completion counts today as elapsed, so a student who has not yet reported today can look behind or red until the evening report arrives. When the latest report is not today's, the card shows «گزارش امروز هنوز ثبت نشده», and for a yellow or red card also a note that the color is recalculated after today's report. The color itself is never altered by the UI.
+
+**Security notes**
+- The session is only the server's `HttpOnly` `cs_session` cookie. The app stores nothing in `localStorage`, `sessionStorage` or any other web storage; on load it asks `GET /api/v1/auth/me`, and any `401` clears all cached data and sends the counselor to `/login`.
+- A new student's PIN (and the PIN from "set a random PIN") is shown once in a dialog and kept only in memory; it cannot be retrieved afterwards, only replaced. The access link can be copied again from the student page.
+- Every state-changing request carries the browser's `Origin` header, which the backend checks (see "CSRF" above).
+
+**Frontend commands** (also in "Tests"): `npm test` (Vitest + Testing Library), `npm run typecheck`, `npm run lint` (Biome), `npm run build` (type check, then the production bundle in `frontend/dist`). CI runs all four after `npm ci`; the production nginx image runs `npm ci && npm run build`.
+
 ## Production-like stack
 
 On the deployment host, create a production `.env` (never reuse the dev one; both compose files read `./.env`, so do not run the prod-like stack from a checkout whose `.env` you use for development). Starting from `.env.example`, change:

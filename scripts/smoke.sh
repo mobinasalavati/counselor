@@ -25,4 +25,8 @@ echo "5) / (SPA) also carries Referrer-Policy: no-referrer"
 headers=$(curl -sI "${retry[@]}" "$base/" | tr -d '\r')
 grep -iq '^referrer-policy: no-referrer' <<<"$headers"
 
+echo "6) a counselor deep link (/plans/1) serves the SPA shell"
+page=$(curl -fsS "${retry[@]}" "$base/plans/1")
+grep -q 'dir="rtl"' <<<"$page"
+
 echo "SMOKE OK"
