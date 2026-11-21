@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"konkoor/internal/analytics"
 	"konkoor/internal/httpapi"
 	"konkoor/internal/plans"
 	"konkoor/internal/reporting"
@@ -36,6 +37,9 @@ var requiredRoutes = []string{
 	"POST /api/v1/plans/:id/approve", "POST /api/v1/plans/:id/cancel", "POST /api/v1/plans/:id/tasks",
 	"PATCH /api/v1/tasks/:id", "DELETE /api/v1/tasks/:id",
 	"GET /api/v1/s/me/plan", "GET /api/v1/s/me/reports", "PUT /api/v1/s/me/reports/:date",
+	"POST /api/v1/plans/:id/complete", "POST /api/v1/plans/:id/generate-next",
+	"GET /api/v1/plans/:id/analysis", "GET /api/v1/plans/:id/reports",
+	"GET /api/v1/dashboard", "GET /api/v1/students/:id/subjects/:sid/history",
 }
 
 // studentRoutes are the routes a student session is meant to open; every other non-public route is
@@ -60,7 +64,7 @@ func TestEveryNonPublicRouteRejectsAnonymousRequests(t *testing.T) {
 		if publicRoutes[key] {
 			continue
 		}
-		target := strings.NewReplacer(":id", "1", ":access_token", tok("x"), ":date", "2026-10-08").Replace(r.Path)
+		target := strings.NewReplacer(":id", "1", ":sid", "1", ":access_token", tok("x"), ":date", "2026-10-08").Replace(r.Path)
 		rec := e.call(r.Method, target, nil)
 		if rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s answered an anonymous request with %d, want 401", key, rec.Code)
@@ -103,7 +107,7 @@ func TestEveryCounselorRouteRejectsAStudentSession(t *testing.T) {
 		if publicRoutes[key] || studentRoutes[key] {
 			continue
 		}
-		target := strings.NewReplacer(":id", "1", ":access_token", tok("x"), ":date", "2026-10-08").Replace(r.Path)
+		target := strings.NewReplacer(":id", "1", ":sid", "1", ":access_token", tok("x"), ":date", "2026-10-08").Replace(r.Path)
 		if rec := e.call(r.Method, target, nil, withCookie(httpapi.StudentCookie, sc.Value)); rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s answered a student session with %d, want 401", key, rec.Code)
 		}
@@ -145,7 +149,7 @@ func TestEveryStudentRouteRejectsACounselorSession(t *testing.T) {
 		if !studentRoutes[key] {
 			continue
 		}
-		target := strings.NewReplacer(":id", "1", ":access_token", tok("x"), ":date", "2026-10-08").Replace(r.Path)
+		target := strings.NewReplacer(":id", "1", ":sid", "1", ":access_token", tok("x"), ":date", "2026-10-08").Replace(r.Path)
 		// The same cookie value under the student cookie name must not authenticate either.
 		for name, opt := range map[string]reqOpt{
 			"as cs_session": cn.cookieOpt(),
@@ -170,4 +174,14 @@ func TestNewRouter_PanicsWhenReportingComesWithoutAuth(t *testing.T) {
 	}()
 	logger, _ := newLogger()
 	httpapi.NewRouter(httpapi.Deps{Logger: logger, DB: fakePinger{}, Reporting: &reporting.Service{}})
+}
+
+func TestNewRouter_PanicsWhenAnalyticsComesWithoutAuth(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("NewRouter must refuse the dashboard, analysis and history routes without Deps.Auth")
+		}
+	}()
+	logger, _ := newLogger()
+	httpapi.NewRouter(httpapi.Deps{Logger: logger, DB: fakePinger{}, Analytics: &analytics.Service{}})
 }

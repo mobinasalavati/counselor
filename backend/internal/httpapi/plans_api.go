@@ -135,6 +135,46 @@ func (a *plansAPI) cancel(c *gin.Context) {
 	c.JSON(http.StatusOK, p)
 }
 
+// complete implements POST /api/v1/plans/:id/complete: it closes the active plan and stores its analysis.
+// The request has no body; a malformed or trailing one is still refused.
+func (a *plansAPI) complete(c *gin.Context) {
+	id, ok := resourceID(c)
+	if !ok {
+		return
+	}
+	if !bindOptionalJSON(c, &struct{}{}) {
+		return
+	}
+	out, err := a.svc.Complete(c.Request.Context(), CounselorFrom(c).ID, id)
+	if err != nil {
+		writeServiceError(c, a.logger, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// generateNext implements POST /api/v1/plans/:id/generate-next: 201 with the new draft, or 200 with
+// already_existed true when the student already had a draft (spec §8-6). The request has no body.
+func (a *plansAPI) generateNext(c *gin.Context) {
+	id, ok := resourceID(c)
+	if !ok {
+		return
+	}
+	if !bindOptionalJSON(c, &struct{}{}) {
+		return
+	}
+	out, err := a.svc.GenerateNext(c.Request.Context(), CounselorFrom(c).ID, id)
+	if err != nil {
+		writeServiceError(c, a.logger, err)
+		return
+	}
+	status := http.StatusCreated
+	if out.AlreadyExisted {
+		status = http.StatusOK
+	}
+	c.JSON(status, out)
+}
+
 // remove implements DELETE /api/v1/plans/:id (drafts only).
 func (a *plansAPI) remove(c *gin.Context) {
 	id, ok := resourceID(c)

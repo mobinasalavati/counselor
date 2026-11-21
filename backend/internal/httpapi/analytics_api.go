@@ -1,0 +1,82 @@
+package httpapi
+
+import (
+	"log/slog"
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+
+	"konkoor/internal/analytics"
+	"konkoor/internal/reporting"
+)
+
+// analyticsAPI serves the counselor's dashboard, a completed plan's analysis and a subject's history
+// (spec §10). Every handler passes CounselorFrom(c).ID to the service, which scopes each query by it.
+type analyticsAPI struct {
+	logger *slog.Logger
+	svc    *analytics.Service
+}
+
+// dashboard implements GET /api/v1/dashboard.
+func (a *analyticsAPI) dashboard(c *gin.Context) {
+	out, err := a.svc.Dashboard(c.Request.Context(), CounselorFrom(c).ID)
+	if err != nil {
+		writeServiceError(c, a.logger, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// analysis implements GET /api/v1/plans/:id/analysis.
+func (a *analyticsAPI) analysis(c *gin.Context) {
+	id, ok := resourceID(c)
+	if !ok {
+		return
+	}
+	out, err := a.svc.Analysis(c.Request.Context(), CounselorFrom(c).ID, id)
+	if err != nil {
+		writeServiceError(c, a.logger, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// subjectHistory implements GET /api/v1/students/:id/subjects/:sid/history. Both ids follow resourceID:
+// anything but a canonical positive decimal is a resource that does not exist.
+func (a *analyticsAPI) subjectHistory(c *gin.Context) {
+	studentID, ok := resourceID(c)
+	if !ok {
+		return
+	}
+	subjectID, ok := parseResourceID(c.Param("sid"))
+	if !ok {
+		NotFound(c)
+		return
+	}
+	out, err := a.svc.SubjectHistory(c.Request.Context(), CounselorFrom(c).ID, studentID, subjectID)
+	if err != nil {
+		writeServiceError(c, a.logger, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// planReportsAPI serves the counselor's read of a plan's daily reports.
+type planReportsAPI struct {
+	logger *slog.Logger
+	svc    *reporting.Service
+}
+
+// list implements GET /api/v1/plans/:id/reports. The list is never null.
+func (a *planReportsAPI) list(c *gin.Context) {
+	id, ok := resourceID(c)
+	if !ok {
+		return
+	}
+	out, err := a.svc.ListForPlan(c.Request.Context(), CounselorFrom(c).ID, id)
+	if err != nil {
+		writeServiceError(c, a.logger, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"reports": out})
+}

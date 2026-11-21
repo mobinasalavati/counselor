@@ -2,7 +2,14 @@ package httpapi
 
 import "github.com/gin-gonic/gin"
 
-// registerWorkspaceRoutes wires the Phase 4 counselor routes (spec §10: students, subjects, plans, tasks).
+// registerWorkspaceRoutes wires the counselor routes: the Phase 4 students, subjects, plans and tasks
+// (spec §10), and the Phase 6 additions:
+//
+//	POST /plans/:id/complete, POST /plans/:id/generate-next            (Plans)
+//	GET  /plans/:id/reports                                            (Reporting)
+//	GET  /plans/:id/analysis, GET /dashboard,
+//	GET  /students/:id/subjects/:sid/history                           (Analytics)
+//
 // It is only reached from registerAuthRoutes, so requireCounselor is always the group middleware, and
 // NewRouter refuses to build when these services are set without Deps.Auth. Nothing here may be
 // registered outside a group that carries requireCounselor.
@@ -22,21 +29,40 @@ func registerWorkspaceRoutes(v1 *gin.RouterGroup, studentsGroup *gin.RouterGroup
 		subjects.POST("/:id/archive", sa.archiveSubject)
 	}
 
+	// The plans group also carries the reports and analysis reads, which exist without Deps.Plans.
+	var plansGroup *gin.RouterGroup
+	if d.Plans != nil || d.Reporting != nil || d.Analytics != nil {
+		plansGroup = v1.Group("/plans", NoStore(), requireCounselor)
+	}
+
 	if d.Plans != nil {
 		pa := &plansAPI{logger: d.Logger, svc: d.Plans}
 		studentsGroup.GET("/:id/plans", pa.listForStudent)
 		studentsGroup.POST("/:id/plans", pa.create)
 
-		plansGroup := v1.Group("/plans", NoStore(), requireCounselor)
 		plansGroup.GET("/:id", pa.get)
 		plansGroup.PATCH("/:id", pa.patch)
 		plansGroup.DELETE("/:id", pa.remove)
 		plansGroup.POST("/:id/approve", pa.approve)
 		plansGroup.POST("/:id/cancel", pa.cancel)
+		plansGroup.POST("/:id/complete", pa.complete)
+		plansGroup.POST("/:id/generate-next", pa.generateNext)
 		plansGroup.POST("/:id/tasks", pa.createTasks)
 
 		tasksGroup := v1.Group("/tasks", NoStore(), requireCounselor)
 		tasksGroup.PATCH("/:id", pa.patchTask)
 		tasksGroup.DELETE("/:id", pa.deleteTask)
+	}
+
+	if d.Reporting != nil {
+		ra := &planReportsAPI{logger: d.Logger, svc: d.Reporting}
+		plansGroup.GET("/:id/reports", ra.list)
+	}
+
+	if d.Analytics != nil {
+		aa := &analyticsAPI{logger: d.Logger, svc: d.Analytics}
+		plansGroup.GET("/:id/analysis", aa.analysis)
+		studentsGroup.GET("/:id/subjects/:sid/history", aa.subjectHistory)
+		v1.Group("/dashboard", NoStore(), requireCounselor).GET("", aa.dashboard)
 	}
 }

@@ -6,26 +6,37 @@ import (
 	"strings"
 	"testing"
 
+	"konkoor/internal/analytics"
 	"konkoor/internal/plans"
 	"konkoor/internal/reporting"
 	"konkoor/internal/students"
 )
 
 // jsonTags returns the sorted JSON names of the struct's fields. A field without a json name (or
-// with "-") fails the test: its wire name would silently depend on the Go field name.
+// with "-") fails the test: its wire name would silently depend on the Go field name. An embedded struct
+// without a json tag is flattened the way encoding/json does, so its fields count as the outer type's.
 func jsonTags(t *testing.T, v any) []string {
 	t.Helper()
-	typ := reflect.TypeOf(v)
+	tags := collectJSONTags(t, reflect.TypeOf(v))
+	sort.Strings(tags)
+	return tags
+}
+
+func collectJSONTags(t *testing.T, typ reflect.Type) []string {
+	t.Helper()
 	var tags []string
 	for i := 0; i < typ.NumField(); i++ {
 		f := typ.Field(i)
 		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if f.Anonymous && name == "" && f.Type.Kind() == reflect.Struct {
+			tags = append(tags, collectJSONTags(t, f.Type)...)
+			continue
+		}
 		if name == "" || name == "-" {
 			t.Fatalf("%s.%s has no json name", typ, f.Name)
 		}
 		tags = append(tags, name)
 	}
-	sort.Strings(tags)
 	return tags
 }
 
@@ -61,6 +72,51 @@ func TestReportingWireStructsAreDecodedDirectly(t *testing.T) {
 	} {
 		if got := jsonTags(t, tc.v); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s json fields = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// Phases 7 and 9 read these types by their JSON names (the dashboard and analysis screens, the LLM
+// input). A renamed or added field must fail here, not silently change the wire. Names are sorted.
+func TestAnalyticsWireNames(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		v    any
+		want []string
+	}{
+		{"PlanAnalysis", analytics.PlanAnalysis{}, []string{
+			"adherence_pct", "ai_status", "ai_summary", "generated_at", "overall_completion_pct", "plan_days", "plan_id",
+			"planned_end_date", "regenerated_count", "reported_days", "status_color", "stored", "subjects",
+		}},
+		{"SubjectAnalysis", analytics.SubjectAnalysis{}, []string{
+			"ai_notes", "attempted_total", "baseline_level", "completion_pct", "priority", "score_pct", "subject_id", "subject_name", "trend",
+		}},
+		{"DashboardCard", analytics.DashboardCard{}, []string{
+			"active_plan", "days_to_exam", "exam_date", "grade", "name", "student_id", "target_rank", "track",
+		}},
+		{"ActivePlanStatus", analytics.ActivePlanStatus{}, []string{
+			"adherence_pct", "days_to_end", "elapsed_days", "end_date", "expected_pct", "overall_completion_pct", "plan_days", "plan_id",
+			"ready_to_close", "reported_days", "start_date", "status_color",
+		}},
+		{"HistoryPoint", analytics.HistoryPoint{}, []string{
+			"attempted_total", "completion_pct", "end_date", "plan_id", "score_pct", "start_date",
+		}},
+		{"TaskProgress", plans.TaskProgress{}, []string{
+			"attempted", "done_so_far", "id", "plan_id", "progress_pct", "score_pct", "source", "subject_id", "subject_name",
+			"target_value", "task_type", "title", "unit", "weight",
+		}},
+		{"NextPlan", plans.NextPlan{}, []string{
+			"already_existed", "tasks", "activated_at", "completed_at", "created_at", "end_date", "id", "planned_end_date",
+			"previous_plan_id", "start_date", "status", "student_id",
+		}},
+		{"Plan", plans.Plan{}, []string{
+			"activated_at", "completed_at", "created_at", "end_date", "id", "planned_end_date", "previous_plan_id", "start_date", "status", "student_id",
+		}},
+	} {
+		want := append([]string(nil), tc.want...)
+		sort.Strings(want)
+		if got := jsonTags(t, tc.v); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s json fields = %v, want %v", tc.name, got, want)
 		}
 	}
 }

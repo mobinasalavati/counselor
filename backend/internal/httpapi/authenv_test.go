@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 
+	"konkoor/internal/analytics"
 	"konkoor/internal/auth"
 	"konkoor/internal/httpapi"
 	"konkoor/internal/plans"
@@ -76,6 +77,7 @@ func newAuthEnvWith(t *testing.T, tweak func(d *httpapi.Deps, clock *fakeClock))
 		Students:     students.New(pool, svc),
 		Plans:        plans.New(pool, plans.Options{Location: tehran, Now: clock.Now}),
 		Reporting:    reporting.New(pool, reporting.Options{Location: tehran, BackfillDays: 7, Now: clock.Now}),
+		Analytics:    analytics.New(pool, analytics.Options{Location: tehran, Now: clock.Now}),
 		CookieSecure: true,
 		Limits:       httpapi.NewLimits(ratelimit.WithClock(clock.Now)),
 	}
