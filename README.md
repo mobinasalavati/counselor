@@ -36,6 +36,11 @@ docker compose -f docker-compose.dev.yml down -v   # also wipe the dev database 
 docker compose -f docker-compose.dev.yml run --rm backend go test ./... -count=1
 # frontend
 docker compose -f docker-compose.dev.yml run --rm --no-deps frontend npm test
+docker compose -f docker-compose.dev.yml run --rm --no-deps frontend npm run typecheck
+docker compose -f docker-compose.dev.yml run --rm --no-deps frontend npm run lint
+docker compose -f docker-compose.dev.yml run --rm --no-deps frontend npm run build
+# a single file
+docker compose -f docker-compose.dev.yml run --rm --no-deps frontend npm test -- src/lib/jalali.test.ts
 ```
 
 Integration tests read `TEST_DATABASE_URL` and create/drop a fresh database per test (`internal/testdb`).

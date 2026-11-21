@@ -1,0 +1,52 @@
+const DAY_MS = 86_400_000;
+
+const tehranFormat = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Tehran',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+function pad(n: number, width: number): string {
+  return String(n).padStart(width, '0');
+}
+
+function parseIso(iso: string): number {
+  const [y, m, d] = iso.split('-').map(Number) as [number, number, number];
+  return Date.UTC(y, m - 1, d);
+}
+
+function toIso(ms: number): string {
+  const dt = new Date(ms);
+  return `${pad(dt.getUTCFullYear(), 4)}-${pad(dt.getUTCMonth() + 1, 2)}-${pad(dt.getUTCDate(), 2)}`;
+}
+
+/** Today's calendar date in Tehran as YYYY-MM-DD. */
+export function tehranToday(now: Date = new Date()): string {
+  return tehranFormat.format(now);
+}
+
+export function addDays(iso: string, n: number): string {
+  return toIso(parseIso(iso) + n * DAY_MS);
+}
+
+/** Number of days from start to end, both included. */
+export function daysInclusive(start: string, end: string): number {
+  return Math.round((parseIso(end) - parseIso(start)) / DAY_MS) + 1;
+}
+
+export function datesInRange(start: string, end: string): string[] {
+  const count = daysInclusive(start, end);
+  const out: string[] = [];
+  for (let i = 0; i < count; i++) out.push(addDays(start, i));
+  return out;
+}
+
+/** True for a real calendar date in YYYY-MM-DD form. */
+export function isIsoDate(s: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
