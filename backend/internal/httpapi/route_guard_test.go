@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"konkoor/internal/httpapi"
+	"konkoor/internal/plans"
 	"konkoor/internal/students"
 )
 
@@ -29,6 +30,10 @@ var requiredRoutes = []string{
 	"GET /api/v1/students/:id", "PATCH /api/v1/students/:id", "POST /api/v1/students/:id/archive",
 	"GET /api/v1/students/:id/subjects", "POST /api/v1/students/:id/subjects",
 	"PATCH /api/v1/subjects/:id", "POST /api/v1/subjects/:id/archive",
+	"GET /api/v1/students/:id/plans", "POST /api/v1/students/:id/plans",
+	"GET /api/v1/plans/:id", "PATCH /api/v1/plans/:id", "DELETE /api/v1/plans/:id",
+	"POST /api/v1/plans/:id/approve", "POST /api/v1/plans/:id/cancel", "POST /api/v1/plans/:id/tasks",
+	"PATCH /api/v1/tasks/:id", "DELETE /api/v1/tasks/:id",
 }
 
 // studentRoutes are the routes a student session is meant to open; every other non-public route is
@@ -112,4 +117,14 @@ func TestNewRouter_PanicsWhenWorkspaceServicesComeWithoutAuth(t *testing.T) {
 	}()
 	logger, _ := newLogger()
 	httpapi.NewRouter(httpapi.Deps{Logger: logger, DB: fakePinger{}, Students: &students.Service{}})
+}
+
+func TestNewRouter_PanicsWhenPlansComeWithoutAuth(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("NewRouter must refuse plan routes without Deps.Auth")
+		}
+	}()
+	logger, _ := newLogger()
+	httpapi.NewRouter(httpapi.Deps{Logger: logger, DB: fakePinger{}, Plans: &plans.Service{}})
 }

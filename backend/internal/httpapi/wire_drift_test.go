@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"konkoor/internal/plans"
 	"konkoor/internal/students"
 )
 
@@ -37,6 +38,7 @@ func TestPatchWireStructsMirrorTheServiceInputs(t *testing.T) {
 	}{
 		{"student", patchStudentRequest{}, students.UpdateInput{}},
 		{"subject", patchSubjectRequest{}, students.SubjectUpdate{}},
+		{"plan", patchPlanRequest{}, plans.UpdateInput{}},
 	} {
 		wire, svc := jsonTags(t, tc.wire), jsonTags(t, tc.svc)
 		if !reflect.DeepEqual(wire, svc) {

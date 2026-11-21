@@ -21,4 +21,22 @@ func registerWorkspaceRoutes(v1 *gin.RouterGroup, studentsGroup *gin.RouterGroup
 		subjects.PATCH("/:id", sa.patchSubject)
 		subjects.POST("/:id/archive", sa.archiveSubject)
 	}
+
+	if d.Plans != nil {
+		pa := &plansAPI{logger: d.Logger, svc: d.Plans}
+		studentsGroup.GET("/:id/plans", pa.listForStudent)
+		studentsGroup.POST("/:id/plans", pa.create)
+
+		plansGroup := v1.Group("/plans", NoStore(), requireCounselor)
+		plansGroup.GET("/:id", pa.get)
+		plansGroup.PATCH("/:id", pa.patch)
+		plansGroup.DELETE("/:id", pa.remove)
+		plansGroup.POST("/:id/approve", pa.approve)
+		plansGroup.POST("/:id/cancel", pa.cancel)
+		plansGroup.POST("/:id/tasks", pa.createTasks)
+
+		tasksGroup := v1.Group("/tasks", NoStore(), requireCounselor)
+		tasksGroup.PATCH("/:id", pa.patchTask)
+		tasksGroup.DELETE("/:id", pa.deleteTask)
+	}
 }

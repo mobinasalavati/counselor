@@ -81,3 +81,6 @@ func rawJSON(body string) reqOpt {
 		r.Header.Set("Content-Type", "application/json")
 	}
 }
+
+// cookieOpt attaches this counselor's session cookie, for calls that also need a raw body or header option.
+func (c *counselorClient) cookieOpt() reqOpt { return withCookie(httpapi.CounselorCookie, c.cookie) }
