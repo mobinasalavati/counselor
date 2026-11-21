@@ -11,7 +11,9 @@ import (
 
 // ActivePlanStatus is the live state of a student's active plan. For a running plan adherence is
 // reported_days / elapsed_days (not plan_days: dividing by the whole plan would make every plan red on its
-// second day). A plan that has not started has no adherence and no color.
+// second day). A plan that has not started has no adherence and no color. LastReportDate lets a client tell
+// "has not reported today yet" apart from "behind" without reading the reports: it is the latest report date
+// up to and including today, null when the plan has no report yet.
 type ActivePlanStatus struct {
 	PlanID               int64    `json:"plan_id"`
 	StartDate            string   `json:"start_date"`
@@ -21,6 +23,7 @@ type ActivePlanStatus struct {
 	DaysToEnd            int      `json:"days_to_end"`
 	ReadyToClose         bool     `json:"ready_to_close"`
 	ReportedDays         int      `json:"reported_days"`
+	LastReportDate       *string  `json:"last_report_date"`
 	OverallCompletionPct float64  `json:"overall_completion_pct"`
 	ExpectedPct          float64  `json:"expected_pct"`
 	AdherencePct         *float64 `json:"adherence_pct"`
@@ -72,8 +75,12 @@ func (s *Service) Dashboard(ctx context.Context, counselorID int64) (Dashboard, 
 		return Dashboard{}, fmt.Errorf("count reported days: %w", err)
 	}
 	reported := make(map[int64]int, len(counts))
+	lastReport := make(map[int64]string, len(counts))
 	for _, c := range counts {
 		reported[c.PlanID] = int(c.ReportedDays)
+		if c.LastReportDate.Valid {
+			lastReport[c.PlanID] = c.LastReportDate.Time.Format(domain.DateLayout)
+		}
 	}
 
 	out := Dashboard{Today: today.Format(domain.DateLayout), Students: make([]DashboardCard, 0, len(rows))}
@@ -94,15 +101,19 @@ func (s *Service) Dashboard(ctx context.Context, counselorID int64) (Dashboard, 
 			card.DaysToExam = &days
 		}
 		if r.PlanID.Valid {
+			var last *string
+			if d, ok := lastReport[r.PlanID.Int64]; ok {
+				last = &d
+			}
 			card.ActivePlan = activePlanStatus(r.PlanID.Int64, r.StartDate.Time, r.EndDate.Time, today,
-				facts[r.PlanID.Int64], reported[r.PlanID.Int64])
+				facts[r.PlanID.Int64], reported[r.PlanID.Int64], last)
 		}
 		out.Students = append(out.Students, card)
 	}
 	return out, nil
 }
 
-func activePlanStatus(planID int64, start, end, today time.Time, tasks []TaskFacts, reportedDays int) *ActivePlanStatus {
+func activePlanStatus(planID int64, start, end, today time.Time, tasks []TaskFacts, reportedDays int, lastReport *string) *ActivePlanStatus {
 	planDays := domain.DaysInclusive(start, end)
 	elapsed := ElapsedDays(start, end, today)
 	overall := WeightedCompletion(tasks)
@@ -115,6 +126,7 @@ func activePlanStatus(planID int64, start, end, today time.Time, tasks []TaskFac
 		DaysToEnd:            max(domain.DaysInclusive(today, end)-1, 0),
 		ReadyToClose:         today.After(end),
 		ReportedDays:         reportedDays,
+		LastReportDate:       lastReport,
 		OverallCompletionPct: overall,
 		ExpectedPct:          ExpectedPct(elapsed, planDays),
 	}

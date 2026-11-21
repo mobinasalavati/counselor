@@ -24,9 +24,11 @@ WHERE t.plan_id = ANY(sqlc.arg(plan_ids)::bigint[]) AND st.counselor_id = sqlc.a
 GROUP BY t.id, sub.id
 ORDER BY t.plan_id, t.id;
 
--- Distinct report days per plan up to and including up_to. A plan without any report has no row.
+-- Distinct report days per plan up to and including up_to, and the latest of those days. A plan without any
+-- report has no row.
 -- name: CountReportedDaysForPlans :many
-SELECT r.plan_id, COUNT(DISTINCT r.report_date)::bigint AS reported_days
+SELECT r.plan_id, COUNT(DISTINCT r.report_date)::bigint AS reported_days,
+       MAX(r.report_date)::date AS last_report_date
 FROM daily_reports r
 JOIN study_plans p ON p.id = r.plan_id
 JOIN students st ON st.id = p.student_id

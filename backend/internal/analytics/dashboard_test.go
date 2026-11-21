@@ -83,6 +83,39 @@ func TestDashboard_NoReportsIsZeroAndRed(t *testing.T) {
 	}
 }
 
+func TestDashboard_LastReportDate(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	sub := e.subject(sid, "Math", "medium")
+	pid := e.plan(sid, "active", "2026-10-01", "2026-10-14")
+	task := e.studyTask(pid, sid, sub, 14, 1)
+	svc := e.service("2026-10-08")
+
+	if p := dashboardCard(t, svc, cid).ActivePlan; p == nil || p.LastReportDate != nil {
+		t.Fatalf("without a report last_report_date = %v, want nil", p)
+	}
+
+	for _, d := range []string{"2026-10-03", "2026-10-07"} {
+		e.progressStudy(e.report(pid, sid, d), pid, task, 1)
+	}
+	want := func(date string) {
+		t.Helper()
+		p := dashboardCard(t, svc, cid).ActivePlan
+		if p == nil || p.LastReportDate == nil || *p.LastReportDate != date {
+			t.Fatalf("last_report_date = %v, want %s", p.LastReportDate, date)
+		}
+	}
+	want("2026-10-07")
+
+	e.progressStudy(e.report(pid, sid, "2026-10-08"), pid, task, 1)
+	want("2026-10-08")
+
+	// A row after today (the fake clock) is not a report yet.
+	e.report(pid, sid, "2026-10-09")
+	want("2026-10-08")
+}
+
 func TestDashboard_NotStartedAndOverdue(t *testing.T) {
 	e := newEnv(t)
 	cid := e.counselor()

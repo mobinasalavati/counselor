@@ -12,7 +12,8 @@ import (
 )
 
 const countReportedDaysForPlans = `-- name: CountReportedDaysForPlans :many
-SELECT r.plan_id, COUNT(DISTINCT r.report_date)::bigint AS reported_days
+SELECT r.plan_id, COUNT(DISTINCT r.report_date)::bigint AS reported_days,
+       MAX(r.report_date)::date AS last_report_date
 FROM daily_reports r
 JOIN study_plans p ON p.id = r.plan_id
 JOIN students st ON st.id = p.student_id
@@ -29,11 +30,13 @@ type CountReportedDaysForPlansParams struct {
 }
 
 type CountReportedDaysForPlansRow struct {
-	PlanID       int64
-	ReportedDays int64
+	PlanID         int64
+	ReportedDays   int64
+	LastReportDate pgtype.Date
 }
 
-// Distinct report days per plan up to and including up_to. A plan without any report has no row.
+// Distinct report days per plan up to and including up_to, and the latest of those days. A plan without any
+// report has no row.
 func (q *Queries) CountReportedDaysForPlans(ctx context.Context, arg CountReportedDaysForPlansParams) ([]CountReportedDaysForPlansRow, error) {
 	rows, err := q.db.Query(ctx, countReportedDaysForPlans, arg.PlanIds, arg.CounselorID, arg.UpTo)
 	if err != nil {
@@ -43,7 +46,7 @@ func (q *Queries) CountReportedDaysForPlans(ctx context.Context, arg CountReport
 	var items []CountReportedDaysForPlansRow
 	for rows.Next() {
 		var i CountReportedDaysForPlansRow
-		if err := rows.Scan(&i.PlanID, &i.ReportedDays); err != nil {
+		if err := rows.Scan(&i.PlanID, &i.ReportedDays, &i.LastReportDate); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

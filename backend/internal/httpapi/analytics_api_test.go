@@ -350,6 +350,9 @@ func TestDashboard_HTTP(t *testing.T) {
 	if ap["adherence_pct"] != 12.5 || ap["status_color"] != "red" || ap["plan_id"] != float64(w.plan) {
 		t.Errorf("active_plan = %v", ap)
 	}
+	if ap["last_report_date"] != "2026-10-07" {
+		t.Errorf("active_plan.last_report_date = %v, want 2026-10-07", ap["last_report_date"])
+	}
 
 	fresh := w.e.newCounselor("b@example.test")
 	empty := fresh.do(http.MethodGet, "/api/v1/dashboard", nil)

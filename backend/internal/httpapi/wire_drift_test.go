@@ -95,7 +95,7 @@ func TestAnalyticsWireNames(t *testing.T) {
 			"active_plan", "days_to_exam", "exam_date", "grade", "name", "student_id", "target_rank", "track",
 		}},
 		{"ActivePlanStatus", analytics.ActivePlanStatus{}, []string{
-			"adherence_pct", "days_to_end", "elapsed_days", "end_date", "expected_pct", "overall_completion_pct", "plan_days", "plan_id",
+			"adherence_pct", "days_to_end", "elapsed_days", "end_date", "expected_pct", "last_report_date", "overall_completion_pct", "plan_days", "plan_id",
 			"ready_to_close", "reported_days", "start_date", "status_color",
 		}},
 		{"HistoryPoint", analytics.HistoryPoint{}, []string{
