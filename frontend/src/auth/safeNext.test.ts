@@ -16,6 +16,11 @@ describe('safeNext', () => {
     '/\\evil',
     'https://evil.example',
     'plans/3',
+    '/\t/evil.example',
+    '/\n/evil',
+    '/\r/evil',
+    '/\u0000x',
+    '/plans/3\u007f',
   ])('falls back to / for %j', (next) => {
     expect(safeNext(next)).toBe('/');
   });
