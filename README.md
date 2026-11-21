@@ -99,6 +99,38 @@ All routes are under `/api/v1`, need the `cs_session` cookie (401 otherwise), se
 - `413 payload_too_large` for bodies over 64 KiB.
 - `409` with one of: `plan_not_draft`, `plan_not_cancellable`, `plan_not_editable`, `plan_empty`, `active_plan_exists`, `draft_plan_exists`, `plan_overlap`, `plan_referenced` (a plan that another plan builds on cannot be deleted: cancel it), `reports_outside_range`, `subject_name_taken`, `student_archived`.
 
+## Student daily reporting (student API)
+
+Three routes under `/api/v1/s/me`, all behind the student session: the `st_session` cookie from `POST /s/:access_token/verify-pin` (401 without a session, with an expired one, or when the student has been archived). Responses carry `Cache-Control: no-store`, and `PUT` needs an allowed `Origin` header like every other write. Nothing the client sends names a student or a plan: both come from the session, so another student's plan or task is simply "unknown" (a field error), never a 403.
+
+| Route | Purpose |
+|---|---|
+| `GET /s/me/plan` | The student's active plan with each task's progress so far. |
+| `GET /s/me/reports?from=&to=` | The student's reports, oldest first, each with its entries. `to` defaults to today and `from` to `to` minus `REPORT_BACKFILL_DAYS`; the range may span at most 366 days. Returns `{"reports": [...]}` (never `null`). |
+| `PUT /s/me/reports/:date` | Create or replace the report of one day. Body: `{"note": "...", "entries": [...]}`; an absent body is an empty report. |
+
+**Rules**
+- The server decides what "today" is: the calendar date in `APP_TIMEZONE` (`Asia/Tehran`). The client never sends one; a day rolls over at Tehran midnight, not UTC midnight.
+- A report may be written for a date from today minus `REPORT_BACKFILL_DAYS` (default 7) up to today. A later date is `in_the_future`, an earlier one `too_old`.
+- Reports are written only against the student's **active** plan, and the date must lie inside the plan's `start_date`..`end_date` (`outside_plan_range`).
+- `PUT` is a full replacement and idempotent: the entries sent become that day's entries, entries left out are deleted, and resending the same body changes nothing. A task is never double counted.
+- Each entry names a `task_id` of the active plan and carries the shape of its task type: a `study` task takes `amount` (a non-negative number with at most two decimals, up to 99,999,999.99), a `test` task takes all three of `correct`, `wrong` and `blank` (integers 0-1,000,000). Mixing the shapes, an empty entry, or the wrong shape for the task's type is rejected. At most 100 entries and a note of at most 2000 characters (the note is optional). Unknown JSON keys (for example `student_id`) are ignored.
+- Body limits are those of the counselor API: a malformed body is `400 validation_failed` (`body: invalid_json`), a body over 64 KiB is `413 payload_too_large`.
+
+**`GET /s/me/plan` response**
+- `plan`: `id`, `start_date`, `end_date`, `activated_at`.
+- `tasks[]`: `id`, `subject_id`, `subject_name`, `title`, `task_type`, `target_value`, `unit`, `weight`, `done_so_far`, and `correct_total` / `wrong_total` / `blank_total` (numbers for `test` tasks, `null` for `study` tasks). `done_so_far` is the **raw cumulative sum** of everything reported (study: the amounts; test: correct + wrong + blank). It is not capped at `target_value`, so it can exceed it; percentages and analysis are not computed here.
+- `today`: the current Tehran date. `earliest_report_date` / `latest_report_date`: the dates a report may be written for right now (the plan range intersected with the backfill window); both are `null` when there is no reportable day, for example a plan that starts in the future.
+- A student without an active plan gets `409 plan_not_active`.
+
+**Errors** use the same envelope as the counselor API:
+- `400 validation_failed` with `details.fields`: `date` (`invalid_date`, `in_the_future`, `too_old`, `outside_plan_range`), `note` (`too_long`, `invalid`; a blank note is stored as none), `entries` (`too_many`), `entries[<i>].task_id` (`required`, `duplicate`, `unknown_task`), `entries[<i>].amount` (`invalid_number`: NaN, negative, more than two decimals or too large), `entries[<i>].correct|wrong|blank` (`required`, `invalid_count`), and `entries[<i>]` itself (`mixed_shape`, `empty_entry`, `shape_mismatch`). For the list: `from` / `to` (`invalid_date`, `after_to`, `range_too_large`). All input problems are reported together.
+- `409 plan_not_active` (no active plan, on all three routes) and `409 student_archived` (a `PUT` racing with the archiving of the student).
+
+**Concurrency.** Every writer takes locks in the same order so that concurrent requests cannot deadlock: student row `FOR SHARE` -> plan -> task `FOR NO KEY UPDATE` -> subject `FOR SHARE`. A report takes the plan `FOR SHARE` *before* it compares the date with the plan range, so a concurrent change of the plan's dates or a cancel is either waited for or waits for the report, and a report can never land outside the range. (Within a report, its own row is locked after the plan and before any of its entries are written; the task and subject locks are taken by the database trigger on each entry.)
+
+The counselor's view of these reports (reading them, the analysis) arrives in Phase 6; there are no counselor-side report routes yet.
+
 ## Production-like stack
 
 On the deployment host, create a production `.env` (never reuse the dev one; both compose files read `./.env`, so do not run the prod-like stack from a checkout whose `.env` you use for development). Starting from `.env.example`, change:

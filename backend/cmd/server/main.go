@@ -19,6 +19,7 @@ import (
 	"konkoor/internal/database"
 	"konkoor/internal/httpapi"
 	"konkoor/internal/plans"
+	"konkoor/internal/reporting"
 	"konkoor/internal/students"
 )
 
@@ -109,8 +110,10 @@ func run(logger *slog.Logger) error {
 	return srv.Shutdown(shutdownCtx)
 }
 
-// buildRouter wires every service into the HTTP layer. A nil Students or Plans silently drops its
-// routes, so this is the single place that constructs them (and is covered by a route-table test).
+// buildRouter wires every service into the HTTP layer. A nil Students, Plans or Reporting service
+// silently drops its routes, so this is the single place that constructs them (and is covered by a
+// route-table test). reporting.New panics on a missing Location or a backfill below 1, which config.Load
+// already guarantees.
 func buildRouter(logger *slog.Logger, cfg config.Config, pool *pgxpool.Pool, authSvc *auth.Service) *gin.Engine {
 	return httpapi.NewRouter(httpapi.Deps{
 		Logger:         logger,
@@ -118,6 +121,7 @@ func buildRouter(logger *slog.Logger, cfg config.Config, pool *pgxpool.Pool, aut
 		Auth:           authSvc,
 		Students:       students.New(pool, authSvc),
 		Plans:          plans.New(pool),
+		Reporting:      reporting.New(pool, reporting.Options{Location: cfg.Location, BackfillDays: cfg.ReportBackfillDays}),
 		CookieSecure:   cfg.SessionCookieSecure,
 		TrustedProxies: cfg.TrustedProxies,
 		AllowedOrigins: cfg.AllowedOrigins,
