@@ -733,3 +733,133 @@ a.btn {
 .task-row {
   grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
 }
+
+/* Review views */
+.note-block {
+  margin-block: 0 var(--gap);
+  padding-block: 0.6rem;
+  padding-inline: 0.75rem;
+  border: 1px solid var(--yellow-ink);
+  border-radius: var(--radius);
+  background: var(--yellow);
+  color: var(--yellow-ink);
+}
+
+.plain-text,
+.report-note {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.report-note {
+  margin-block: 0 0.5rem;
+}
+
+.report-summary {
+  margin-block: 0 0.75rem;
+}
+
+.report-entries {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+
+.entry-title {
+  font-weight: 700;
+}
+
+.table .row-priority-high th,
+.table .row-priority-high td {
+  background: var(--red);
+  color: var(--red-ink);
+}
+
+.table .row-priority-high a {
+  color: inherit;
+}
+
+.priority-flag {
+  font-size: 0.875rem;
+}
+
+.chart {
+  margin: 0;
+}
+
+.chart-svg {
+  display: block;
+  inline-size: 100%;
+  max-inline-size: 44rem;
+  block-size: auto;
+  background: var(--surface);
+}
+
+.chart-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.chart-zero {
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+.chart-label {
+  fill: var(--ink-muted);
+  font-size: 12px;
+  font-family: inherit;
+}
+
+.chart-line {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.chart-line-completion {
+  stroke: var(--primary);
+}
+
+.chart-line-score {
+  stroke: #8a4b00;
+  stroke-dasharray: 7 4;
+}
+
+.chart-dot-completion {
+  fill: var(--primary);
+}
+
+.chart-dot-score {
+  fill: var(--surface);
+  stroke: #8a4b00;
+  stroke-width: 2.5;
+}
+
+.chart-caption {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-block-start: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chart-key {
+  display: inline-block;
+  inline-size: 1.75rem;
+  vertical-align: middle;
+  border-block-start: 3px solid var(--primary);
+}
+
+.chart-key-score {
+  border-block-start: 3px dashed #8a4b00;
+}

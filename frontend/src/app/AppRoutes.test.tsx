@@ -85,7 +85,7 @@ describe('AppRoutes', () => {
     ['/students', 'دانش‌آموزان'],
     ['/students/new', 'دانش‌آموز جدید'],
     ['/students/3', 'دانش‌آموز'],
-    ['/students/3/subjects/4/history', 'تاریخچهٔ درس'],
+    ['/students/3/subjects/4/history', 'روند درس'],
     ['/plans/5', 'برنامه'],
     ['/plans/5/analysis', 'تحلیل برنامه'],
     ['/plans/5/reports', 'گزارش‌های برنامه'],
@@ -96,6 +96,9 @@ describe('AppRoutes', () => {
       'GET /students': { json: { students: [] } },
       'GET /students/3': apiError(404, 'not_found'),
       'GET /plans/5': apiError(404, 'not_found'),
+      'GET /plans/5/analysis': apiError(404, 'not_found'),
+      'GET /plans/5/reports': apiError(404, 'not_found'),
+      'GET /students/3/subjects/4/history': apiError(404, 'not_found'),
     });
     renderApp(path);
     expect(

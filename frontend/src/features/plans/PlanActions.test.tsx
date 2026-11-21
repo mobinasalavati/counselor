@@ -156,6 +156,8 @@ describe('PlanActions — active', () => {
     const { api, state, user } = setupPlanPage(
       { plan: { status: 'active', tasks: [TASK] } },
       {
+        // Read by the analysis page this test lands on.
+        'GET /plans/5/analysis': { json: anAnalysis() },
         'POST /plans/5/complete': () => {
           state.plan = { ...state.plan, status: 'completed' };
           return { json: { plan: state.plan, analysis: anAnalysis() } };
