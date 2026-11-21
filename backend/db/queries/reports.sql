@@ -63,3 +63,34 @@ FROM task_progress tp
 JOIN daily_reports r ON r.id = tp.daily_report_id
 WHERE tp.daily_report_id = ANY(sqlc.arg(report_ids)::bigint[]) AND r.student_id = sqlc.arg(student_id)
 ORDER BY tp.daily_report_id, tp.task_id;
+
+-- The student's own active plan, read without a lock: the plan view is a snapshot, and every write path
+-- re-checks under its own locks.
+-- name: GetActivePlanForStudentSelf :one
+SELECT * FROM study_plans
+WHERE student_id = sqlc.arg(student_id) AND status = 'active';
+
+-- Each task of the plan with the sum of everything reported against it so far. A task with no progress
+-- yields zeros (the LEFT JOIN row has NULLs, and COALESCE makes them 0). The raw amount sum and the three
+-- count sums are returned as stored; the service decides which of them applies to the task's type.
+-- name: ListTasksWithTotalsForPlan :many
+SELECT t.id, t.subject_id, s.name AS subject_name, t.title, t.task_type, t.target_value, t.unit, t.weight,
+       COALESCE(SUM(tp.amount), 0)::numeric AS amount_total,
+       COALESCE(SUM(tp.correct_count), 0)::bigint AS correct_total,
+       COALESCE(SUM(tp.wrong_count), 0)::bigint AS wrong_total,
+       COALESCE(SUM(tp.blank_count), 0)::bigint AS blank_total
+FROM tasks t
+JOIN subjects s ON s.id = t.subject_id
+LEFT JOIN task_progress tp ON tp.task_id = t.id
+WHERE t.plan_id = sqlc.arg(plan_id) AND t.student_id = sqlc.arg(student_id)
+GROUP BY t.id, s.name
+ORDER BY t.id;
+
+-- Reports are reached through the student's plans (and also carry the student id themselves), so a report
+-- can only be returned when both agree on the student.
+-- name: ListReportsForStudentInRange :many
+SELECT r.* FROM daily_reports r
+JOIN study_plans p ON p.id = r.plan_id
+WHERE p.student_id = sqlc.arg(student_id) AND r.student_id = sqlc.arg(student_id)
+  AND r.report_date BETWEEN sqlc.arg(from_date)::date AND sqlc.arg(to_date)::date
+ORDER BY r.report_date;

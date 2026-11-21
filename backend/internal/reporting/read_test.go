@@ -1,0 +1,322 @@
+package reporting_test
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"konkoor/internal/reporting"
+)
+
+// reportOn records a report through the service, failing the test on error.
+func (e *env) reportOn(sid int64, date string, entries ...reporting.EntryInput) {
+	e.t.Helper()
+	if _, err := e.svc.Upsert(ctx, sid, date, reporting.UpsertInput{Entries: entries}); err != nil {
+		e.t.Fatalf("report %s: %v", date, err)
+	}
+}
+
+// oldReport inserts a report with one study entry straight into the tables, for a plan that is not
+// active (the service only writes to the active plan).
+func (e *env) oldReport(sid, planID, taskID int64, date string, amount float64) {
+	e.t.Helper()
+	rid := e.insertID(`INSERT INTO daily_reports (plan_id, student_id, report_date) VALUES ($1, $2, $3) RETURNING id`,
+		planID, sid, day(date))
+	e.exec(`INSERT INTO task_progress (plan_id, task_id, daily_report_id, amount) VALUES ($1, $2, $3, $4)`,
+		planID, taskID, rid, amount)
+}
+
+func TestActivePlan_ReturnsTasksWithRawCumulativeSums(t *testing.T) {
+	e := newEnv(t)
+	f := e.activePlanWithTasks()
+	idleID := e.studyTask(f.planID, f.sid, e.subject(f.sid, "Physics")) // no progress at all
+
+	e.reportOn(f.sid, "2026-10-05", studyEntry(f.studyID, 2), testEntry(f.testID, 5, 3, 2))
+	e.reportOn(f.sid, "2026-10-08", studyEntry(f.studyID, 3.5), testEntry(f.testID, 10, 1, 4))
+
+	p, err := e.svc.ActivePlan(ctx, f.sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Plan.ID != f.planID || p.Plan.StartDate != "2026-10-01" || p.Plan.EndDate != "2026-10-31" || p.Plan.ActivatedAt == nil {
+		t.Fatalf("plan = %+v", p.Plan)
+	}
+	if p.Today != "2026-10-08" || p.EarliestReportDate == nil || *p.EarliestReportDate != "2026-10-01" ||
+		p.LatestReportDate == nil || *p.LatestReportDate != "2026-10-08" {
+		t.Fatalf("window = today %q, earliest %v, latest %v", p.Today, p.EarliestReportDate, p.LatestReportDate)
+	}
+	if len(p.Tasks) != 3 || p.Tasks[0].ID != f.studyID || p.Tasks[1].ID != f.testID || p.Tasks[2].ID != idleID {
+		t.Fatalf("tasks not ordered by id: %+v", p.Tasks)
+	}
+
+	study, test, idle := p.Tasks[0], p.Tasks[1], p.Tasks[2]
+	if study.SubjectName != "Math" || study.Title != "Read" || study.TaskType != "study" || study.TargetValue != 50 ||
+		study.Unit != "page" || study.Weight == 0 || study.SubjectID == 0 {
+		t.Fatalf("study task fields = %+v", study)
+	}
+	if study.DoneSoFar != 5.5 || study.CorrectTotal != nil || study.WrongTotal != nil || study.BlankTotal != nil {
+		t.Fatalf("study totals = %+v", study)
+	}
+	if test.DoneSoFar != 25 || test.CorrectTotal == nil || *test.CorrectTotal != 15 || test.WrongTotal == nil ||
+		*test.WrongTotal != 4 || test.BlankTotal == nil || *test.BlankTotal != 6 || test.TargetValue != 100 {
+		t.Fatalf("test totals = %+v", test)
+	}
+	if idle.DoneSoFar != 0 || idle.SubjectName != "Physics" {
+		t.Fatalf("idle task = %+v", idle)
+	}
+
+	// A test task with no progress reports zero counts (not nil, not missing).
+	lone := e.activePlanWithTasks()
+	lp, err := e.svc.ActivePlan(ctx, lone.sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lt := lp.Tasks[1]
+	if lt.DoneSoFar != 0 || lt.CorrectTotal == nil || *lt.CorrectTotal != 0 || *lt.WrongTotal != 0 || *lt.BlankTotal != 0 {
+		t.Fatalf("untouched test task = %+v", lt)
+	}
+}
+
+func TestActivePlan_NoReportableDays(t *testing.T) {
+	e := newEnv(t)
+
+	future := e.student(e.counselor())
+	fp := e.plan(future, "active", "2026-10-09", "2026-10-31") // starts tomorrow
+	e.studyTask(fp, future, e.subject(future, "Math"))
+	p, err := e.svc.ActivePlan(ctx, future)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Plan.ID != fp || len(p.Tasks) != 1 || p.EarliestReportDate != nil || p.LatestReportDate != nil {
+		t.Fatalf("future plan = %+v", p)
+	}
+
+	past := e.student(e.counselor())
+	pp := e.plan(past, "active", "2026-09-01", "2026-09-18") // ended 20 days ago, still active
+	e.studyTask(pp, past, e.subject(past, "Math"))
+	p, err = e.svc.ActivePlan(ctx, past)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Plan.ID != pp || len(p.Tasks) != 1 || p.EarliestReportDate != nil || p.LatestReportDate != nil {
+		t.Fatalf("ended plan = %+v", p)
+	}
+}
+
+func TestActivePlan_StatesAndIsolation(t *testing.T) {
+	e := newEnv(t)
+
+	for _, status := range []string{"draft", "completed", "cancelled"} {
+		sid := e.student(e.counselor())
+		e.plan(sid, status, "2026-10-01", "2026-10-31")
+		if _, err := e.svc.ActivePlan(ctx, sid); !errors.Is(err, reporting.ErrPlanNotActive) {
+			t.Errorf("%s plan: err = %v, want ErrPlanNotActive", status, err)
+		}
+	}
+	if _, err := e.svc.ActivePlan(ctx, e.student(e.counselor())); !errors.Is(err, reporting.ErrPlanNotActive) {
+		t.Errorf("no plan: err = %v, want ErrPlanNotActive", err)
+	}
+
+	mine, other := e.activePlanWithTasks(), e.activePlanWithTasks()
+	e.reportOn(mine.sid, "2026-10-08", studyEntry(mine.studyID, 2))
+	e.reportOn(other.sid, "2026-10-08", studyEntry(other.studyID, 40), testEntry(other.testID, 9, 9, 9))
+
+	p, err := e.svc.ActivePlan(ctx, mine.sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Plan.ID != mine.planID || len(p.Tasks) != 2 || p.Tasks[0].DoneSoFar != 2 || p.Tasks[1].DoneSoFar != 0 {
+		t.Fatalf("another student's data leaked: %+v", p)
+	}
+	for _, task := range p.Tasks {
+		if task.ID == other.studyID || task.ID == other.testID {
+			t.Fatalf("another student's task listed: %+v", task)
+		}
+	}
+
+	b, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"student_id", "source", "previous_plan_id", "updated_at", "counselor_id"} {
+		if strings.Contains(string(b), `"`+key+`"`) {
+			t.Errorf("response exposes %q: %s", key, b)
+		}
+	}
+}
+
+func TestActivePlan_WindowFollowsTheTehranClock(t *testing.T) {
+	e := newEnv(t)
+	f := e.activePlanWithTasks()
+
+	e.setNow("2026-10-08T21:00:00Z") // 00:30 on the 9th in Tehran
+	p, err := e.svc.ActivePlan(ctx, f.sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Today != "2026-10-09" || p.LatestReportDate == nil || *p.LatestReportDate != "2026-10-09" {
+		t.Fatalf("today = %q, latest = %v", p.Today, p.LatestReportDate)
+	}
+
+	e.setNow("2026-10-08T20:29:59Z") // 23:59:59 on the 8th
+	if p, err = e.svc.ActivePlan(ctx, f.sid); err != nil || p.Today != "2026-10-08" {
+		t.Fatalf("before midnight: %q, %v", p.Today, err)
+	}
+}
+
+// listFixture: reports on 2026-09-30 (plan A, completed) and 2026-10-06 / 2026-10-08 (plan B, active) for
+// one student. The old report sits one day outside the default window (2026-10-01..2026-10-08).
+func listFixture(e *env) (sid int64, taskA, studyB, testB int64) {
+	sid = e.student(e.counselor())
+	subj := e.subject(sid, "Math")
+	planA := e.plan(sid, "completed", "2026-09-20", "2026-10-03")
+	taskA = e.studyTask(planA, sid, subj)
+	e.oldReport(sid, planA, taskA, "2026-09-30", 7)
+
+	planB := e.plan(sid, "active", "2026-10-04", "2026-10-31")
+	studyB, testB = e.studyTask(planB, sid, subj), e.testTask(planB, sid, subj)
+	e.reportOn(sid, "2026-10-06", studyEntry(studyB, 2))
+	e.reportOn(sid, "2026-10-08", studyEntry(studyB, 3), testEntry(testB, 5, 3, 2))
+	return sid, taskA, studyB, testB
+}
+
+func dates(rs []reporting.Report) []string {
+	out := make([]string, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, r.ReportDate)
+	}
+	return out
+}
+
+func sameDates(t *testing.T, label string, rs []reporting.Report, want ...string) {
+	t.Helper()
+	got := dates(rs)
+	if len(got) != len(want) {
+		t.Fatalf("%s: dates = %v, want %v", label, got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("%s: dates = %v, want %v", label, got, want)
+		}
+	}
+}
+
+func TestList_DefaultsAndRanges(t *testing.T) {
+	e := newEnv(t)
+	sid, taskA, studyB, testB := listFixture(e)
+
+	rs, err := e.svc.List(ctx, sid, "", "") // 2026-10-01..2026-10-08
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameDates(t, "default", rs, "2026-10-06", "2026-10-08")
+	if len(rs[0].Entries) != 1 || rs[0].Entries[0].TaskID != studyB || *rs[0].Entries[0].Amount != 2 {
+		t.Fatalf("10-06 entries = %+v", rs[0].Entries)
+	}
+	if len(rs[1].Entries) != 2 || rs[1].Entries[0].TaskID != studyB || *rs[1].Entries[0].Amount != 3 ||
+		rs[1].Entries[1].TaskID != testB || *rs[1].Entries[1].Correct != 5 || *rs[1].Entries[1].Wrong != 3 || *rs[1].Entries[1].Blank != 2 {
+		t.Fatalf("10-08 entries = %+v", rs[1].Entries)
+	}
+
+	rs, err = e.svc.List(ctx, sid, "2026-09-30", "2026-10-08") // across both plans
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameDates(t, "explicit", rs, "2026-09-30", "2026-10-06", "2026-10-08")
+	if len(rs[0].Entries) != 1 || rs[0].Entries[0].TaskID != taskA || *rs[0].Entries[0].Amount != 7 || rs[0].PlanID == rs[1].PlanID {
+		t.Fatalf("old plan report = %+v", rs[0])
+	}
+
+	rs, err = e.svc.List(ctx, sid, "2026-10-06", "") // from only: to = today
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameDates(t, "from only", rs, "2026-10-06", "2026-10-08")
+
+	rs, err = e.svc.List(ctx, sid, "", "2026-10-06") // to only: from = to - 7 = 2026-09-29
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameDates(t, "to only", rs, "2026-09-30", "2026-10-06")
+
+	rs, err = e.svc.List(ctx, sid, "2026-10-07", "2026-10-07")
+	if err != nil || rs == nil || len(rs) != 0 {
+		t.Fatalf("empty range = %v (nil %v), %v", rs, rs == nil, err)
+	}
+	if b, _ := json.Marshal(rs); string(b) != "[]" {
+		t.Fatalf("empty range encodes as %s", b)
+	}
+}
+
+func TestList_DefaultWindowIncludesItsFirstDay(t *testing.T) {
+	e := newEnv(t)
+	f := e.activePlanWithTasks()
+	e.reportOn(f.sid, "2026-10-01", studyEntry(f.studyID, 1)) // today(10-08) - 7 days
+
+	rs, err := e.svc.List(ctx, f.sid, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameDates(t, "default window", rs, "2026-10-01")
+}
+
+func TestList_Validation(t *testing.T) {
+	e := newEnv(t)
+	sid := e.student(e.counselor())
+
+	cases := []struct {
+		name, from, to string
+		want           map[string]string // nil = ok
+	}{
+		{"from after to", "2026-10-08", "2026-10-01", map[string]string{"from": "after_to"}},
+		{"367 days", "2026-01-01", "2027-01-02", map[string]string{"to": "range_too_large"}},
+		{"366 days", "2026-01-01", "2027-01-01", nil},
+		{"from after the default to", "2026-10-09", "", map[string]string{"from": "after_to"}},
+		{"far from with the default to", "2024-01-01", "", map[string]string{"to": "range_too_large"}},
+		{"bad from", "abc", "2026-10-08", map[string]string{"from": "invalid_date"}},
+		{"bad to", "2026-10-01", "abc", map[string]string{"to": "invalid_date"}},
+		{"both bad", "abc", "2026-13-45", map[string]string{"from": "invalid_date", "to": "invalid_date"}},
+		{"bad to, default from", "", "abc", map[string]string{"to": "invalid_date"}},
+		{"wrong format", "2026-1-1", "2026-10-08", map[string]string{"from": "invalid_date"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rs, err := e.svc.List(ctx, sid, c.from, c.to)
+			if c.want == nil {
+				if err != nil || rs == nil {
+					t.Fatalf("rs = %v, err = %v, want ok", rs, err)
+				}
+				return
+			}
+			wantFields(t, err, c.want)
+		})
+	}
+}
+
+func TestList_IsolatedPerStudent(t *testing.T) {
+	e := newEnv(t)
+	mine, other := e.activePlanWithTasks(), e.activePlanWithTasks()
+	e.reportOn(mine.sid, "2026-10-07", studyEntry(mine.studyID, 1))
+	e.reportOn(other.sid, "2026-10-07", studyEntry(other.studyID, 50), testEntry(other.testID, 1, 2, 3))
+	e.reportOn(other.sid, "2026-10-08", studyEntry(other.studyID, 5))
+
+	rs, err := e.svc.List(ctx, mine.sid, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameDates(t, "mine", rs, "2026-10-07")
+	if rs[0].PlanID != mine.planID || len(rs[0].Entries) != 1 || rs[0].Entries[0].TaskID != mine.studyID || *rs[0].Entries[0].Amount != 1 {
+		t.Fatalf("report = %+v", rs[0])
+	}
+
+	b, err := json.Marshal(rs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"student_id", "id", "source", "counselor_id"} {
+		if strings.Contains(string(b), `"`+key+`"`) {
+			t.Errorf("response exposes %q: %s", key, b)
+		}
+	}
+}

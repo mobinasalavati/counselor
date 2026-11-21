@@ -34,6 +34,31 @@ func (q *Queries) DeleteTaskProgressExcept(ctx context.Context, arg DeleteTaskPr
 	return result.RowsAffected(), nil
 }
 
+const getActivePlanForStudentSelf = `-- name: GetActivePlanForStudentSelf :one
+SELECT id, student_id, start_date, end_date, status, previous_plan_id, activated_at, completed_at, created_at, updated_at FROM study_plans
+WHERE student_id = $1 AND status = 'active'
+`
+
+// The student's own active plan, read without a lock: the plan view is a snapshot, and every write path
+// re-checks under its own locks.
+func (q *Queries) GetActivePlanForStudentSelf(ctx context.Context, studentID int64) (StudyPlan, error) {
+	row := q.db.QueryRow(ctx, getActivePlanForStudentSelf, studentID)
+	var i StudyPlan
+	err := row.Scan(
+		&i.ID,
+		&i.StudentID,
+		&i.StartDate,
+		&i.EndDate,
+		&i.Status,
+		&i.PreviousPlanID,
+		&i.ActivatedAt,
+		&i.CompletedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const listProgressForReports = `-- name: ListProgressForReports :many
 SELECT tp.daily_report_id, tp.task_id, tp.amount, tp.correct_count, tp.wrong_count, tp.blank_count
 FROM task_progress tp
@@ -83,6 +108,50 @@ func (q *Queries) ListProgressForReports(ctx context.Context, arg ListProgressFo
 	return items, nil
 }
 
+const listReportsForStudentInRange = `-- name: ListReportsForStudentInRange :many
+SELECT r.id, r.plan_id, r.student_id, r.report_date, r.note, r.created_at, r.updated_at FROM daily_reports r
+JOIN study_plans p ON p.id = r.plan_id
+WHERE p.student_id = $1 AND r.student_id = $1
+  AND r.report_date BETWEEN $2::date AND $3::date
+ORDER BY r.report_date
+`
+
+type ListReportsForStudentInRangeParams struct {
+	StudentID int64
+	FromDate  pgtype.Date
+	ToDate    pgtype.Date
+}
+
+// Reports are reached through the student's plans (and also carry the student id themselves), so a report
+// can only be returned when both agree on the student.
+func (q *Queries) ListReportsForStudentInRange(ctx context.Context, arg ListReportsForStudentInRangeParams) ([]DailyReport, error) {
+	rows, err := q.db.Query(ctx, listReportsForStudentInRange, arg.StudentID, arg.FromDate, arg.ToDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DailyReport
+	for rows.Next() {
+		var i DailyReport
+		if err := rows.Scan(
+			&i.ID,
+			&i.PlanID,
+			&i.StudentID,
+			&i.ReportDate,
+			&i.Note,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTaskTypesForPlan = `-- name: ListTaskTypesForPlan :many
 SELECT t.id, t.task_type FROM tasks t
 WHERE t.plan_id = $1 AND t.student_id = $2
@@ -109,6 +178,76 @@ func (q *Queries) ListTaskTypesForPlan(ctx context.Context, arg ListTaskTypesFor
 	for rows.Next() {
 		var i ListTaskTypesForPlanRow
 		if err := rows.Scan(&i.ID, &i.TaskType); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTasksWithTotalsForPlan = `-- name: ListTasksWithTotalsForPlan :many
+SELECT t.id, t.subject_id, s.name AS subject_name, t.title, t.task_type, t.target_value, t.unit, t.weight,
+       COALESCE(SUM(tp.amount), 0)::numeric AS amount_total,
+       COALESCE(SUM(tp.correct_count), 0)::bigint AS correct_total,
+       COALESCE(SUM(tp.wrong_count), 0)::bigint AS wrong_total,
+       COALESCE(SUM(tp.blank_count), 0)::bigint AS blank_total
+FROM tasks t
+JOIN subjects s ON s.id = t.subject_id
+LEFT JOIN task_progress tp ON tp.task_id = t.id
+WHERE t.plan_id = $1 AND t.student_id = $2
+GROUP BY t.id, s.name
+ORDER BY t.id
+`
+
+type ListTasksWithTotalsForPlanParams struct {
+	PlanID    int64
+	StudentID int64
+}
+
+type ListTasksWithTotalsForPlanRow struct {
+	ID           int64
+	SubjectID    int64
+	SubjectName  string
+	Title        string
+	TaskType     string
+	TargetValue  pgtype.Numeric
+	Unit         string
+	Weight       int32
+	AmountTotal  pgtype.Numeric
+	CorrectTotal int64
+	WrongTotal   int64
+	BlankTotal   int64
+}
+
+// Each task of the plan with the sum of everything reported against it so far. A task with no progress
+// yields zeros (the LEFT JOIN row has NULLs, and COALESCE makes them 0). The raw amount sum and the three
+// count sums are returned as stored; the service decides which of them applies to the task's type.
+func (q *Queries) ListTasksWithTotalsForPlan(ctx context.Context, arg ListTasksWithTotalsForPlanParams) ([]ListTasksWithTotalsForPlanRow, error) {
+	rows, err := q.db.Query(ctx, listTasksWithTotalsForPlan, arg.PlanID, arg.StudentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTasksWithTotalsForPlanRow
+	for rows.Next() {
+		var i ListTasksWithTotalsForPlanRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SubjectID,
+			&i.SubjectName,
+			&i.Title,
+			&i.TaskType,
+			&i.TargetValue,
+			&i.Unit,
+			&i.Weight,
+			&i.AmountTotal,
+			&i.CorrectTotal,
+			&i.WrongTotal,
+			&i.BlankTotal,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
