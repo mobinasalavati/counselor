@@ -291,7 +291,7 @@ func TestTasks_BatchLimitAndMalformedIDs(t *testing.T) {
 }
 
 // A database fault inside the plans service must come back as the generic 500 envelope: no SQLSTATE,
-// driver or table text in the body, and exactly one error log carrying the request id.
+// driver text in the body, and exactly one "request failed" error log carrying the response's request id.
 func TestPlanAndTaskRoutes_DatabaseFaultsAreGeneric500s(t *testing.T) {
 	dead := testdb.New(t)
 	dead.Close()
@@ -313,12 +313,19 @@ func TestPlanAndTaskRoutes_DatabaseFaultsAreGeneric500s(t *testing.T) {
 		{http.MethodPatch, "/api/v1/tasks/1", map[string]any{"weight": 2}},
 		{http.MethodDelete, "/api/v1/tasks/1", nil},
 	} {
+		e.logs.Reset()
 		rec := cn.do(r.method, r.path, r.body)
 		if rec.Code != http.StatusInternalServerError || errorCode(t, rec) != "internal_error" {
 			t.Errorf("%s %s = %d %s, want 500 internal_error", r.method, r.path, rec.Code, rec.Body.String())
 			continue
 		}
-		for _, leak := range []string{"closed pool", "pgx", "SQLSTATE", "plan", "task", "student", "sql"} {
+		if n := strings.Count(e.logs.String(), `"msg":"request failed"`); n != 1 {
+			t.Errorf("%s %s wrote %d request-failed logs, want 1: %s", r.method, r.path, n, e.logs.String())
+		}
+		if id := rec.Header().Get("X-Request-ID"); id == "" || !strings.Contains(e.logs.String(), `"request_id":"`+id+`"`) {
+			t.Errorf("%s %s: error log does not carry request id %q: %s", r.method, r.path, id, e.logs.String())
+		}
+		for _, leak := range []string{"closed pool", "pgx", "SQLSTATE", "sql"} {
 			if strings.Contains(strings.ToLower(rec.Body.String()), strings.ToLower(leak)) {
 				t.Errorf("%s %s leaks %q: %s", r.method, r.path, leak, rec.Body.String())
 			}

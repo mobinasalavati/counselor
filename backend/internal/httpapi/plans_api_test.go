@@ -414,7 +414,19 @@ func TestApprove_BodyHandling(t *testing.T) {
 	if s := cn.planStatus(plan.ID); s != "draft" {
 		t.Fatalf("a rejected approve changed the plan to %s", s)
 	}
-	// Absent, empty and null bodies and unknown keys all mean "do not replace".
+	// Absent, blank, null and empty-object bodies all mean "do not replace": each approves a fresh
+	// draft (that student has no active plan, so there is nothing to replace and no 409).
+	for _, body := range []string{``, ` `, `null`, `{}`} {
+		sid2 := cn.createStudent("Blank " + body).Student.ID
+		subj2 := cn.createSubject(sid2, "Math")
+		p2 := cn.createPlan(sid2, "2026-10-10", "2026-10-23")
+		e.insertTask(p2.ID, sid2, subj2)
+		rec := cn.e.call(http.MethodPost, "/api/v1/plans/"+itoa(p2.ID)+"/approve", nil, cn.cookieOpt(), rawJSON(body))
+		if a := decodeJSON[planBody](t, rec); rec.Code != http.StatusOK || a.Status != "active" {
+			t.Errorf("approve with body %q = %d %s, want 200 active", body, rec.Code, rec.Body.String())
+		}
+	}
+	// Unknown keys and a null flag also mean "do not replace".
 	rec := cn.e.call(http.MethodPost, url, nil, cn.cookieOpt(), rawJSON(`{"replace_active":null,"status":"completed","student_id":7}`))
 	if a := decodeJSON[planBody](t, rec); rec.Code != http.StatusOK || a.Status != "active" || a.StudentID != sid {
 		t.Errorf("approve with null flag and unknown keys = %d %s", rec.Code, rec.Body.String())
