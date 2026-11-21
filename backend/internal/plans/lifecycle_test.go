@@ -202,82 +202,38 @@ func TestApprove_ReplaceRefusedWhenTheDraftStartsBeforeTheOldPlan(t *testing.T) 
 	e.assertLifecycleColumns()
 }
 
-// An old plan that has not started yet (today < its start_date) never ran, so it is closed at the day
-// before the draft, not at today: a later, disjoint draft replaces it as before Phase 6.
-func TestApprove_ReplaceANotYetStartedPlanWithALaterDraftKeepsItsRange(t *testing.T) {
+// An old plan that has not started yet (today < its start_date) never ran, so replace_active cancels it
+// instead of completing it: no analysis row, its dates untouched, and any draft range is accepted
+// (cancelled plans are outside no_plan_overlap).
+func TestApprove_ReplaceCancelsANotYetStartedPlan(t *testing.T) {
 	e := newEnv(t)
 	e.setToday("2026-10-08")
 	cid := e.counselor()
-	sid := e.student(cid)
-	old := e.activeWithTask(sid, "2026-10-10", "2026-10-20")
-	draft := e.draftWithTask(sid, "2026-10-21", "2026-10-30")
-
-	if p, err := e.svc.Approve(ctx, cid, draft, true); err != nil || p.Status != plans.StatusActive {
-		t.Fatalf("approve(replace) = %+v, %v", p, err)
-	}
-	if e.status(old) != "completed" {
-		t.Fatalf("old plan is %s, want completed", e.status(old))
-	}
-	if end, planned := e.dates(old); end != "2026-10-20" || planned != "" {
-		t.Fatalf("old plan end=%s planned=%q, want 2026-10-20 and NULL", end, planned)
-	}
-	if np, _ := e.analysisRows(old); np != 1 {
-		t.Fatalf("old plan analyses = %d, want 1", np)
-	}
-	var days, reported int
-	if err := e.pool.QueryRow(ctx, `SELECT plan_days, reported_days FROM plan_analyses WHERE plan_id = $1`, old).
-		Scan(&days, &reported); err != nil {
-		t.Fatal(err)
-	}
-	if days != 11 || reported != 0 {
-		t.Fatalf("plan_days=%d reported_days=%d, want 11 and 0", days, reported)
-	}
-	e.assertLifecycleColumns()
-}
-
-func TestApprove_ReplaceANotYetStartedPlanWithAnOverlappingDraftClosesAtTheDayBefore(t *testing.T) {
-	e := newEnv(t)
-	e.setToday("2026-10-08")
-	cid := e.counselor()
-	sid := e.student(cid)
-	old := e.activeWithTask(sid, "2026-10-10", "2026-10-20")
-	draft := e.draftWithTask(sid, "2026-10-15", "2026-10-30")
-
-	if _, err := e.svc.Approve(ctx, cid, draft, true); err != nil {
-		t.Fatal(err)
-	}
-	if end, planned := e.dates(old); end != "2026-10-14" || planned != "2026-10-20" {
-		t.Fatalf("old plan end=%s planned=%s, want 2026-10-14 and 2026-10-20", end, planned)
-	}
-	if n := e.count(`SELECT plan_days FROM plan_analyses WHERE plan_id = $1`, old); n != 5 {
-		t.Fatalf("plan_days = %d, want 5", n)
-	}
-	if e.status(old) != "completed" || e.status(draft) != "active" {
-		t.Fatalf("old=%s draft=%s", e.status(old), e.status(draft))
-	}
-	e.assertLifecycleColumns()
-}
-
-func TestApprove_ReplaceANotYetStartedPlanRefusedWhenTheDraftStartsOnItsFirstDay(t *testing.T) {
-	e := newEnv(t)
-	e.setToday("2026-10-08")
-	cid := e.counselor()
-	for _, draftStart := range []string{"2026-10-10", "2026-10-09"} { // on and before the old start, not before today
+	for _, c := range []struct {
+		name, start, end string
+	}{
+		{"later disjoint draft", "2026-10-21", "2026-10-30"},
+		{"draft overlapping the old range", "2026-10-15", "2026-10-30"},
+		{"draft starting on the old start", "2026-10-10", "2026-10-30"},
+		{"draft starting before the old start", "2026-10-09", "2026-10-30"},
+		{"earlier disjoint draft starting today", "2026-10-08", "2026-10-09"},
+	} {
 		sid := e.student(cid)
 		old := e.activeWithTask(sid, "2026-10-10", "2026-10-20")
-		draft := e.draftWithTask(sid, draftStart, "2026-10-30")
+		draft := e.draftWithTask(sid, c.start, c.end)
 
-		if _, err := e.svc.Approve(ctx, cid, draft, true); !errors.Is(err, plans.ErrPlanOverlap) {
-			t.Fatalf("draft from %s: err = %v, want ErrPlanOverlap", draftStart, err)
+		p, err := e.svc.Approve(ctx, cid, draft, true)
+		if err != nil || p.ID != draft || p.Status != plans.StatusActive {
+			t.Fatalf("%s: approve(replace) = %+v, %v", c.name, p, err)
 		}
-		if e.status(old) != "active" || e.status(draft) != "draft" {
-			t.Fatalf("draft from %s: old=%s draft=%s, want unchanged", draftStart, e.status(old), e.status(draft))
+		if e.status(old) != "cancelled" {
+			t.Fatalf("%s: old plan is %s, want cancelled", c.name, e.status(old))
 		}
 		if end, planned := e.dates(old); end != "2026-10-20" || planned != "" {
-			t.Fatalf("draft from %s: old plan end=%s planned=%q", draftStart, end, planned)
+			t.Fatalf("%s: old plan end=%s planned=%q, want 2026-10-20 and NULL", c.name, end, planned)
 		}
-		if np, _ := e.analysisRows(old); np != 0 {
-			t.Fatalf("draft from %s: an analysis was stored", draftStart)
+		if np, ns := e.analysisRows(old); np != 0 || ns != 0 {
+			t.Fatalf("%s: analyses = %d/%d, want none for a plan that never ran", c.name, np, ns)
 		}
 	}
 	e.assertLifecycleColumns()
