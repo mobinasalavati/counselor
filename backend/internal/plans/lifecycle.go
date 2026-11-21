@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"konkoor/internal/domain"
 	"konkoor/internal/store"
 	"konkoor/internal/txn"
 )
@@ -27,8 +28,13 @@ import (
 // When the student has an active plan and replaceActive is false, ErrActivePlanExists wins over an overlap
 // of the two ranges: precedence follows PostgreSQL's index check order (TestApprove_ActivePlanExistsWinsOverOverlapWhenNotReplacing).
 //
-// The student's archived flag is deliberately not consulted: see TestApprove_AnExistingDraftOfAnArchivedStudentCanStillBeApproved
-// (open product decision).
+// A draft of an archived student cannot be approved, with or without replaceActive: ErrStudentArchived
+// (TestApprove_ArchivedStudentIsRefused). The check runs after the not-a-draft check (a completed plan of an
+// archived student still answers ErrPlanNotDraft) and before the empty-plan check (an empty draft of an
+// archived student answers ErrStudentArchived). The students row is read without a lock: a concurrent
+// archive that commits after the read can let this one approval through, which is acceptable because
+// archiving never touches plans and the plan can be cancelled afterwards. Cancel and Delete are not
+// affected by the archived flag.
 func (s *Service) Approve(ctx context.Context, counselorID, id int64, replaceActive bool) (Plan, error) {
 	var out Plan
 	err := txn.Run(ctx, s.pool, func(q *store.Queries) error {
@@ -38,6 +44,13 @@ func (s *Service) Approve(ctx context.Context, counselorID, id int64, replaceAct
 		}
 		if !CanTransition(p.Status, StatusActive) {
 			return ErrPlanNotDraft.With(map[string]any{"status": p.Status})
+		}
+		archived, err := q.GetOwnedStudentState(ctx, store.GetOwnedStudentStateParams{ID: p.StudentID, CounselorID: counselorID})
+		if err != nil {
+			return fmt.Errorf("check student: %w", err)
+		}
+		if archived {
+			return domain.ErrStudentArchived
 		}
 		n, err := q.CountTasksForPlan(ctx, store.CountTasksForPlanParams{PlanID: p.ID, CounselorID: counselorID})
 		if err != nil {

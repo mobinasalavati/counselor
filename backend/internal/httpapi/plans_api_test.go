@@ -434,6 +434,38 @@ func TestApprove_BodyHandling(t *testing.T) {
 	}
 }
 
+func TestApprove_ArchivedStudentIs409StudentArchived(t *testing.T) {
+	e := newAuthEnv(t)
+	cn := e.newCounselor("a@example.test")
+	intruder := e.newCounselor("b@example.test")
+	sid := cn.createStudent("Sara").Student.ID
+	subj := cn.createSubject(sid, "Math")
+	plan := cn.createPlan(sid, "2026-10-10", "2026-10-23")
+	if rec := cn.do(http.MethodPost, "/api/v1/plans/"+itoa(plan.ID)+"/tasks", taskPayload(subj)); rec.Code != http.StatusCreated {
+		t.Fatalf("create tasks = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := cn.do(http.MethodPost, "/api/v1/students/"+itoa(sid)+"/archive", nil); rec.Code != http.StatusOK {
+		t.Fatalf("archive = %d %s", rec.Code, rec.Body.String())
+	}
+	url := "/api/v1/plans/" + itoa(plan.ID) + "/approve"
+
+	for name, body := range map[string]any{"no body": nil, "replace_active": map[string]any{"replace_active": true}} {
+		rec := cn.do(http.MethodPost, url, body)
+		if rec.Code != http.StatusConflict || errorCode(t, rec) != "student_archived" {
+			t.Errorf("%s: approve = %d %s, want 409 student_archived", name, rec.Code, rec.Body.String())
+		}
+		if d := decodeJSON[errEnvelope](t, rec).Error.Details; len(d) != 0 {
+			t.Errorf("%s: details = %v, want none", name, d)
+		}
+	}
+	if s := cn.planStatus(plan.ID); s != "draft" {
+		t.Errorf("plan status = %s, want draft", s)
+	}
+	if rec := intruder.do(http.MethodPost, url, nil); rec.Code != http.StatusNotFound || errorCode(t, rec) != "not_found" {
+		t.Errorf("another counselor = %d %s, want 404 not_found", rec.Code, rec.Body.String())
+	}
+}
+
 func TestApprove_TrailingJSONIsRejectedAndChangesNothing(t *testing.T) {
 	e := newAuthEnv(t)
 	cn := e.newCounselor("a@example.test")

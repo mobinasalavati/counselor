@@ -219,20 +219,81 @@ func TestApprove_ConcurrentApprovalsOfTheSameDraftActivateItOnce(t *testing.T) {
 	e.assertLifecycleColumns()
 }
 
-// OPEN PRODUCT DECISION (pinned, not decided): the spec forbids NEW subjects and NEW plans for an archived
-// student, but says nothing about moving an EXISTING draft forward. Approve does not look at
-// students.is_archived, so a draft that predates the archiving can still be approved (and an active plan of an
-// archived student can still be replaced). If the product decides otherwise, this test is the one to change.
-func TestApprove_AnExistingDraftOfAnArchivedStudentCanStillBeApproved(t *testing.T) {
+// Product decision (Phase 4 review): a draft of an archived student cannot be approved, with or without
+// replace_active. The check sits after the not-a-draft check and before the empty-plan check.
+func TestApprove_ArchivedStudentIsRefused(t *testing.T) {
 	e := newEnv(t)
 	cid := e.counselor()
+
+	// Plain approve.
 	sid := e.student(cid)
 	draft := e.draftWithTask(sid, "2026-10-10", "2026-10-23")
 	e.exec(`UPDATE students SET is_archived = true WHERE id = $1`, sid)
+	if _, err := e.svc.Approve(ctx, cid, draft, false); !errors.Is(err, domain.ErrStudentArchived) {
+		t.Fatalf("err = %v, want ErrStudentArchived", err)
+	}
+	if e.status(draft) != "draft" {
+		t.Errorf("a refused approval must leave the draft a draft, is %s", e.status(draft))
+	}
+	e.assertLifecycleColumns()
 
-	p, err := e.svc.Approve(ctx, cid, draft, false)
-	if err != nil || p.Status != plans.StatusActive {
-		t.Fatalf("approve for an archived student = %+v, %v (current behavior: allowed)", p, err)
+	// replace_active does not get around it: the active plan is not completed, the draft is not activated.
+	sid2 := e.student(cid)
+	old := e.plan(sid2, "active", "2026-10-01", "2026-10-14")
+	draft2 := e.draftWithTask(sid2, "2026-10-15", "2026-10-28")
+	e.exec(`UPDATE students SET is_archived = true WHERE id = $1`, sid2)
+	if _, err := e.svc.Approve(ctx, cid, draft2, true); !errors.Is(err, domain.ErrStudentArchived) {
+		t.Fatalf("replace_active: err = %v, want ErrStudentArchived", err)
+	}
+	if e.status(old) != "active" || e.status(draft2) != "draft" {
+		t.Errorf("a refused replacing approval must change nothing: old=%s draft=%s", e.status(old), e.status(draft2))
+	}
+	e.assertLifecycleColumns()
+
+	// Precedence: not-a-draft wins over archived ...
+	sid3 := e.student(cid)
+	completed := e.plan(sid3, "completed", "2026-01-01", "2026-01-14")
+	e.exec(`UPDATE students SET is_archived = true WHERE id = $1`, sid3)
+	_, err := e.svc.Approve(ctx, cid, completed, false)
+	if !errors.Is(err, plans.ErrPlanNotDraft) {
+		t.Fatalf("completed plan of an archived student: err = %v, want ErrPlanNotDraft", err)
+	}
+	if got := conflictStatus(t, err); got != "completed" {
+		t.Errorf("details.status = %v, want completed", got)
+	}
+	// ... and archived wins over an empty draft.
+	sid4 := e.student(cid)
+	empty := e.plan(sid4, "draft", "2026-10-10", "2026-10-23")
+	e.exec(`UPDATE students SET is_archived = true WHERE id = $1`, sid4)
+	if _, err := e.svc.Approve(ctx, cid, empty, false); !errors.Is(err, domain.ErrStudentArchived) {
+		t.Errorf("empty draft of an archived student: err = %v, want ErrStudentArchived (not ErrPlanEmpty)", err)
+	}
+
+	// Another counselor learns nothing about the archived flag.
+	if _, err := e.svc.Approve(ctx, e.counselor(), draft, false); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("foreign counselor: err = %v, want ErrNotFound", err)
+	}
+	e.assertLifecycleColumns()
+}
+
+func TestCancelAndDelete_StillWorkForArchivedStudents(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	draftToCancel := e.draftWithTask(sid, "2026-10-10", "2026-10-23")
+	active := e.plan(sid, "active", "2026-09-01", "2026-09-14")
+	sid2 := e.student(cid)
+	draftToDelete := e.draftWithTask(sid2, "2026-10-10", "2026-10-23")
+	e.exec(`UPDATE students SET is_archived = true WHERE id IN ($1, $2)`, sid, sid2)
+
+	if p, err := e.svc.Cancel(ctx, cid, draftToCancel); err != nil || p.Status != plans.StatusCancelled {
+		t.Fatalf("cancel draft = %+v, %v", p, err)
+	}
+	if p, err := e.svc.Cancel(ctx, cid, active); err != nil || p.Status != plans.StatusCancelled {
+		t.Fatalf("cancel active = %+v, %v", p, err)
+	}
+	if err := e.svc.Delete(ctx, cid, draftToDelete); err != nil {
+		t.Fatalf("delete draft: %v", err)
 	}
 	e.assertLifecycleColumns()
 }
