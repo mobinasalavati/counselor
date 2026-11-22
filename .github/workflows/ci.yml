@@ -71,6 +71,10 @@ jobs:
   compose-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    defaults:
+      run:
+        # GitHub's default `bash -e {0}` has no pipefail: a failing curl in `curl | grep` would pass.
+        shell: bash --noprofile --norc -eo pipefail {0}
     steps:
       - uses: actions/checkout@v4
       - run: cp .env.example .env
@@ -78,26 +82,42 @@ jobs:
       - run: docker compose -f docker-compose.dev.yml config -q
       - run: docker compose up -d --build --wait
       - run: bash scripts/smoke.sh
-      - name: nginx never logs the student token
+      - name: neither nginx nor the backend logs the student token
         run: |
-          logs=$(docker compose logs nginx) || { echo "cannot read nginx logs"; exit 1; }
-          [ -n "$logs" ] || { echo "nginx logs empty"; exit 1; }
+          # The smoke sent the token below (steps 7 and 9) and well-formed tokens p000...0NA (step 14).
           tok=$(printf 'k%.0s' $(seq 43))
-          if grep -q "$tok" <<<"$logs"; then echo "token leaked into nginx logs"; exit 1; fi
+          for svc in nginx backend; do
+            logs=$(docker compose logs "$svc") || { echo "cannot read $svc logs"; exit 1; }
+            [ -n "$logs" ] || { echo "$svc logs empty"; exit 1; }
+            if grep -q "$tok" <<<"$logs"; then echo "token leaked into $svc logs"; exit 1; fi
+            if grep -Eq 'p0{30}' <<<"$logs"; then echo "step 14 token leaked into $svc logs"; exit 1; fi
+          done
       - name: nginx answers a dead backend with a JSON 502
         run: |
           # Runs last on purpose: it stops the backend. /api/v1/healthz is proxied by nginx to the backend.
           base=http://localhost
+          tok=$(printf 'q%041dA' 1)
+          export tok
           docker compose stop backend
-          # nginx caches the backend address for 5 s (resolver valid=5s): wait it out so the lookup fails
-          # at once (502) instead of connecting to the vanished container's IP.
-          sleep 6
+          # nginx caches the backend address for 5 s (resolver valid=5s): retry until the lookup fails and
+          # nginx answers 502 instead of connecting to the vanished container's IP.
+          bash scripts/wait-for.sh 30 sh -c 'curl -sS --max-time 5 -o /dev/null -w "%{http_code}" http://localhost/api/v1/healthz | grep -qx 502'
           resp=$(curl -sS --max-time 60 -D - "$base/api/v1/healthz" | tr -d '\r') \
             || { echo "curl failed"; exit 1; }
           echo "$resp"
           head -n 1 <<<"$resp" | grep -q ' 502 ' || { echo "expected HTTP 502"; exit 1; }
           grep -iq '^content-type: application/json' <<<"$resp" || { echo "expected content-type: application/json"; exit 1; }
           grep -q '"code":"backend_unavailable"' <<<"$resp" || { echo "expected code backend_unavailable"; exit 1; }
+          # The student API is answered the same way. The smoke's last step used up the edge limit for /s/,
+          # which refills at 2 requests per second: retry until it answers 502 rather than the edge 429.
+          bash scripts/wait-for.sh 30 sh -c 'curl -sS --max-time 5 -o /dev/null -w "%{http_code}" -X POST -H "Origin: http://localhost" -H "Content-Type: application/json" -d "{\"pin\":\"0000\"}" "http://localhost/s/$tok/verify-pin" | grep -qx 502'
+          resp=$(curl -sS --max-time 60 -D - -X POST -H "Origin: $base" -H 'Content-Type: application/json' \
+            -d '{"pin":"0000"}' "$base/s/$tok/verify-pin" | tr -d '\r') \
+            || { echo "curl failed"; exit 1; }
+          echo "$resp"
+          head -n 1 <<<"$resp" | grep -q ' 502 ' || { echo "expected HTTP 502 from verify-pin"; exit 1; }
+          grep -iq '^content-type: application/json' <<<"$resp" || { echo "expected content-type: application/json from verify-pin"; exit 1; }
+          grep -q '"code":"backend_unavailable"' <<<"$resp" || { echo "expected code backend_unavailable from verify-pin"; exit 1; }
       - if: failure()
         run: docker compose logs --no-color --timestamps
       - if: always()
