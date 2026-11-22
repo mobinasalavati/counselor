@@ -22,6 +22,7 @@ describe('errorMessage', () => {
     ['plan_not_started', 'این برنامه هنوز شروع نشده؛ به‌جای بستن، آن را لغو کنید.'],
     ['plan_not_completed', 'این برنامه هنوز بسته نشده است.'],
     ['plan_not_latest', 'فقط از آخرین برنامهٔ بسته‌شده می‌توان برنامهٔ بعدی ساخت.'],
+    ['analysis_not_stored', 'این تحلیل هنگام بستن ذخیره نشده است و تحلیل کیفی برایش ساخته نمی‌شود.'],
   ];
 
   it.each(table)('maps the 409 code %s to its Persian text', (code, text) => {
@@ -38,6 +39,7 @@ describe('errorMessage', () => {
     [500, 'internal_error', 'خطای داخلی سرور؛ کمی بعد دوباره تلاش کنید.'],
     [0, 'network_error', 'ارتباط با سرور برقرار نشد.'],
     [502, 'unexpected_response', 'پاسخ نامعتبر از سرور دریافت شد.'],
+    [503, 'ai_not_configured', 'سرویس هوش مصنوعی پیکربندی نشده است.'],
   ];
 
   it.each(others)('maps %i %s to its Persian text', (status, code, text) => {

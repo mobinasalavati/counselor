@@ -1,7 +1,9 @@
 import type {
   ActivePlanStatus,
+  CopyMessage,
   Counselor,
   DashboardCard,
+  NextPlan,
   Plan,
   PlanAnalysis,
   Report,
@@ -218,6 +220,25 @@ export function anAnalysis(over: Partial<PlanAnalysis> = {}): PlanAnalysis {
         ai_notes: null,
       },
     ],
+    ...over,
+  };
+}
+
+export function aNextPlan(over: Partial<NextPlan> = {}): NextPlan {
+  return {
+    ...aPlan(),
+    tasks: [aTaskProgress()],
+    already_existed: false,
+    ai_status: 'ok',
+    ...over,
+  };
+}
+
+export function aCopyMessage(over: Partial<CopyMessage> = {}): CopyMessage {
+  return {
+    plan_id: 5,
+    message: 'سلام سارا جان\nکارهای این هفته:\n- ریاضی: ۳۰ صفحه',
+    source: 'ai',
     ...over,
   };
 }

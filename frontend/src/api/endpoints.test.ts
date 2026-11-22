@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ACCESS_TOKEN, aPlan, aStudent, aStudentDetail, aStudentPlan, aStudentProfile, aSubject, aTaskProgress, anAnalysis, aDashboardCard, aReport } from '../test/fixtures';
+import { ACCESS_TOKEN, aCopyMessage, aNextPlan, aPlan, aStudent, aStudentDetail, aStudentPlan, aStudentProfile, aSubject, aTaskProgress, anAnalysis, aDashboardCard, aReport } from '../test/fixtures';
 import { getMyPlan, getStudentMe, listMyReports, putMyReport, sqk, studentLogout, verifyPin } from './student';
 import { mockApi } from '../test/mockApi';
-import { getAnalysis, getDashboard, getPlanReports, getSubjectHistory } from './analytics';
+import { getAnalysis, getDashboard, getPlanReports, getSubjectHistory, regenerateNotes } from './analytics';
 import { login, logout, me } from './auth';
 import {
   approvePlan,
@@ -13,6 +13,7 @@ import {
   deletePlan,
   deleteTask,
   generateNext,
+  getCopyMessage,
   getPlan,
   listStudentPlans,
   patchPlan,
@@ -43,7 +44,9 @@ const history = { subject_id: 9, subject_name: 'ریاضی', points: [] };
 const analysis = anAnalysis();
 const dashboard = { today: '2026-10-08', students: [aDashboardCard()] };
 const completion = { plan, analysis };
-const nextPlan = { ...plan, tasks: [task], already_existed: false };
+const nextPlan = aNextPlan({ ...plan, tasks: [task] });
+const regenerated = anAnalysis({ ai_status: 'ok', ai_summary: 'خلاصهٔ تازه' });
+const copyMessage = aCopyMessage();
 const created = { student, pin: '1234', access_token: 't', access_path: '/s/t' };
 
 type Row = {
@@ -97,6 +100,8 @@ const rows: Row[] = [
   { name: 'getAnalysis', call: () => getAnalysis(5), route: 'GET /plans/5/analysis', path: '/plans/5/analysis', body: undefined, reply: { json: analysis }, result: analysis },
   { name: 'getPlanReports', call: () => getPlanReports(5), route: 'GET /plans/5/reports', path: '/plans/5/reports', body: undefined, reply: { json: { reports: [aReport()] } }, result: [aReport()] },
   { name: 'getSubjectHistory', call: () => getSubjectHistory(2, 9), route: 'GET /students/2/subjects/9/history', path: '/students/2/subjects/9/history', body: undefined, reply: { json: history }, result: history },
+  { name: 'regenerateNotes', call: () => regenerateNotes(5), route: 'POST /plans/5/analysis/regenerate-notes', path: '/plans/5/analysis/regenerate-notes', body: undefined, reply: { json: regenerated }, result: regenerated },
+  { name: 'getCopyMessage', call: () => getCopyMessage(5), route: 'GET /plans/5/copy-message', path: '/plans/5/copy-message', body: undefined, reply: { json: copyMessage }, result: copyMessage },
 ];
 
 describe('endpoints', () => {

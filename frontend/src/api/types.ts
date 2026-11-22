@@ -126,6 +126,14 @@ export interface PlanDetail extends Plan {
 
 export interface NextPlan extends PlanDetail {
   already_existed: boolean;
+  /** How the AI target suggestion went; `null` when the draft already existed. */
+  ai_status: 'ok' | 'failed' | 'skipped' | null;
+}
+
+export interface CopyMessage {
+  plan_id: number;
+  message: string;
+  source: 'ai' | 'template';
 }
 
 export interface TaskInput {

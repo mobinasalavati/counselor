@@ -1,6 +1,7 @@
 import { apiRequest } from './client';
 import type {
   Completion,
+  CopyMessage,
   ISODate,
   NextPlan,
   Plan,
@@ -54,6 +55,10 @@ export function completePlan(id: number): Promise<Completion> {
 
 export function generateNext(id: number): Promise<NextPlan> {
   return apiRequest<NextPlan>('POST', `/plans/${id}/generate-next`);
+}
+
+export function getCopyMessage(id: number): Promise<CopyMessage> {
+  return apiRequest<CopyMessage>('GET', `/plans/${id}/copy-message`);
 }
 
 export async function createTasks(

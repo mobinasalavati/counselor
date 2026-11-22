@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { PlanAnalysis, PlanDetail, SubjectAnalysis } from '../../api/types';
 import { createQueryClient } from '../../app/queryClient';
 import { AnalysisPage } from './AnalysisPage';
@@ -38,9 +38,14 @@ function completedPlan(over: Partial<PlanDetail> = {}): PlanDetail {
 
 function setup(
   analysis: Partial<PlanAnalysis> = {},
-  opts: { plan?: Partial<PlanDetail>; analysisReply?: ReturnType<typeof apiError> } = {},
+  opts: {
+    plan?: Partial<PlanDetail>;
+    analysisReply?: ReturnType<typeof apiError>;
+    extra?: Parameters<typeof mockApi>[0];
+  } = {},
 ) {
   const api = mockApi({
+    ...opts.extra,
     'GET /auth/me': { json: aCounselor() },
     'GET /plans/5': { json: completedPlan(opts.plan) },
     'GET /plans/5/analysis': opts.analysisReply ?? {
@@ -155,19 +160,13 @@ describe('AnalysisPage', () => {
 
   it('shows the AI summary and the subject notes as plain text when present', async () => {
     setup({
+      ai_status: 'ok',
       ai_summary: 'پیشرفت خوب بود. <b>x</b>',
       subjects: [{ ...MATH, ai_notes: 'تمرین بیشتر لازم است' }],
     });
     expect(await screen.findByText('پیشرفت خوب بود. <b>x</b>')).toBeInTheDocument();
-    expect(screen.queryByText('تحلیل کیفی هنوز در دسترس نیست')).not.toBeInTheDocument();
+    expect(screen.queryByText('تحلیل کیفی در دسترس نیست')).not.toBeInTheDocument();
     expect(screen.getByText('تمرین بیشتر لازم است')).toBeInTheDocument();
-    expect(within(screen.getByRole('main')).queryByRole('button')).not.toBeInTheDocument();
-  });
-
-  it('shows the muted line when there is no AI summary, and no retry button', async () => {
-    setup({ ai_summary: null, ai_status: 'failed' });
-    const line = await screen.findByText('تحلیل کیفی هنوز در دسترس نیست');
-    expect(line).toHaveClass('muted');
     expect(within(screen.getByRole('main')).queryByRole('button')).not.toBeInTheDocument();
   });
 
@@ -219,5 +218,137 @@ describe('AnalysisPage', () => {
     expect(notice).toHaveClass('notice');
     await screen.findByRole('link', { name: 'ریاضی' });
     expect(screen.getAllByText('برنامه بسته شد و تحلیل ذخیره شد')).toHaveLength(1);
+  });
+});
+
+const RETRY = 'تلاش دوباره برای تحلیل کیفی';
+const BUILD = 'ساخت تحلیل کیفی';
+const GENERATING = 'در حال تولید تحلیل… (تا ۹۰ ثانیه)';
+const REGENERATE_ROUTE = 'POST /plans/5/analysis/regenerate-notes';
+
+function mainButtons(): HTMLElement[] {
+  return within(screen.getByRole('main')).queryAllByRole('button');
+}
+
+describe('AnalysisPage qualitative section', () => {
+  it('shows an ok summary as plain text and offers no retry', async () => {
+    setup({ ai_status: 'ok', ai_summary: 'عملکرد خوب بود. <b>x</b>' });
+    const text = await screen.findByText('عملکرد خوب بود. <b>x</b>');
+    expect(text.querySelector('b')).toBeNull();
+    expect(mainButtons()).toHaveLength(0);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows the unavailable line and the retry button after a failure without a summary', async () => {
+    setup({ ai_status: 'failed', ai_summary: null });
+    const line = await screen.findByText('تحلیل کیفی در دسترس نیست');
+    expect(line).toHaveClass('muted');
+    expect(screen.getByRole('button', { name: RETRY })).toBeEnabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps an old summary on a failure and says the last attempt failed', async () => {
+    setup({ ai_status: 'failed', ai_summary: 'خلاصهٔ قبلی' });
+    expect(await screen.findByText('خلاصهٔ قبلی')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('آخرین تلاش برای تحلیل کیفی ناموفق بود.');
+    expect(screen.getByRole('button', { name: RETRY })).toBeInTheDocument();
+    expect(screen.queryByText('تحلیل کیفی در دسترس نیست')).not.toBeInTheDocument();
+  });
+
+  it('treats a pending status like a failure without a summary', async () => {
+    setup({ ai_status: 'pending', ai_summary: null });
+    expect(await screen.findByText('تحلیل کیفی در دسترس نیست')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: RETRY })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('says a skipped analysis was not built and offers to build it', async () => {
+    setup({ ai_status: 'skipped', ai_summary: null });
+    expect(await screen.findByText('تحلیل کیفی ساخته نشده است')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: BUILD })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: RETRY })).not.toBeInTheDocument();
+  });
+
+  it('shows a muted line and no button when the analysis was not stored', async () => {
+    setup({ stored: false, ai_status: null, ai_summary: null });
+    const line = await screen.findByText(
+      'این تحلیل هنگام بستن ذخیره نشده است و تحلیل کیفی برایش ساخته نمی‌شود.',
+    );
+    expect(line).toHaveClass('muted');
+    expect(mainButtons()).toHaveLength(0);
+  });
+
+  it('posts once on a double click, shows the progress status, then renders the result without a refetch', async () => {
+    const regenerated = anAnalysis({
+      ai_status: 'ok',
+      ai_summary: 'خلاصهٔ تازه <i>y</i>',
+      subjects: [{ ...MATH, ai_notes: 'یادداشت تازهٔ ریاضی' }],
+    });
+    const { api, user } = setup(
+      { ai_status: 'failed', ai_summary: null },
+      { extra: { [REGENERATE_ROUTE]: { json: regenerated } } },
+    );
+    await screen.findByRole('button', { name: RETRY });
+    // Hold the POST until released so the pending state can be observed.
+    const real = fetch;
+    let posts = 0;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        posts += 1;
+        return gate.then(() => real(input, init));
+      }
+      return real(input, init);
+    });
+    await user.dblClick(screen.getByRole('button', { name: RETRY }));
+    expect(await screen.findByRole('status')).toHaveTextContent(GENERATING);
+    expect(screen.getByRole('button', { name: RETRY })).toBeDisabled();
+    expect(posts).toBe(1);
+
+    release();
+    expect(await screen.findByText('خلاصهٔ تازه <i>y</i>')).toBeInTheDocument();
+    expect(screen.getByText('یادداشت تازهٔ ریاضی')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(mainButtons()).toHaveLength(0);
+    expect(posts).toBe(1);
+    expect(api.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+    expect(api.calls.filter((c) => c.path === '/plans/5/analysis')).toHaveLength(1);
+  });
+
+  it('shows the not-configured message as an alert and re-enables the button', async () => {
+    const api = mockApi({
+      'GET /auth/me': { json: aCounselor() },
+      'GET /plans/5': { json: completedPlan() },
+      'GET /plans/5/analysis': {
+        json: anAnalysis({ ai_status: 'skipped', subjects: [MATH] }),
+      },
+      [REGENERATE_ROUTE]: apiError(503, 'ai_not_configured'),
+    });
+    const { user } = renderApp('/plans/5/analysis');
+    await user.click(await screen.findByRole('button', { name: BUILD }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('سرویس هوش مصنوعی پیکربندی نشده است.');
+    expect(screen.getByRole('button', { name: BUILD })).toBeEnabled();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(api.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+  });
+
+  it('shows the rate-limit message on a 429', async () => {
+    mockApi({
+      'GET /auth/me': { json: aCounselor() },
+      'GET /plans/5': { json: completedPlan() },
+      'GET /plans/5/analysis': {
+        json: anAnalysis({ ai_status: 'failed', subjects: [MATH] }),
+      },
+      [REGENERATE_ROUTE]: apiError(429, 'rate_limited', { retry_after_seconds: 30 }),
+    });
+    const { user } = renderApp('/plans/5/analysis');
+    await user.click(await screen.findByRole('button', { name: RETRY }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'تعداد درخواست‌ها زیاد است؛ ۳۰ ثانیه دیگر دوباره تلاش کنید.',
+    );
+    expect(screen.getByRole('button', { name: RETRY })).toBeEnabled();
   });
 });

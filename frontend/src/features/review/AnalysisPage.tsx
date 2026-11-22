@@ -15,6 +15,7 @@ import { RouteNotice } from '../../components/RouteNotice';
 import { formatCount } from '../../lib/format';
 import { BASELINE_LABEL, PRIORITY_LABEL, TREND_LABEL } from '../../lib/labels';
 import { StatusChip } from '../../components/StatusChip';
+import { AiNotesSection } from './AiNotesSection';
 
 const NOT_STORED =
   'این تحلیل هنگام بستن ذخیره نشده و اکنون از داده‌های خام محاسبه شده است؛ روزهای پس از پایان واقعی برنامه هم در شمار روزها آمده‌اند.';
@@ -99,14 +100,7 @@ function AnalysisBody({ analysis, plan }: { analysis: PlanAnalysis; plan: PlanDe
         </p>
       </section>
 
-      <section aria-labelledby="ai-heading" className="card section">
-        <h2 id="ai-heading">تحلیل کیفی</h2>
-        {analysis.ai_summary !== null && analysis.ai_summary !== '' ? (
-          <p className="plain-text">{analysis.ai_summary}</p>
-        ) : (
-          <p className="muted">تحلیل کیفی هنوز در دسترس نیست</p>
-        )}
-      </section>
+      <AiNotesSection analysis={analysis} />
 
       <section aria-labelledby="subjects-heading" className="card section">
         <h2 id="subjects-heading">درس‌ها</h2>

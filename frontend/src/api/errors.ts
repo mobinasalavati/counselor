@@ -3,6 +3,10 @@ import { ApiError } from './client';
 
 const UNKNOWN = 'خطای ناشناخته';
 
+/** Shown for `analysis_not_stored` and, as a muted line, where an analysis has no stored AI status. */
+export const ANALYSIS_NOT_STORED =
+  'این تحلیل هنگام بستن ذخیره نشده است و تحلیل کیفی برایش ساخته نمی‌شود.';
+
 const CODE_MESSAGES: Record<string, string> = {
   plan_not_draft: 'این کار فقط روی برنامهٔ پیش‌نویس ممکن است.',
   plan_not_cancellable: 'فقط برنامهٔ پیش‌نویس یا فعال را می‌توان لغو کرد.',
@@ -23,6 +27,8 @@ const CODE_MESSAGES: Record<string, string> = {
   plan_not_started: 'این برنامه هنوز شروع نشده؛ به‌جای بستن، آن را لغو کنید.',
   plan_not_completed: 'این برنامه هنوز بسته نشده است.',
   plan_not_latest: 'فقط از آخرین برنامهٔ بسته‌شده می‌توان برنامهٔ بعدی ساخت.',
+  analysis_not_stored: ANALYSIS_NOT_STORED,
+  ai_not_configured: 'سرویس هوش مصنوعی پیکربندی نشده است.',
   not_found: 'موردی پیدا نشد؛ ممکن است حذف شده باشد یا به شما تعلق نداشته باشد.',
   unauthenticated: 'نشست شما پایان یافته است؛ دوباره وارد شوید.',
   invalid_credentials: 'ایمیل یا رمز عبور نادرست است.',

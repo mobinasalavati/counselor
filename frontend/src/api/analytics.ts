@@ -9,6 +9,14 @@ export function getAnalysis(planId: number): Promise<PlanAnalysis> {
   return apiRequest<PlanAnalysis>('GET', `/plans/${planId}/analysis`);
 }
 
+/** Asks the AI service again for the closed plan's qualitative notes; resolves the updated analysis. */
+export function regenerateNotes(planId: number): Promise<PlanAnalysis> {
+  return apiRequest<PlanAnalysis>(
+    'POST',
+    `/plans/${planId}/analysis/regenerate-notes`,
+  );
+}
+
 export async function getPlanReports(planId: number): Promise<Report[]> {
   const res = await apiRequest<{ reports: Report[] }>(
     'GET',
