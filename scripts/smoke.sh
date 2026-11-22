@@ -3,6 +3,8 @@
 set -euo pipefail
 base="${1:-http://localhost}"
 retry=(--retry 5 --retry-connrefused --retry-delay 1)
+# A syntactically valid 43-character access token that belongs to no student.
+token=$(printf 'k%.0s' $(seq 43))
 
 echo "1) GET /api/v1/healthz through nginx"
 body=$(curl -fsS "${retry[@]}" "$base/api/v1/healthz")
@@ -28,5 +30,19 @@ grep -iq '^referrer-policy: no-referrer' <<<"$headers"
 echo "6) a counselor deep link (/plans/1) serves the SPA shell"
 page=$(curl -fsS "${retry[@]}" "$base/plans/1")
 grep -q 'dir="rtl"' <<<"$page"
+
+echo "7) a student access link serves the SPA shell with no-referrer"
+shell=$(curl -fsS "${retry[@]}" -D - "$base/s/$token" | tr -d '\r')
+grep -q 'dir="rtl"' <<<"$shell"
+grep -iq '^referrer-policy: no-referrer' <<<"$shell"
+
+echo "8) /me serves the SPA shell"
+page=$(curl -fsS "${retry[@]}" "$base/me")
+grep -q 'dir="rtl"' <<<"$page"
+
+echo "9) verify-pin is still proxied to the backend"
+pin=$(curl -sS "${retry[@]}" -X POST -H "Origin: $base" -H 'Content-Type: application/json' \
+  -d '{"pin":"0000"}' "$base/s/$token/verify-pin")
+grep -q '"code":"invalid_credentials"' <<<"$pin"
 
 echo "SMOKE OK"

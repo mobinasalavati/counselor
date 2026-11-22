@@ -1,13 +1,10 @@
 import { BrowserRouter } from 'react-router';
-import { AppProviders } from './app/AppProviders';
-import { AppRoutes } from './app/AppRoutes';
+import { RootSwitch } from './RootSwitch';
 
 export function App() {
   return (
     <BrowserRouter>
-      <AppProviders>
-        <AppRoutes />
-      </AppProviders>
+      <RootSwitch />
     </BrowserRouter>
   );
 }

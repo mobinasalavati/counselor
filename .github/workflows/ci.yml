@@ -78,6 +78,9 @@ jobs:
       - run: docker compose -f docker-compose.dev.yml config -q
       - run: docker compose up -d --build --wait
       - run: bash scripts/smoke.sh
+      - name: nginx never logs the student token
+        run: |
+          if docker compose logs nginx | grep -q "$(printf 'k%.0s' $(seq 43))"; then echo "token leaked into nginx logs"; exit 1; fi
       - if: failure()
         run: docker compose logs --no-color --timestamps
       - if: always()
