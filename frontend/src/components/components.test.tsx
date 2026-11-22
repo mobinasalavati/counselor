@@ -110,11 +110,13 @@ function Probe({
   empty,
   emptyText,
   home,
+  errorText,
 }: {
   fn: () => Promise<string[]>;
   empty?: boolean;
   emptyText?: string;
   home?: { to: string; label: string };
+  errorText?: (e: unknown) => string;
 }) {
   const query: UseQueryResult<string[]> = useQuery({
     queryKey: ['probe'],
@@ -126,6 +128,7 @@ function Probe({
       isEmpty={empty ? (d) => d.length === 0 : undefined}
       emptyText={emptyText}
       home={home}
+      errorText={errorText}
     >
       {(data) => <p>{data.join('،')}</p>}
     </QueryState>
@@ -207,6 +210,27 @@ describe('QueryState', () => {
     await user.click(screen.getByRole('button', { name: 'تلاش دوباره' }));
     expect(await screen.findByText('ب')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('words both error branches with errorText when given', async () => {
+    const fn = vi
+      .fn<() => Promise<string[]>>()
+      .mockRejectedValueOnce(new ApiError(500, 'internal_error', 'x'))
+      .mockResolvedValueOnce(['الف'])
+      .mockRejectedValueOnce(new ApiError(500, 'internal_error', 'x'));
+    const { user, queryClient } = renderWithProviders(
+      <Probe fn={fn} errorText={() => 'متن سفارشی'} />,
+    );
+    // No data: the error replaces the page.
+    expect(await screen.findByRole('alert')).toHaveTextContent('متن سفارشی');
+    await user.click(screen.getByRole('button', { name: 'تلاش دوباره' }));
+    expect(await screen.findByText('الف')).toBeInTheDocument();
+
+    // Data and a failed refetch: the banner.
+    await queryClient.invalidateQueries({ queryKey: ['probe'] });
+    expect(await screen.findByRole('alert')).toHaveTextContent('متن سفارشی');
+    expect(screen.getByText('الف')).toBeInTheDocument();
+    expect(screen.queryByText('خطای داخلی سرور؛ کمی بعد دوباره تلاش کنید.')).not.toBeInTheDocument();
   });
 
   it('does not remount the children when a refetch fails (their local state survives)', async () => {

@@ -8,6 +8,7 @@ import { formatJalali } from '../lib/jalali';
 import { DayList } from './DayList';
 import { TaskProgressList } from './TaskProgressList';
 import { planPhase, reportableDays } from './planView';
+import { studentErrorMessage } from './studentErrors';
 
 const HOME = { to: '/me', label: 'بازگشت به برنامه' };
 
@@ -16,12 +17,9 @@ export function TodayPage() {
   const plan = useQuery({ queryKey: sqk.plan, queryFn: getMyPlan });
   const reports = useQuery({ queryKey: sqk.reports, queryFn: listMyReports });
 
-  // No active plan is a normal state for a student, not a failure.
-  const noPlan =
-    plan.data === undefined &&
-    isApiError(plan.error) &&
-    plan.error.status === 409 &&
-    plan.error.code === 'plan_not_active';
+  // No active plan is a normal state for a student, not a failure. It wins over any cached plan: a
+  // plan that closed while the student was using the app must not stay on screen.
+  const noPlan = isApiError(plan.error, 'plan_not_active') && plan.error.status === 409;
 
   return (
     <>
@@ -29,7 +27,7 @@ export function TodayPage() {
       {noPlan ? (
         <p className="page-status">هنوز برنامهٔ فعالی برای شما ثبت نشده است.</p>
       ) : (
-        <QueryState query={plan} home={HOME}>
+        <QueryState query={plan} home={HOME} errorText={studentErrorMessage}>
           {(p) => {
             const phase = planPhase(p);
             return (
@@ -44,7 +42,7 @@ export function TodayPage() {
                 <section className="student-section" aria-labelledby="student-days-title">
                   <h2 id="student-days-title">گزارش روزانه</h2>
                   {phase === 'open' ? (
-                    <QueryState query={reports} home={HOME}>
+                    <QueryState query={reports} home={HOME} errorText={studentErrorMessage}>
                       {(list) => (
                         <DayList
                           days={reportableDays(p)}

@@ -1,5 +1,6 @@
 import { screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { sqk } from '../api/student';
 import type { StudentPlan } from '../api/types';
 import {
   aReport,
@@ -115,6 +116,48 @@ describe('TodayPage', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'برنامهٔ من' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
+
+  it('drops a cached plan for the empty state when the plan closes while the page is open, with no counselor text', async () => {
+    let closed = false;
+    mockApi({
+      'GET /s/me': { json: aStudentProfile() },
+      'GET /s/me/plan': () => (closed ? apiError(409, 'plan_not_active') : { json: aStudentPlan() }),
+      'GET /s/me/reports': { json: REPORTS },
+    });
+    const { queryClient } = renderStudentApp('/me');
+    expect(await screen.findByRole('list', { name: 'روزهای گزارش' })).toBeInTheDocument();
+
+    closed = true;
+    await queryClient.invalidateQueries({ queryKey: sqk.plan });
+
+    expect(await screen.findByText('هنوز برنامهٔ فعالی برای شما ثبت نشده است.')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'روزهای گزارش' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'پیشرفت تسک‌ها' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'ثبت گزارش' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'ویرایش گزارش' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText('فقط برنامهٔ فعال را می‌توان بست.')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [500, 'internal_error', 'خطای داخلی سرور؛ کمی بعد دوباره تلاش کنید.'],
+    [403, 'student_archived', 'حساب شما غیرفعال شده است؛ با مشاورتان تماس بگیرید.'],
+  ])(
+    'keeps the task progress and words a failed reports query (%i %s) for the student',
+    async (status, code, text) => {
+      mockApi({
+        'GET /s/me': { json: aStudentProfile() },
+        'GET /s/me/plan': { json: aStudentPlan() },
+        'GET /s/me/reports': apiError(status, code),
+      });
+      renderStudentApp('/me');
+
+      expect(await screen.findByRole('list', { name: 'پیشرفت تسک‌ها' })).toBeInTheDocument();
+      expect(await screen.findByRole('alert')).toHaveTextContent(text);
+      expect(screen.getByRole('button', { name: 'تلاش دوباره' })).toBeInTheDocument();
+      expect(screen.queryByRole('list', { name: 'روزهای گزارش' })).not.toBeInTheDocument();
+    },
+  );
 
   it('says when the plan has not started yet and lists no days', async () => {
     mockToday(

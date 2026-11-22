@@ -18,6 +18,7 @@ import {
   mapServerErrors,
   type FieldValues,
 } from './reportForm';
+import { studentErrorMessage } from './studentErrors';
 
 const HOME = { to: STUDENT_HOME, label: 'بازگشت به برنامه' };
 const GENERIC_TITLE = 'گزارش روزانه';
@@ -64,10 +65,10 @@ export function ReportPage() {
           {failureAlert !== null ? <Link to={HOME.to}>{HOME.label}</Link> : null}
         </div>
       ) : (
-        <QueryState query={plan} home={HOME}>
+        <QueryState query={plan} home={HOME} errorText={studentErrorMessage}>
           {(p) =>
             isReportable(p, date) ? (
-              <QueryState query={reports} home={HOME}>
+              <QueryState query={reports} home={HOME} errorText={studentErrorMessage}>
                 {(list) => (
                   <ReportForm
                     key={date}

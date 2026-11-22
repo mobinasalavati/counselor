@@ -18,6 +18,7 @@ export function QueryState<T>({
   isEmpty,
   emptyText = 'موردی برای نمایش وجود ندارد.',
   home = DEFAULT_HOME,
+  errorText = errorMessage,
   children,
 }: {
   query: UseQueryResult<T>;
@@ -25,6 +26,8 @@ export function QueryState<T>({
   emptyText?: string;
   /** Where the 404 notice links to. */
   home?: { to: string; label: string };
+  /** The text of an error banner; the student app passes its own wording. */
+  errorText?: (error: unknown) => string;
   children: (data: T) => ReactNode;
 }) {
   if (query.isPending) {
@@ -47,7 +50,7 @@ export function QueryState<T>({
     return (
       <div className="page-status">
         <p className="alert" role="alert">
-          {errorMessage(err)}
+          {errorText(err)}
         </p>
         <button
           type="button"
@@ -68,7 +71,7 @@ export function QueryState<T>({
   const banner = query.isError ? (
     <div className="refetch-error">
       <p className="alert" role="alert">
-        {errorMessage(query.error)}
+        {errorText(query.error)}
       </p>
       <button
         type="button"
