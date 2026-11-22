@@ -1,6 +1,8 @@
+name: konkoor-prod
+
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16.16-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
@@ -13,6 +15,14 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    networks:
+      - edge
     logging:
       driver: json-file
       options:
@@ -21,8 +31,38 @@ services:
 
   backend:
     build: ./backend
+    image: konkoor-backend:prod
     restart: unless-stopped
-    env_file: .env
+    # No env_file: only the variables listed here reach the process (the deploy host's .env also holds
+    # POSTGRES_* and test-only values the backend must not see). Each `${VAR:-}` falls back to the default
+    # in config.Load when the value is missing or empty. TEST_DATABASE_URL is deliberately absent.
+    environment:
+      HTTP_ADDR: ":${BACKEND_PORT:-8080}"
+      DATABASE_URL: ${DATABASE_URL}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-}
+      APP_TIMEZONE: ${APP_TIMEZONE:-}
+      REPORT_BACKFILL_DAYS: ${REPORT_BACKFILL_DAYS:-}
+      TREND_MIN_ATTEMPTED: ${TREND_MIN_ATTEMPTED:-}
+      TREND_DELTA_THRESHOLD: ${TREND_DELTA_THRESHOLD:-}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.31.250.10}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+    # The server drains for min(AI_TIMEOUT + 10s, 115s) on SIGTERM (cmd/server/shutdown.go); keep this above it.
+    stop_grace_period: 120s
     depends_on:
       postgres:
         condition: service_healthy
@@ -32,6 +72,8 @@ services:
       timeout: 5s
       retries: 10
       start_period: 10s
+    networks:
+      - edge
     logging:
       driver: json-file
       options:
@@ -42,9 +84,25 @@ services:
     build:
       context: .
       dockerfile: nginx/Dockerfile
+    image: konkoor-nginx:prod
     restart: unless-stopped
+    environment:
+      BACKEND_PORT: ${BACKEND_PORT:-8080}
     ports:
       - "80:80"
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 128m
     depends_on:
       backend:
         condition: service_healthy
@@ -54,11 +112,21 @@ services:
       timeout: 3s
       retries: 10
       start_period: 5s
+    networks:
+      edge:
+        # Fixed address: the backend's TRUSTED_PROXIES default trusts exactly this one proxy.
+        ipv4_address: 172.31.250.10
     logging:
       driver: json-file
       options:
         max-size: "10m"
         max-file: "3"
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24
 
 volumes:
   pgdata:

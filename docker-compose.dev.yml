@@ -1,6 +1,8 @@
+name: konkoor
+
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16.16-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -19,6 +21,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile.dev
+    image: konkoor-backend:dev
     env_file: .env
     ports:
       - "127.0.0.1:8080:8080"
@@ -34,6 +37,7 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile.dev
+    image: konkoor-frontend:dev
     environment:
       VITE_PROXY_TARGET: http://backend:8080
     ports:

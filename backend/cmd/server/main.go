@@ -113,7 +113,10 @@ func run(logger *slog.Logger) error {
 		stop() // restore default signal handling so a second Ctrl-C force-quits during drain
 	}
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// Drain for the AI timeout plus a margin so a counselor waiting on a provider call is answered.
+	drain := shutdownTimeout(cfg.AITimeout)
+	logger.Info("shutting down", slog.Duration("drain", drain))
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), drain)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
 }
