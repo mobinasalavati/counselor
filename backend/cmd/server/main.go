@@ -125,7 +125,8 @@ func run(logger *slog.Logger) error {
 //
 // AI is enabled by a non-empty AI_API_KEY (cfg.AIEnabled): only then is there a Generator, and only then
 // does the plan service write notes after a completion. Without it, completed plans store ai_status
-// 'skipped' and regenerate-notes answers 503 ai_not_configured.
+// 'skipped', regenerate-notes answers 503 ai_not_configured and generate-next answers ai_status 'skipped'
+// (the insights service is always the plans' target suggester and reports that itself).
 func buildRouter(logger *slog.Logger, cfg config.Config, pool *pgxpool.Pool, authSvc *auth.Service) *gin.Engine {
 	trend := analytics.TrendConfig{MinAttempted: cfg.TrendMinAttempted, DeltaThreshold: float64(cfg.TrendDeltaThreshold)}
 	var gen *ai.Generator
@@ -134,7 +135,8 @@ func buildRouter(logger *slog.Logger, cfg config.Config, pool *pgxpool.Pool, aut
 		gen = ai.NewGenerator(client, store.New(pool), cfg.AIModel, cfg.AITimeout, logger)
 	}
 	insightsSvc := insights.New(pool, insights.Options{Generator: gen, Location: cfg.Location, Trend: trend, Logger: logger})
-	planOpts := plans.Options{Location: cfg.Location, Trend: trend}
+	// The suggester is always set: without a provider it answers 'skipped' and generate-next copies targets.
+	planOpts := plans.Options{Location: cfg.Location, Trend: trend, Suggester: insightsSvc}
 	if insightsSvc.Enabled() {
 		planOpts.Notes = insightsSvc // a nil *Service in the interface would not be nil: set it only when enabled
 	}

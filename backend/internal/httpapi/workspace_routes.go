@@ -5,7 +5,8 @@ import "github.com/gin-gonic/gin"
 // registerWorkspaceRoutes wires the counselor routes: the Phase 4 students, subjects, plans and tasks
 // (spec §10), and the Phase 6 additions:
 //
-//	POST /plans/:id/complete, POST /plans/:id/generate-next            (Plans)
+//	POST /plans/:id/complete                                           (Plans)
+//	POST /plans/:id/generate-next                                      (Plans, 10/hour per counselor)
 //	POST /plans/:id/analysis/regenerate-notes                          (Insights, 10/hour per counselor)
 //	GET  /plans/:id/reports                                            (Reporting)
 //	GET  /plans/:id/analysis, GET /dashboard,
@@ -47,7 +48,7 @@ func registerWorkspaceRoutes(v1 *gin.RouterGroup, studentsGroup *gin.RouterGroup
 		plansGroup.POST("/:id/approve", pa.approve)
 		plansGroup.POST("/:id/cancel", pa.cancel)
 		plansGroup.POST("/:id/complete", pa.complete)
-		plansGroup.POST("/:id/generate-next", pa.generateNext)
+		plansGroup.POST("/:id/generate-next", RateLimitBy(limits.GenerateNext, counselorKey), pa.generateNext)
 		plansGroup.POST("/:id/tasks", pa.createTasks)
 
 		tasksGroup := v1.Group("/tasks", NoStore(), requireCounselor)

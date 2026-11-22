@@ -1,13 +1,48 @@
 package plans_test
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"konkoor/internal/domain"
 	"konkoor/internal/plans"
 )
+
+// fakeSuggester records its calls and answers with fn (skipped when fn is nil).
+type fakeSuggester struct {
+	mu    sync.Mutex
+	calls []int64 // plan ids
+	fn    func(ctx context.Context, counselorID, planID int64) (plans.TargetSuggestions, error)
+}
+
+func (f *fakeSuggester) SuggestTargets(ctx context.Context, counselorID, planID int64) (plans.TargetSuggestions, error) {
+	f.mu.Lock()
+	f.calls = append(f.calls, planID)
+	fn := f.fn
+	f.mu.Unlock()
+	if fn == nil {
+		return plans.TargetSuggestions{Status: "skipped"}, nil
+	}
+	return fn(ctx, counselorID, planID)
+}
+
+func (f *fakeSuggester) callCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.calls)
+}
+
+// newEnvSuggester is newEnv with a target suggester.
+func newEnvSuggester(t *testing.T, s plans.TargetSuggester) *env {
+	t.Helper()
+	e := newEnv(t)
+	now := e.now
+	e.svc = plans.New(e.pool, plans.Options{Location: tehran, Now: func() time.Time { return *now.Load() }, Suggester: s})
+	return e
+}
 
 // namedTask inserts a task with every copied column chosen by the caller and the given source.
 func (e *env) namedTask(planID, studentID, subjectID int64, title, taskType string, target float64, unit string, weight int, source string) int64 {
@@ -79,8 +114,9 @@ func TestGenerateNext_StartsTheDayAfterAnEarlyClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The closed plan ran 10-01..10-08 (8 days), so the draft is 10-09..10-16, not 14 days long.
-	if n.StartDate != "2026-10-09" || n.EndDate != "2026-10-16" || n.AlreadyExisted || len(n.Tasks) != 1 {
+	// The closed plan ran 10-01..10-08 but was planned for 10-01..10-14 (14 days): the draft starts the day
+	// after the close and has the planned length, 10-09..10-22.
+	if n.StartDate != "2026-10-09" || n.EndDate != "2026-10-22" || n.AlreadyExisted || len(n.Tasks) != 1 {
 		t.Fatalf("draft = %+v", n)
 	}
 	p, err := e.svc.Approve(ctx, cid, n.ID, false)

@@ -23,6 +23,9 @@ type Limits struct {
 	// RegenerateNotes caps the paid provider calls of POST /plans/:id/analysis/regenerate-notes: 10 / hour
 	// per counselor.
 	RegenerateNotes *ratelimit.Limiter
+	// GenerateNext caps POST /plans/:id/generate-next (a paid provider call per new draft): 10 / hour per
+	// counselor, counting every request, refusals and an existing draft included.
+	GenerateNext *ratelimit.Limiter
 }
 
 func NewLimits(opts ...ratelimit.Option) *Limits {
@@ -33,6 +36,7 @@ func NewLimits(opts ...ratelimit.Option) *Limits {
 		VerifyPinClient: ratelimit.New(60, time.Minute, opts...),
 		Session:         ratelimit.New(120, time.Minute, opts...),
 		RegenerateNotes: ratelimit.New(10, time.Hour, opts...),
+		GenerateNext:    ratelimit.New(10, time.Hour, opts...),
 	}
 }
 

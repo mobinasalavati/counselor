@@ -6,6 +6,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"konkoor/internal/httpapi"
+	"konkoor/internal/plans"
 )
 
 type planBody struct {
@@ -595,5 +600,98 @@ func TestPlanResponsesAreNoStoreAndListsAreNeverNull(t *testing.T) {
 	raw := decodeJSON[map[string]any](t, cn.do(http.MethodGet, "/api/v1/plans/"+itoa(plan.ID), nil))
 	if tasks, ok := raw["tasks"].([]any); !ok || len(tasks) != 0 {
 		t.Errorf("tasks = %#v, want an empty array", raw["tasks"])
+	}
+}
+
+// stubSuggester answers generate-next with fixed suggestions (set before the request is sent).
+type stubSuggester struct {
+	targets map[int64]float64
+	status  string
+}
+
+func (s *stubSuggester) SuggestTargets(context.Context, int64, int64) (plans.TargetSuggestions, error) {
+	return plans.TargetSuggestions{Targets: s.targets, Status: s.status}, nil
+}
+
+// newNextWorld is newStudentWorld whose plan service asks stub for the targets of generate-next.
+func newNextWorld(t *testing.T, stub *stubSuggester) *studentWorld {
+	t.Helper()
+	e := newAuthEnvWith(t, func(d *httpapi.Deps, clock *fakeClock) {
+		tehran, err := time.LoadLocation("Asia/Tehran")
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.Plans = plans.New(d.DB.(*pgxpool.Pool), plans.Options{Location: tehran, Now: clock.Now, Suggester: stub})
+	})
+	cn := e.newCounselor("a@example.test")
+	s := e.newStudent(cn.id, "one")
+	plan, study, test := e.activePlanFor(s.id)
+	return &studentWorld{e: e, cn: cn, s: s, plan: plan, study: study, test: test}
+}
+
+func TestGenerateNext_HTTP_AIStatusAndTargets(t *testing.T) {
+	stub := &stubSuggester{status: "ok"}
+	w := newNextWorld(t, stub)
+	w.reportBoth("2026-10-07")
+	w.complete()
+	stub.targets = map[int64]float64{w.study: 77}
+
+	rec := w.cn.do(http.MethodPost, planURL(w.plan, "/generate-next"), nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("generate-next = %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"ai_status":"ok"`) {
+		t.Errorf("response lacks ai_status ok: %s", rec.Body.String())
+	}
+	next := decodeJSON[planBody](t, rec)
+	var ai, counselor int
+	for _, task := range next.Tasks {
+		switch task.Source {
+		case "ai":
+			ai++
+			if task.TargetValue != 77 {
+				t.Errorf("ai task target = %v, want 77", task.TargetValue)
+			}
+		case "counselor":
+			counselor++
+		}
+	}
+	if next.Status != "draft" || ai != 1 || counselor != 1 {
+		t.Fatalf("draft = %+v, want a draft with one ai and one counselor task", next)
+	}
+
+	again := w.cn.do(http.MethodPost, planURL(w.plan, "/generate-next"), nil)
+	if again.Code != http.StatusOK {
+		t.Fatalf("second generate-next = %d %s", again.Code, again.Body.String())
+	}
+	if !strings.Contains(again.Body.String(), `"already_existed":true`) || !strings.Contains(again.Body.String(), `"ai_status":null`) {
+		t.Errorf("an existing draft must answer ai_status null: %s", again.Body.String())
+	}
+}
+
+func TestGenerateNext_HTTP_LimitIsPerCounselor(t *testing.T) {
+	w := newStudentWorld(t)
+	w.reportBoth("2026-10-07")
+	w.complete()
+	// Every request counts: the first creates the draft, the others (and refusals) are answered as usual.
+	for i := 1; i <= 10; i++ {
+		if rec := w.cn.do(http.MethodPost, planURL(w.plan, "/generate-next"), nil); rec.Code != http.StatusCreated && rec.Code != http.StatusOK {
+			t.Fatalf("call %d = %d %s", i, rec.Code, rec.Body.String())
+		}
+	}
+	rec := w.cn.do(http.MethodPost, planURL(w.plan, "/generate-next"), nil)
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" || errorCode(t, rec) != "rate_limited" {
+		t.Fatalf("11th call = %d %q %s, want 429 with Retry-After", rec.Code, rec.Header().Get("Retry-After"), rec.Body.String())
+	}
+
+	// Another counselor has a budget of their own: their request reaches the handler (404, not 429).
+	other := w.e.newCounselor("b@example.test")
+	if rec := other.do(http.MethodPost, planURL(w.plan, "/generate-next"), nil); rec.Code != http.StatusNotFound {
+		t.Errorf("second counselor = %d %s, want 404", rec.Code, rec.Body.String())
+	}
+
+	w.e.clock.Advance(61 * time.Minute)
+	if rec := w.cn.do(http.MethodPost, planURL(w.plan, "/generate-next"), nil); rec.Code != http.StatusOK {
+		t.Errorf("after the window = %d %s", rec.Code, rec.Body.String())
 	}
 }

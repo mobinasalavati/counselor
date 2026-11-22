@@ -150,7 +150,7 @@ func TestCompleteThenGenerateNextThenApprove_HTTP(t *testing.T) {
 	}
 	next := decodeJSON[nextPlanBody](t, rec)
 	if next.Status != "draft" || next.AlreadyExisted || next.PreviousPlanID == nil || *next.PreviousPlanID != w.plan ||
-		next.StartDate != "2026-10-09" || next.EndDate != "2026-10-16" || len(next.Tasks) != 2 {
+		next.StartDate != "2026-10-09" || next.EndDate != "2026-11-08" || len(next.Tasks) != 2 { // the planned 31 days, not the 8 that ran
 		t.Fatalf("next = %+v", next)
 	}
 	if done.Plan.EndDate != "2026-10-08" {

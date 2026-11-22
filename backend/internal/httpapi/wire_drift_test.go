@@ -106,7 +106,7 @@ func TestAnalyticsWireNames(t *testing.T) {
 			"target_value", "task_type", "title", "unit", "weight",
 		}},
 		{"NextPlan", plans.NextPlan{}, []string{
-			"already_existed", "tasks", "activated_at", "completed_at", "created_at", "end_date", "id", "planned_end_date",
+			"already_existed", "ai_status", "tasks", "activated_at", "completed_at", "created_at", "end_date", "id", "planned_end_date",
 			"previous_plan_id", "start_date", "status", "student_id",
 		}},
 		{"Completion", plans.Completion{}, []string{"analysis", "plan"}},

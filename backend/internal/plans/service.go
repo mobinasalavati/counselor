@@ -34,6 +34,27 @@ type NotesWriter interface {
 	WriteNotes(ctx context.Context, counselorID, planID int64)
 }
 
+// The ai_status of a generate-next call.
+const (
+	SuggestionOK      = "ok"      // the model's targets were applied (some tasks may still keep their own)
+	SuggestionFailed  = "failed"  // the provider failed or answered unusably; every target was copied
+	SuggestionSkipped = "skipped" // AI is off or there was nothing to size; every target was copied
+)
+
+// TargetSuggestions is the AI's answer for the next plan: the already clamped target per task id of the
+// source plan (only tasks the model sized have an entry) and the status to report.
+type TargetSuggestions struct {
+	Targets map[int64]float64
+	Status  string
+}
+
+// TargetSuggester sizes the next plan's tasks from the completed plan counselorID's planID (package
+// insights). It is called with no transaction open; the error is for database failures only, a provider
+// failure is Status SuggestionFailed.
+type TargetSuggester interface {
+	SuggestTargets(ctx context.Context, counselorID, planID int64) (TargetSuggestions, error)
+}
+
 // Options configures the plan service's clock and the trend knobs of the analysis it stores.
 type Options struct {
 	// Location decides which calendar date "today" is (Asia/Tehran in production). Required.
@@ -46,15 +67,19 @@ type Options struct {
 	// Notes writes the analysis notes after Complete committed. nil (AI disabled) stores 'skipped' and
 	// writes no notes. Approve with replace_active never uses it.
 	Notes NotesWriter
+	// Suggester sizes the tasks of GenerateNext's draft. nil (AI disabled) copies every target and reports
+	// ai_status 'skipped'.
+	Suggester TargetSuggester
 }
 
 type Service struct {
-	pool  *pgxpool.Pool
-	q     *store.Queries
-	loc   *time.Location
-	now   func() time.Time
-	trend analytics.TrendConfig
-	notes NotesWriter
+	pool      *pgxpool.Pool
+	q         *store.Queries
+	loc       *time.Location
+	now       func() time.Time
+	trend     analytics.TrendConfig
+	notes     NotesWriter
+	suggester TargetSuggester
 }
 
 // New panics on a nil Location: a server must not start with a silently wrong "today".
@@ -70,7 +95,7 @@ func New(pool *pgxpool.Pool, o Options) *Service {
 	if trend == (analytics.TrendConfig{}) {
 		trend = analytics.DefaultTrendConfig
 	}
-	return &Service{pool: pool, q: store.New(pool), loc: o.Location, now: now, trend: trend, notes: o.Notes}
+	return &Service{pool: pool, q: store.New(pool), loc: o.Location, now: now, trend: trend, notes: o.Notes, suggester: o.Suggester}
 }
 
 // today is the current calendar date in the service's location as a UTC-midnight time.
