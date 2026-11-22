@@ -54,7 +54,7 @@ func TestBuildRouter_RegistersStudentAndPlanRoutes(t *testing.T) {
 		"PATCH /api/v1/tasks/:id", "DELETE /api/v1/tasks/:id",
 		"GET /api/v1/s/me/plan", "GET /api/v1/s/me/reports", "PUT /api/v1/s/me/reports/:date",
 		"POST /api/v1/plans/:id/complete", "POST /api/v1/plans/:id/generate-next",
-		"GET /api/v1/plans/:id/analysis", "GET /api/v1/plans/:id/reports", "POST /api/v1/plans/:id/analysis/regenerate-notes",
+		"GET /api/v1/plans/:id/analysis", "GET /api/v1/plans/:id/reports", "POST /api/v1/plans/:id/analysis/regenerate-notes", "GET /api/v1/plans/:id/copy-message",
 		"GET /api/v1/dashboard", "GET /api/v1/students/:id/subjects/:sid/history",
 	} {
 		if !registered[want] {
@@ -72,6 +72,7 @@ func TestBuildRouter_RegistersStudentAndPlanRoutes(t *testing.T) {
 		{http.MethodGet, "/api/v1/dashboard"},
 		{http.MethodPost, "/api/v1/plans/1/complete"},
 		{http.MethodPost, "/api/v1/plans/1/analysis/regenerate-notes"},
+		{http.MethodGet, "/api/v1/plans/1/copy-message"},
 	} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(c.method, c.path, nil)

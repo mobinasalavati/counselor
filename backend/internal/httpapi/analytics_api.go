@@ -82,7 +82,7 @@ func (a *planReportsAPI) list(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"reports": out})
 }
 
-// insightsAPI serves the AI notes of a completed plan's analysis.
+// insightsAPI serves the AI notes of a completed plan's analysis and the Copy Message of an active one.
 type insightsAPI struct {
 	logger *slog.Logger
 	svc    *insights.Service
@@ -101,6 +101,23 @@ func (a *insightsAPI) regenerateNotes(c *gin.Context) {
 		return
 	}
 	out, err := a.svc.RegenerateNotes(c.Request.Context(), CounselorFrom(c).ID, id)
+	if err != nil {
+		writeServiceError(c, a.logger, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// copyMessage implements GET /api/v1/plans/:id/copy-message: the message of an active plan for the counselor
+// to send to the student, as {plan_id, message, source}. A provider failure or a used-up budget is not an
+// error: the message then comes from the template (source "template"). It is built on every call and never
+// stored.
+func (a *insightsAPI) copyMessage(c *gin.Context) {
+	id, ok := resourceID(c)
+	if !ok {
+		return
+	}
+	out, err := a.svc.CopyMessage(c.Request.Context(), CounselorFrom(c).ID, id)
 	if err != nil {
 		writeServiceError(c, a.logger, err)
 		return

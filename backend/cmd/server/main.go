@@ -22,6 +22,7 @@ import (
 	"konkoor/internal/httpapi"
 	"konkoor/internal/insights"
 	"konkoor/internal/plans"
+	"konkoor/internal/ratelimit"
 	"konkoor/internal/reporting"
 	"konkoor/internal/store"
 	"konkoor/internal/students"
@@ -134,7 +135,11 @@ func buildRouter(logger *slog.Logger, cfg config.Config, pool *pgxpool.Pool, aut
 		client := ai.NewClient(ai.ClientConfig{BaseURL: cfg.AIBaseURL, APIKey: cfg.AIAPIKey, Model: cfg.AIModel})
 		gen = ai.NewGenerator(client, store.New(pool), cfg.AIModel, cfg.AITimeout, logger)
 	}
-	insightsSvc := insights.New(pool, insights.Options{Generator: gen, Location: cfg.Location, Trend: trend, Logger: logger})
+	// The copy-message budget (30 provider calls per hour per counselor) is not an HTTP limit: running out of it
+	// answers the template message, never 429, so it lives in the service and not in httpapi.Limits.
+	insightsSvc := insights.New(pool, insights.Options{
+		Generator: gen, Location: cfg.Location, Trend: trend, Logger: logger, CopyBudget: ratelimit.New(30, time.Hour),
+	})
 	// The suggester is always set: without a provider it answers 'skipped' and generate-next copies targets.
 	planOpts := plans.Options{Location: cfg.Location, Trend: trend, Suggester: insightsSvc}
 	if insightsSvc.Enabled() {

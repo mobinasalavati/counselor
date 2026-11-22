@@ -605,3 +605,96 @@ func TestRegenerateNotes_HTTP_LimitIsPerCounselor(t *testing.T) {
 		t.Errorf("after the window = %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func copyURL(planID int64) string { return planURL(planID, "/copy-message") }
+
+const copyReply = `{"intro":"امیدوارم هفتهٔ خوبی داشته باشی.","closing":"موفق باشی."}`
+
+type copyBody struct {
+	PlanID  int64  `json:"plan_id"`
+	Message string `json:"message"`
+	Source  string `json:"source"`
+}
+
+func TestCopyMessage_HTTP(t *testing.T) {
+	fake := &aitest.Fake{Reply: aitest.Text(copyReply)}
+	w := newRegenWorld(t, fake)
+
+	rec := w.cn.do(http.MethodGet, copyURL(w.plan), nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("copy-message = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("Cache-Control = %q", rec.Header().Get("Cache-Control"))
+	}
+	got := decodeJSON[copyBody](t, rec)
+	if got.PlanID != w.plan || got.Source != "ai" || !strings.HasPrefix(got.Message, "سلام ") ||
+		!strings.Contains(got.Message, "امیدوارم هفتهٔ خوبی داشته باشی.") ||
+		!strings.Contains(got.Message, "برنامهٔ این دوره (۱۴۰۵/۰۷/۰۹ تا ۱۴۰۵/۰۸/۰۹، ۳۱ روز):\n• Math — Work: ۱۰۰ صفحه\n• Math — Work: ۱۰۰ سؤال") ||
+		!strings.HasSuffix(got.Message, "\n\nموفق باشی.") {
+		t.Errorf("copy-message = %+v", got)
+	}
+	if keys := decodeJSON[map[string]any](t, rec); len(keys) != 3 {
+		t.Errorf("response keys = %v, want plan_id, message and source", keys)
+	}
+
+	// A failing provider is not an HTTP error: the template answers.
+	fake.Reply = func(ai.Request) (ai.Response, error) { return ai.Response{}, ai.ErrUnavailable }
+	rec = w.cn.do(http.MethodGet, copyURL(w.plan), nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("copy-message with a failing provider = %d %s", rec.Code, rec.Body.String())
+	}
+	if got := decodeJSON[copyBody](t, rec); got.Source != "template" || !strings.Contains(got.Message, "موفق باشی!") {
+		t.Errorf("copy-message after a failure = %+v", got)
+	}
+
+	if rec := w.cn.do(http.MethodGet, copyURL(999999), nil); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown plan = %d", rec.Code)
+	}
+	if rec := w.cn.do(http.MethodGet, "/api/v1/plans/abc/copy-message", nil); rec.Code != http.StatusNotFound {
+		t.Errorf("non-numeric id = %d", rec.Code)
+	}
+	calls := len(fake.Requests())
+	other := w.e.newCounselor("b@example.test")
+	if rec := other.do(http.MethodGet, copyURL(w.plan), nil); rec.Code != http.StatusNotFound {
+		t.Errorf("another counselor's plan = %d", rec.Code)
+	}
+	if n := len(fake.Requests()); n != calls {
+		t.Errorf("a refused request reached the provider (%d calls, want %d)", n, calls)
+	}
+	if rec := w.e.call(http.MethodGet, copyURL(w.plan), nil); rec.Code != http.StatusUnauthorized {
+		t.Errorf("without a session = %d, want 401", rec.Code)
+	}
+	if rec := w.e.call(http.MethodGet, copyURL(w.plan), nil, withCookie(httpapi.StudentCookie, w.s.cookie)); rec.Code != http.StatusUnauthorized {
+		t.Errorf("with a student session = %d, want 401", rec.Code)
+	}
+}
+
+func TestCopyMessage_HTTP_TemplateWithoutAI(t *testing.T) {
+	w := newRegenWorld(t, nil)
+	rec := w.cn.do(http.MethodGet, copyURL(w.plan), nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("copy-message without AI = %d %s", rec.Code, rec.Body.String())
+	}
+	got := decodeJSON[copyBody](t, rec)
+	if got.Source != "template" || !strings.Contains(got.Message, "برنامهٔ مطالعهٔ این دوره آماده است.") {
+		t.Errorf("copy-message = %+v", got)
+	}
+}
+
+func TestCopyMessage_HTTP_PlanNotActive(t *testing.T) {
+	w := newRegenWorld(t, &aitest.Fake{Reply: aitest.Text(copyReply)})
+	w.reportBoth("2026-10-07")
+	w.complete()
+	rec := w.cn.do(http.MethodGet, copyURL(w.plan), nil)
+	if rec.Code != http.StatusConflict || errorCode(t, rec) != "plan_not_active" ||
+		decodeJSON[errEnvelope](t, rec).Error.Details["status"] != "completed" {
+		t.Fatalf("copy-message on a completed plan = %d %s", rec.Code, rec.Body.String())
+	}
+	draft := w.e.insertPlan(w.s.id, "draft", "2026-11-01", "2026-11-07")
+	rec = w.cn.do(http.MethodGet, copyURL(draft), nil)
+	if rec.Code != http.StatusConflict || errorCode(t, rec) != "plan_not_active" ||
+		decodeJSON[errEnvelope](t, rec).Error.Details["status"] != "draft" {
+		t.Fatalf("copy-message on a draft plan = %d %s", rec.Code, rec.Body.String())
+	}
+}

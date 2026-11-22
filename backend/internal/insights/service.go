@@ -32,7 +32,8 @@ type Options struct {
 	Trend analytics.TrendConfig
 	// Logger receives the generation failures that cannot be answered to anyone; nil means slog.Default.
 	Logger *slog.Logger
-	// CopyBudget limits the copy-message generations (a later task of Phase 9 uses it); may be nil.
+	// CopyBudget limits the provider calls of CopyMessage per counselor (keyed by counselor id); nil means
+	// unlimited. When it is used up the message is built from the template, never refused.
 	CopyBudget *ratelimit.Limiter
 }
 

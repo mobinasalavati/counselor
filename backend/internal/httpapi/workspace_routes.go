@@ -8,6 +8,7 @@ import "github.com/gin-gonic/gin"
 //	POST /plans/:id/complete                                           (Plans)
 //	POST /plans/:id/generate-next                                      (Plans, 10/hour per counselor)
 //	POST /plans/:id/analysis/regenerate-notes                          (Insights, 10/hour per counselor)
+//	GET  /plans/:id/copy-message                                       (Insights; 30 provider calls/hour per counselor, then the template)
 //	GET  /plans/:id/reports                                            (Reporting)
 //	GET  /plans/:id/analysis, GET /dashboard,
 //	GET  /students/:id/subjects/:sid/history                           (Analytics)
@@ -71,5 +72,6 @@ func registerWorkspaceRoutes(v1 *gin.RouterGroup, studentsGroup *gin.RouterGroup
 	if d.Insights != nil {
 		ia := &insightsAPI{logger: d.Logger, svc: d.Insights}
 		plansGroup.POST("/:id/analysis/regenerate-notes", RateLimitBy(limits.RegenerateNotes, counselorKey), ia.regenerateNotes)
+		plansGroup.GET("/:id/copy-message", ia.copyMessage)
 	}
 }
