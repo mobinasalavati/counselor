@@ -10,7 +10,7 @@ import (
 	"konkoor/internal/auth"
 )
 
-const counselorKey = "counselor"
+const counselorCtxKey = "counselor"
 
 // NoStore marks responses as uncacheable (they carry cookies, PINs or tokens).
 func NoStore() gin.HandlerFunc {
@@ -46,14 +46,14 @@ func RequireCounselor(svc *auth.Service, l *Limits, logger *slog.Logger) gin.Han
 			RateLimited(c, retry)
 			return
 		}
-		c.Set(counselorKey, counselor)
+		c.Set(counselorCtxKey, counselor)
 		c.Next()
 	}
 }
 
 // CounselorFrom returns the authenticated counselor; only valid behind RequireCounselor.
 func CounselorFrom(c *gin.Context) auth.Counselor {
-	v, _ := c.Get(counselorKey)
+	v, _ := c.Get(counselorCtxKey)
 	counselor, _ := v.(auth.Counselor)
 	return counselor
 }

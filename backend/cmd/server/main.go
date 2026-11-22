@@ -14,13 +14,16 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"konkoor/internal/ai"
 	"konkoor/internal/analytics"
 	"konkoor/internal/auth"
 	"konkoor/internal/config"
 	"konkoor/internal/database"
 	"konkoor/internal/httpapi"
+	"konkoor/internal/insights"
 	"konkoor/internal/plans"
 	"konkoor/internal/reporting"
+	"konkoor/internal/store"
 	"konkoor/internal/students"
 )
 
@@ -114,21 +117,36 @@ func run(logger *slog.Logger) error {
 	return srv.Shutdown(shutdownCtx)
 }
 
-// buildRouter wires every service into the HTTP layer. A nil Students, Plans, Reporting or Analytics
-// service silently drops its routes, so this is the single place that constructs them (and is covered by
-// a route-table test). reporting.New, plans.New and analytics.New panic on a missing Location (and
-// reporting.New on a backfill below 1), which config.Load already guarantees. Plans and Analytics share
-// one Trend, so a stored analysis and a computed one use the same TREND_* thresholds.
+// buildRouter wires every service into the HTTP layer. A nil Students, Plans, Reporting, Analytics or
+// Insights service silently drops its routes, so this is the single place that constructs them (and is
+// covered by a route-table test). reporting.New, plans.New, analytics.New and insights.New panic on a missing
+// Location (and reporting.New on a backfill below 1), which config.Load already guarantees. Plans and
+// Analytics share one Trend, so a stored analysis and a computed one use the same TREND_* thresholds.
+//
+// AI is enabled by a non-empty AI_API_KEY (cfg.AIEnabled): only then is there a Generator, and only then
+// does the plan service write notes after a completion. Without it, completed plans store ai_status
+// 'skipped' and regenerate-notes answers 503 ai_not_configured.
 func buildRouter(logger *slog.Logger, cfg config.Config, pool *pgxpool.Pool, authSvc *auth.Service) *gin.Engine {
 	trend := analytics.TrendConfig{MinAttempted: cfg.TrendMinAttempted, DeltaThreshold: float64(cfg.TrendDeltaThreshold)}
+	var gen *ai.Generator
+	if cfg.AIEnabled() {
+		client := ai.NewClient(ai.ClientConfig{BaseURL: cfg.AIBaseURL, APIKey: cfg.AIAPIKey, Model: cfg.AIModel})
+		gen = ai.NewGenerator(client, store.New(pool), cfg.AIModel, cfg.AITimeout, logger)
+	}
+	insightsSvc := insights.New(pool, insights.Options{Generator: gen, Location: cfg.Location, Trend: trend, Logger: logger})
+	planOpts := plans.Options{Location: cfg.Location, Trend: trend}
+	if insightsSvc.Enabled() {
+		planOpts.Notes = insightsSvc // a nil *Service in the interface would not be nil: set it only when enabled
+	}
 	return httpapi.NewRouter(httpapi.Deps{
 		Logger:         logger,
 		DB:             pool,
 		Auth:           authSvc,
 		Students:       students.New(pool, authSvc),
-		Plans:          plans.New(pool, plans.Options{Location: cfg.Location, Trend: trend}),
+		Plans:          plans.New(pool, planOpts),
 		Reporting:      reporting.New(pool, reporting.Options{Location: cfg.Location, BackfillDays: cfg.ReportBackfillDays}),
 		Analytics:      analytics.New(pool, analytics.Options{Location: cfg.Location, Trend: trend}),
+		Insights:       insightsSvc,
 		CookieSecure:   cfg.SessionCookieSecure,
 		TrustedProxies: cfg.TrustedProxies,
 		AllowedOrigins: cfg.AllowedOrigins,

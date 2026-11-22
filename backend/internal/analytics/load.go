@@ -26,7 +26,7 @@ type PlanRef struct {
 	Status        string
 }
 
-// SubjectAnalysis is one subject's numbers in a plan. AINotes is reserved for Phase 9.
+// SubjectAnalysis is one subject's numbers in a plan. AINotes is the model's note on it, nil until notes are written.
 type SubjectAnalysis struct {
 	SubjectID      int64    `json:"subject_id"`
 	SubjectName    string   `json:"subject_name"`

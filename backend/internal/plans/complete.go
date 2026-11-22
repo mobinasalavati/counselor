@@ -32,7 +32,15 @@ type Completion struct {
 // The plan row is locked FOR UPDATE. Report upserts hold it FOR SHARE, so a report in flight commits first
 // and is counted, and a report that arrives during the completion waits and then gets plan_not_active.
 // After completion no report can be written for the plan, including today's and the backfill window's.
+//
+// With Options.Notes the analysis is stored with ai_status 'pending' and, once the transaction committed,
+// the notes are written and the stored analysis is reloaded into the answer (always 200: the notes ending
+// 'failed' does not undo the completion). Without it the analysis is stored as 'skipped'.
 func (s *Service) Complete(ctx context.Context, counselorID, id int64) (Completion, error) {
+	aiStatus := "skipped"
+	if s.notes != nil {
+		aiStatus = "pending"
+	}
 	var out Completion
 	err := txn.Run(ctx, s.pool, func(q *store.Queries) error {
 		p, err := lockPlan(ctx, q, counselorID, id)
@@ -46,7 +54,7 @@ func (s *Service) Complete(ctx context.Context, counselorID, id int64) (Completi
 		if cutoff.Before(p.StartDate.Time) {
 			return ErrPlanNotStarted
 		}
-		row, a, err := s.completeLocked(ctx, q, counselorID, p, cutoff)
+		row, a, err := s.completeLocked(ctx, q, counselorID, p, cutoff, aiStatus)
 		if err != nil {
 			return err
 		}
@@ -56,6 +64,16 @@ func (s *Service) Complete(ctx context.Context, counselorID, id int64) (Completi
 	if err != nil {
 		return Completion{}, err
 	}
+	if s.notes != nil {
+		// The plan is closed and committed: the notes (a provider call of up to the AI timeout) run with
+		// no lock held, and a client that gives up now must not abandon them half-way. Whatever they
+		// end with (ok or failed) is the answer; a failed run never fails the completion (spec §8-7).
+		bg := context.WithoutCancel(ctx)
+		s.notes.WriteNotes(bg, counselorID, id)
+		if stored, ok, err := analytics.LoadStored(bg, s.q, counselorID, id); err == nil && ok {
+			out.Analysis = stored
+		} // else keep the analysis stored by the transaction ('pending'): the plan is completed either way
+	}
 	return out, nil
 }
 
@@ -64,8 +82,8 @@ func (s *Service) Complete(ctx context.Context, counselorID, id int64) (Completi
 // keeps the original end_date when that shortens the range (CompletePlanForCounselor). The caller has
 // already refused cutoff < start_date. A report of the plan dated after cutoff makes the UPDATE match no
 // row: ErrReportsOutsideRange. Then the analysis is computed on the updated row and written; the returned
-// analysis is the stored one (Stored true, AIStatus "skipped").
-func (s *Service) completeLocked(ctx context.Context, q *store.Queries, counselorID int64, p store.StudyPlan, cutoff time.Time) (store.StudyPlan, analytics.PlanAnalysis, error) {
+// analysis is the stored one (Stored true, AIStatus aiStatus).
+func (s *Service) completeLocked(ctx context.Context, q *store.Queries, counselorID int64, p store.StudyPlan, cutoff time.Time, aiStatus string) (store.StudyPlan, analytics.PlanAnalysis, error) {
 	row, err := q.CompletePlanForCounselor(ctx, store.CompletePlanForCounselorParams{
 		Cutoff: domain.PgDate(cutoff), ID: p.ID, CounselorID: counselorID,
 	})
@@ -92,7 +110,7 @@ func (s *Service) completeLocked(ctx context.Context, q *store.Queries, counselo
 	if err != nil {
 		return store.StudyPlan{}, analytics.PlanAnalysis{}, fmt.Errorf("compute analysis: %w", err)
 	}
-	if err := analytics.Write(ctx, q, counselorID, a); err != nil {
+	if err := analytics.Write(ctx, q, counselorID, a, aiStatus); err != nil {
 		return store.StudyPlan{}, analytics.PlanAnalysis{}, err
 	}
 	stored, ok, err := analytics.LoadStored(ctx, q, counselorID, row.ID)

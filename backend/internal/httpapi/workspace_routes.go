@@ -6,6 +6,7 @@ import "github.com/gin-gonic/gin"
 // (spec §10), and the Phase 6 additions:
 //
 //	POST /plans/:id/complete, POST /plans/:id/generate-next            (Plans)
+//	POST /plans/:id/analysis/regenerate-notes                          (Insights, 10/hour per counselor)
 //	GET  /plans/:id/reports                                            (Reporting)
 //	GET  /plans/:id/analysis, GET /dashboard,
 //	GET  /students/:id/subjects/:sid/history                           (Analytics)
@@ -13,7 +14,7 @@ import "github.com/gin-gonic/gin"
 // It is only reached from registerAuthRoutes, so requireCounselor is always the group middleware, and
 // NewRouter refuses to build when these services are set without Deps.Auth. Nothing here may be
 // registered outside a group that carries requireCounselor.
-func registerWorkspaceRoutes(v1 *gin.RouterGroup, studentsGroup *gin.RouterGroup, d Deps, requireCounselor gin.HandlerFunc) {
+func registerWorkspaceRoutes(v1 *gin.RouterGroup, studentsGroup *gin.RouterGroup, d Deps, limits *Limits, requireCounselor gin.HandlerFunc) {
 	if d.Students != nil {
 		sa := &studentsAPI{logger: d.Logger, svc: d.Students}
 		studentsGroup.GET("", sa.list)
@@ -31,7 +32,7 @@ func registerWorkspaceRoutes(v1 *gin.RouterGroup, studentsGroup *gin.RouterGroup
 
 	// The plans group also carries the reports and analysis reads, which exist without Deps.Plans.
 	var plansGroup *gin.RouterGroup
-	if d.Plans != nil || d.Reporting != nil || d.Analytics != nil {
+	if d.Plans != nil || d.Reporting != nil || d.Analytics != nil || d.Insights != nil {
 		plansGroup = v1.Group("/plans", NoStore(), requireCounselor)
 	}
 
@@ -64,5 +65,10 @@ func registerWorkspaceRoutes(v1 *gin.RouterGroup, studentsGroup *gin.RouterGroup
 		plansGroup.GET("/:id/analysis", aa.analysis)
 		studentsGroup.GET("/:id/subjects/:sid/history", aa.subjectHistory)
 		v1.Group("/dashboard", NoStore(), requireCounselor).GET("", aa.dashboard)
+	}
+
+	if d.Insights != nil {
+		ia := &insightsAPI{logger: d.Logger, svc: d.Insights}
+		plansGroup.POST("/:id/analysis/regenerate-notes", RateLimitBy(limits.RegenerateNotes, counselorKey), ia.regenerateNotes)
 	}
 }

@@ -1,6 +1,7 @@
 package plans_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -337,5 +338,128 @@ func TestComplete_ThenReportsAreRefused(t *testing.T) {
 	}
 	if n := e.count(`SELECT count(*) FROM daily_reports WHERE plan_id = $1`, pid); n != 0 {
 		t.Fatalf("daily_reports = %d, want 0", n)
+	}
+}
+
+// notesProbe is a plans.NotesWriter that records what the world looks like when it is called, reading
+// through the pool (a connection other than the completion's own), and then answers like the AI would.
+type notesProbe struct {
+	e      *env
+	result string // the ai_status the probe stores: "ok" or "failed"
+
+	calls          int
+	planStatus     string // status of the plan as another connection sees it
+	analysisStatus string // ai_status of the stored analysis as another connection sees it
+	cancellable    bool   // whether the context the writer got can be cancelled by the request
+}
+
+func (n *notesProbe) WriteNotes(ctx context.Context, counselorID, planID int64) {
+	n.calls++
+	n.cancellable = ctx.Done() != nil
+	n.planStatus = n.e.status(planID)
+	n.e.t.Helper()
+	// An analysis that is not committed yet is invisible here, so this reads "" and the UPDATE below
+	// changes nothing: the test would then see the wrong status.
+	_ = n.e.pool.QueryRow(context.Background(), `SELECT ai_status FROM plan_analyses WHERE plan_id = $1`, planID).Scan(&n.analysisStatus)
+	if _, err := n.e.pool.Exec(context.Background(),
+		`UPDATE plan_analyses SET ai_status = $2, ai_summary = 'خلاصه' WHERE plan_id = $1`, planID, n.result); err != nil {
+		n.e.t.Error(err)
+	}
+}
+
+func (e *env) aiStatusOf(planID int64) string {
+	e.t.Helper()
+	var s string
+	if err := e.pool.QueryRow(ctx, `SELECT ai_status FROM plan_analyses WHERE plan_id = $1`, planID).Scan(&s); err != nil {
+		e.t.Fatal(err)
+	}
+	return s
+}
+
+// The notes writer runs after the completion transaction committed (never under the plan lock), is
+// detached from the request's cancellation, sees the stored analysis as 'pending', and Complete answers
+// with the analysis as the writer left it.
+func TestComplete_NotesRunAfterTheCommitAndTheReloadedAnalysisIsReturned(t *testing.T) {
+	probe := &notesProbe{result: "ok"}
+	e := newEnvWith(t, probe)
+	probe.e = e
+	cid := e.counselor()
+	sid := e.student(cid)
+	pid := e.activeWithTask(sid, "2026-10-01", "2026-10-14")
+	e.report(pid, sid, "2026-10-02")
+
+	reqCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	c, err := e.svc.Complete(reqCtx, cid, pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if probe.calls != 1 {
+		t.Fatalf("notes writer calls = %d, want 1", probe.calls)
+	}
+	if probe.planStatus != plans.StatusCompleted {
+		t.Errorf("another connection saw the plan as %q while the notes ran, want completed (notes must run after the commit)", probe.planStatus)
+	}
+	if probe.analysisStatus != "pending" {
+		t.Errorf("stored analysis was %q when the notes ran, want pending", probe.analysisStatus)
+	}
+	if probe.cancellable {
+		t.Error("the notes context must be detached from the request's cancellation")
+	}
+	a := c.Analysis
+	if c.Plan.Status != plans.StatusCompleted || a.AIStatus == nil || *a.AIStatus != "ok" || a.AISummary == nil || *a.AISummary != "خلاصه" ||
+		!a.Stored || a.PlanDays != 8 || a.ReportedDays != 1 || len(a.Subjects) != 1 {
+		t.Fatalf("completion = %+v / %+v", c.Plan, a)
+	}
+}
+
+// A failed notes run never fails the completion (spec §8-7): the plan is closed and the numbers are there.
+func TestComplete_NotesFailureStillReturnsTheCompletion(t *testing.T) {
+	probe := &notesProbe{result: "failed"}
+	e := newEnvWith(t, probe)
+	probe.e = e
+	cid := e.counselor()
+	sid := e.student(cid)
+	pid := e.activeWithTask(sid, "2026-10-01", "2026-10-14")
+
+	c, err := e.svc.Complete(ctx, cid, pid)
+	if err != nil {
+		t.Fatalf("Complete = %v, want success even though the notes failed", err)
+	}
+	a := c.Analysis
+	if a.AIStatus == nil || *a.AIStatus != "failed" || !a.Stored || a.PlanDays != 8 || len(a.Subjects) != 1 {
+		t.Fatalf("analysis = %+v", a)
+	}
+	if e.status(pid) != plans.StatusCompleted {
+		t.Fatalf("plan is %s", e.status(pid))
+	}
+}
+
+// Without a writer (AI disabled) the analysis is stored as 'skipped'; with one, replace_active still
+// stores 'skipped' and never calls it: a provider call must not sit inside an approval.
+func TestComplete_WithoutNotesStoresSkippedAndReplaceActiveNeverCallsTheWriter(t *testing.T) {
+	plain := newEnv(t)
+	cid := plain.counselor()
+	sid := plain.student(cid)
+	pid := plain.activeWithTask(sid, "2026-10-01", "2026-10-14")
+	if c, err := plain.svc.Complete(ctx, cid, pid); err != nil || c.Analysis.AIStatus == nil || *c.Analysis.AIStatus != "skipped" {
+		t.Fatalf("complete without a writer = %+v, %v, want skipped", c.Analysis, err)
+	}
+
+	probe := &notesProbe{result: "ok"}
+	e := newEnvWith(t, probe)
+	probe.e = e
+	cid = e.counselor()
+	sid = e.student(cid)
+	old := e.activeWithTask(sid, "2026-10-01", "2026-10-31")
+	draft := e.draftWithTask(sid, "2026-10-09", "2026-10-20")
+	if _, err := e.svc.Approve(ctx, cid, draft, true); err != nil {
+		t.Fatal(err)
+	}
+	if probe.calls != 0 {
+		t.Errorf("replace_active called the notes writer %d times, want 0", probe.calls)
+	}
+	if got := e.aiStatusOf(old); got != "skipped" {
+		t.Errorf("replaced plan's ai_status = %q, want skipped", got)
 	}
 }

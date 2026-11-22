@@ -8,12 +8,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 
+	"konkoor/internal/ai/aitest"
 	"konkoor/internal/auth"
 	"konkoor/internal/config"
 	"konkoor/internal/domain"
@@ -52,7 +54,7 @@ func TestBuildRouter_RegistersStudentAndPlanRoutes(t *testing.T) {
 		"PATCH /api/v1/tasks/:id", "DELETE /api/v1/tasks/:id",
 		"GET /api/v1/s/me/plan", "GET /api/v1/s/me/reports", "PUT /api/v1/s/me/reports/:date",
 		"POST /api/v1/plans/:id/complete", "POST /api/v1/plans/:id/generate-next",
-		"GET /api/v1/plans/:id/analysis", "GET /api/v1/plans/:id/reports",
+		"GET /api/v1/plans/:id/analysis", "GET /api/v1/plans/:id/reports", "POST /api/v1/plans/:id/analysis/regenerate-notes",
 		"GET /api/v1/dashboard", "GET /api/v1/students/:id/subjects/:sid/history",
 	} {
 		if !registered[want] {
@@ -69,6 +71,7 @@ func TestBuildRouter_RegistersStudentAndPlanRoutes(t *testing.T) {
 		{http.MethodPut, "/api/v1/s/me/reports/2026-10-08"},
 		{http.MethodGet, "/api/v1/dashboard"},
 		{http.MethodPost, "/api/v1/plans/1/complete"},
+		{http.MethodPost, "/api/v1/plans/1/analysis/regenerate-notes"},
 	} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(c.method, c.path, nil)
@@ -184,4 +187,99 @@ func seedID(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) int64 {
 		t.Fatalf("%s: %v", sql, err)
 	}
 	return id
+}
+
+// The AI services are wired only when AI_API_KEY is set: then completing a plan runs the notes against
+// the configured provider and stores them; without a key the analysis is 'skipped' and regenerate-notes
+// answers 503. Both halves go through buildRouter, the single wiring point.
+func TestBuildRouter_AIWiring(t *testing.T) {
+	loc, err := time.LoadLocation("Asia/Tehran")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := aitest.NewServer(t, func(aitest.Call) (int, string) {
+		return http.StatusOK, aitest.ChatReply(`{"summary":"خلاصه","subjects":[]}`, "stop", 10, 5)
+	})
+
+	run := func(t *testing.T, cfg config.Config) (complete, regenerate *httptest.ResponseRecorder) {
+		t.Helper()
+		pool := testdb.New(t)
+		authSvc, err := auth.New(pool, auth.Options{BcryptCost: bcrypt.MinCost})
+		if err != nil {
+			t.Fatal(err)
+		}
+		engine := buildRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), cfg, pool, authSvc)
+		ctx := context.Background()
+		counselor, err := authSvc.CreateCounselor(ctx, "ai@example.test", "Counselor", "a-long-password")
+		if err != nil {
+			t.Fatal(err)
+		}
+		session, _, err := authSvc.LoginCounselor(ctx, "ai@example.test", "a-long-password")
+		if err != nil {
+			t.Fatal(err)
+		}
+		studentID := seedID(t, pool, `INSERT INTO students (counselor_id, name, track, grade, access_token, pin_hash)
+		                              VALUES ($1, 'Student', 'math', '12', 'ai-token', 'pinhash') RETURNING id`, counselor.ID)
+		subjectID := seedID(t, pool, `INSERT INTO subjects (student_id, name, baseline_level) VALUES ($1, 'Math', 'medium') RETURNING id`, studentID)
+		start := domain.TodayIn(time.Now(), loc).AddDate(0, 0, -2)
+		planID := seedID(t, pool, `INSERT INTO study_plans (student_id, start_date, end_date, status, activated_at)
+		                           VALUES ($1, $2, $3, 'active', now()) RETURNING id`, studentID, start, start.AddDate(0, 0, 10))
+		if _, err := pool.Exec(ctx, `INSERT INTO tasks (plan_id, student_id, subject_id, title, task_type, target_value, unit, weight)
+		                             VALUES ($1, $2, $3, 'Tests', 'test', 10, 'question', 1)`, planID, studentID, subjectID); err != nil {
+			t.Fatal(err)
+		}
+		post := func(path string) *httptest.ResponseRecorder {
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, path, nil)
+			req.Header.Set("Origin", "http://example.com")
+			req.AddCookie(&http.Cookie{Name: httpapi.CounselorCookie, Value: session})
+			engine.ServeHTTP(rec, req)
+			return rec
+		}
+		complete = post(fmt.Sprintf("/api/v1/plans/%d/complete", planID))
+		regenerate = post(fmt.Sprintf("/api/v1/plans/%d/analysis/regenerate-notes", planID))
+		return complete, regenerate
+	}
+	aiStatus := func(t *testing.T, rec *httptest.ResponseRecorder) string {
+		t.Helper()
+		if rec.Code != http.StatusOK {
+			t.Fatalf("complete = %d %s", rec.Code, rec.Body)
+		}
+		var body struct {
+			Analysis struct {
+				AIStatus string `json:"ai_status"`
+			} `json:"analysis"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		return body.Analysis.AIStatus
+	}
+	base := config.Config{Location: loc, ReportBackfillDays: 7, TrendMinAttempted: 20, TrendDeltaThreshold: 10}
+
+	t.Run("disabled", func(t *testing.T) {
+		complete, regenerate := run(t, base)
+		if got := aiStatus(t, complete); got != "skipped" {
+			t.Errorf("ai_status = %q, want skipped", got)
+		}
+		if regenerate.Code != http.StatusServiceUnavailable || !strings.Contains(regenerate.Body.String(), "ai_not_configured") {
+			t.Errorf("regenerate = %d %s, want 503 ai_not_configured", regenerate.Code, regenerate.Body)
+		}
+	})
+
+	t.Run("enabled", func(t *testing.T) {
+		cfg := base
+		cfg.AIBaseURL, cfg.AIAPIKey, cfg.AIModel, cfg.AITimeout = provider.URL, "test-key", "test-model", 5*time.Second
+		before := len(provider.Calls())
+		complete, regenerate := run(t, cfg)
+		if got := aiStatus(t, complete); got != "ok" {
+			t.Errorf("ai_status = %q, want ok (the notes must run when the plan is completed)", got)
+		}
+		if regenerate.Code != http.StatusOK {
+			t.Errorf("regenerate = %d %s, want 200", regenerate.Code, regenerate.Body)
+		}
+		if n := len(provider.Calls()) - before; n != 2 {
+			t.Errorf("provider calls = %d, want 2 (one at completion, one regenerate)", n)
+		}
+	})
 }

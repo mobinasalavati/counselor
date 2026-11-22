@@ -62,12 +62,13 @@ LEFT JOIN task_progress tp ON tp.task_id = t.id
 GROUP BY prev.subject_id, prev.plan_id
 ORDER BY prev.subject_id;
 
--- Zero rows affected means the plan is not a completed plan of this counselor. The AI columns stay at their
--- defaults except ai_status, which is 'skipped' until an LLM exists (Phase 9).
+-- Zero rows affected means the plan is not a completed plan of this counselor. ai_status is 'pending' when the
+-- notes are still to be written (AI enabled) and 'skipped' when there will be none; the other AI columns stay
+-- at their defaults.
 -- name: InsertPlanAnalysis :execrows
 INSERT INTO plan_analyses (plan_id, overall_completion_pct, adherence_pct, reported_days, plan_days, ai_status)
 SELECT p.id, sqlc.arg(overall_completion_pct)::numeric, sqlc.arg(adherence_pct)::numeric,
-       sqlc.arg(reported_days)::int, sqlc.arg(plan_days)::int, 'skipped'
+       sqlc.arg(reported_days)::int, sqlc.arg(plan_days)::int, sqlc.arg(ai_status)::text
 FROM study_plans p
 JOIN students s ON s.id = p.student_id
 WHERE p.id = sqlc.arg(plan_id) AND s.counselor_id = sqlc.arg(counselor_id) AND p.status = 'completed';

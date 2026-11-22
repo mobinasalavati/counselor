@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/netip"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -19,6 +20,9 @@ type Limits struct {
 	// burn unbounded CPU with random tokens. 60/min leaves room for a school behind one NAT.
 	VerifyPinClient *ratelimit.Limiter
 	Session         *ratelimit.Limiter // 120 / minute per authenticated session
+	// RegenerateNotes caps the paid provider calls of POST /plans/:id/analysis/regenerate-notes: 10 / hour
+	// per counselor.
+	RegenerateNotes *ratelimit.Limiter
 }
 
 func NewLimits(opts ...ratelimit.Option) *Limits {
@@ -28,6 +32,7 @@ func NewLimits(opts ...ratelimit.Option) *Limits {
 		VerifyPin:       ratelimit.New(10, time.Minute, opts...),
 		VerifyPinClient: ratelimit.New(60, time.Minute, opts...),
 		Session:         ratelimit.New(120, time.Minute, opts...),
+		RegenerateNotes: ratelimit.New(10, time.Hour, opts...),
 	}
 }
 
@@ -62,4 +67,9 @@ func clientKey(c *gin.Context) string {
 		return raw
 	}
 	return prefix.String()
+}
+
+// counselorKey is the per-counselor rate-limit key; it only runs behind RequireCounselor.
+func counselorKey(c *gin.Context) string {
+	return "counselor:" + strconv.FormatInt(CounselorFrom(c).ID, 10)
 }

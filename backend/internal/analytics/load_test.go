@@ -230,7 +230,7 @@ func TestWriteAndLoadStored_RoundTrip(t *testing.T) {
 	}
 
 	computed := e.mustCompute(cid, pid)
-	if err := analytics.Write(ctx, e.q, cid, computed); err != nil {
+	if err := analytics.Write(ctx, e.q, cid, computed, "skipped"); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
 	got, ok, err := analytics.LoadStored(ctx, e.q, cid, pid)
@@ -279,7 +279,7 @@ func TestWriteAndLoadStored_PlannedEndDate(t *testing.T) {
 	if computed.PlanDays != 8 {
 		t.Fatalf("plan_days must count the actual run, got %d", computed.PlanDays)
 	}
-	if err := analytics.Write(ctx, e.q, cid, computed); err != nil {
+	if err := analytics.Write(ctx, e.q, cid, computed, "skipped"); err != nil {
 		t.Fatal(err)
 	}
 	got, ok, err := analytics.LoadStored(ctx, e.q, cid, pid)
@@ -294,7 +294,7 @@ func TestLoadStored_IsOwnershipScoped(t *testing.T) {
 	sid := e.student(cid)
 	subj := e.subject(sid, "Math", "medium")
 	pid := e.specExamplePlan(sid, subj, "2026-10-01")
-	if err := analytics.Write(ctx, e.q, cid, e.mustCompute(cid, pid)); err != nil {
+	if err := analytics.Write(ctx, e.q, cid, e.mustCompute(cid, pid), "skipped"); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok, err := analytics.LoadStored(ctx, e.q, e.counselor(), pid); err != nil || ok {
@@ -319,7 +319,7 @@ func TestWrite_RejectsAForeignSubject(t *testing.T) {
 	})
 
 	err := txn.Run(ctx, e.pool, func(q *store.Queries) error {
-		return analytics.Write(ctx, q, cid, bad)
+		return analytics.Write(ctx, q, cid, bad, "skipped")
 	})
 	if err == nil {
 		t.Fatal("Write with a foreign subject must fail")
@@ -341,17 +341,36 @@ func TestWrite_OnlyForCompletedOwnedPlans(t *testing.T) {
 	e.testTask(active, sid, subj, 60, 1)
 	forActive := a
 	forActive.PlanID = active
-	if err := analytics.Write(ctx, e.q, cid, forActive); err == nil {
+	if err := analytics.Write(ctx, e.q, cid, forActive, "skipped"); err == nil {
 		t.Fatal("Write for an active plan must fail")
 	}
 
-	if err := analytics.Write(ctx, e.q, e.counselor(), a); err == nil {
+	if err := analytics.Write(ctx, e.q, e.counselor(), a, "skipped"); err == nil {
 		t.Fatal("Write for another counselor's plan must fail")
 	}
 	if n := e.count(`SELECT count(*) FROM plan_analyses`); n != 0 {
 		t.Fatalf("rejected writes left %d plan_analyses rows", n)
 	}
-	if err := analytics.Write(ctx, e.q, cid, a); err != nil {
+	if err := analytics.Write(ctx, e.q, cid, a, "skipped"); err != nil {
 		t.Fatalf("Write for the owner's completed plan: %v", err)
+	}
+}
+
+// Write stores the ai_status it is given: 'pending' while the notes are still to be written, 'skipped' when
+// there will be none.
+func TestWrite_StoresTheGivenAIStatus(t *testing.T) {
+	for _, status := range []string{"pending", "skipped"} {
+		e := newEnv(t)
+		cid := e.counselor()
+		sid := e.student(cid)
+		subj := e.subject(sid, "Math", "medium")
+		pid := e.specExamplePlan(sid, subj, "2026-10-01")
+		if err := analytics.Write(ctx, e.q, cid, e.mustCompute(cid, pid), status); err != nil {
+			t.Fatalf("%s: %v", status, err)
+		}
+		got, ok, err := analytics.LoadStored(ctx, e.q, cid, pid)
+		if err != nil || !ok || got.AIStatus == nil || *got.AIStatus != status {
+			t.Errorf("stored ai_status = %v (ok=%v, err=%v), want %s", got.AIStatus, ok, err, status)
+		}
 	}
 }

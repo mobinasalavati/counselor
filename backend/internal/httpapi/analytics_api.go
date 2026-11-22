@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"konkoor/internal/analytics"
+	"konkoor/internal/insights"
 	"konkoor/internal/reporting"
 )
 
@@ -79,4 +80,30 @@ func (a *planReportsAPI) list(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"reports": out})
+}
+
+// insightsAPI serves the AI notes of a completed plan's analysis.
+type insightsAPI struct {
+	logger *slog.Logger
+	svc    *insights.Service
+}
+
+// regenerateNotes implements POST /api/v1/plans/:id/analysis/regenerate-notes: it asks the model for new
+// notes and answers 200 with the analysis, whose ai_status says whether it worked ('failed' keeps the old
+// text). The request has no body; a malformed or trailing one is still refused. The call can take as long as
+// the AI timeout; the per-counselor limit sits in front of it.
+func (a *insightsAPI) regenerateNotes(c *gin.Context) {
+	id, ok := resourceID(c)
+	if !ok {
+		return
+	}
+	if !bindOptionalJSON(c, &struct{}{}) {
+		return
+	}
+	out, err := a.svc.RegenerateNotes(c.Request.Context(), CounselorFrom(c).ID, id)
+	if err != nil {
+		writeServiceError(c, a.logger, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
 }

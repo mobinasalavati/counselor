@@ -9,11 +9,13 @@
 // both FOR UPDATE, and completes the active plan (completeLocked) while holding both. Completion writes
 // end_date, planned_end_date and the analysis rows under the plan's FOR UPDATE lock, so it adds no lock of
 // its own; report upserts hold the plan FOR SHARE, so a completion waits for an in-flight report and counts
-// it, and a report that arrives during a completion waits and then finds no active plan. Every transaction
-// is READ COMMITTED (txn.Run).
+// it, and a report that arrives during a completion waits and then finds no active plan. The AI notes of a
+// completed plan are written by Options.Notes after that transaction committed, so no plan lock is held while
+// the provider is called. Every transaction is READ COMMITTED (txn.Run).
 package plans
 
 import (
+	"context"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -26,6 +28,12 @@ import (
 // MaxPlanDays bounds end_date - start_date + 1. It is a sanity limit, not a spec rule.
 const MaxPlanDays = 366
 
+// NotesWriter writes the AI notes of a plan's stored analysis (package insights). It reports nothing: a
+// failure is stored as the analysis' ai_status 'failed'. It runs after the completion transaction committed.
+type NotesWriter interface {
+	WriteNotes(ctx context.Context, counselorID, planID int64)
+}
+
 // Options configures the plan service's clock and the trend knobs of the analysis it stores.
 type Options struct {
 	// Location decides which calendar date "today" is (Asia/Tehran in production). Required.
@@ -35,6 +43,9 @@ type Options struct {
 	// Trend holds TREND_MIN_ATTEMPTED and TREND_DELTA_THRESHOLD; the zero value means
 	// analytics.DefaultTrendConfig.
 	Trend analytics.TrendConfig
+	// Notes writes the analysis notes after Complete committed. nil (AI disabled) stores 'skipped' and
+	// writes no notes. Approve with replace_active never uses it.
+	Notes NotesWriter
 }
 
 type Service struct {
@@ -43,6 +54,7 @@ type Service struct {
 	loc   *time.Location
 	now   func() time.Time
 	trend analytics.TrendConfig
+	notes NotesWriter
 }
 
 // New panics on a nil Location: a server must not start with a silently wrong "today".
@@ -58,7 +70,7 @@ func New(pool *pgxpool.Pool, o Options) *Service {
 	if trend == (analytics.TrendConfig{}) {
 		trend = analytics.DefaultTrendConfig
 	}
-	return &Service{pool: pool, q: store.New(pool), loc: o.Location, now: now, trend: trend}
+	return &Service{pool: pool, q: store.New(pool), loc: o.Location, now: now, trend: trend, notes: o.Notes}
 }
 
 // today is the current calendar date in the service's location as a UTC-midnight time.

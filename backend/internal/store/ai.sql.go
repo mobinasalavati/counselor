@@ -11,6 +11,41 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const getStudentPromptFacts = `-- name: GetStudentPromptFacts :one
+SELECT s.name, s.track, s.grade, s.target_rank, s.exam_date
+FROM study_plans p
+JOIN students s ON s.id = p.student_id
+WHERE p.id = $1 AND s.counselor_id = $2
+`
+
+type GetStudentPromptFactsParams struct {
+	PlanID      int64
+	CounselorID int64
+}
+
+type GetStudentPromptFactsRow struct {
+	Name       string
+	Track      string
+	Grade      string
+	TargetRank pgtype.Int4
+	ExamDate   pgtype.Date
+}
+
+// The profile facts the prompts use, of the plan's student. The name is returned only so the caller can redact
+// it from free text; it is never part of a prompt.
+func (q *Queries) GetStudentPromptFacts(ctx context.Context, arg GetStudentPromptFactsParams) (GetStudentPromptFactsRow, error) {
+	row := q.db.QueryRow(ctx, getStudentPromptFacts, arg.PlanID, arg.CounselorID)
+	var i GetStudentPromptFactsRow
+	err := row.Scan(
+		&i.Name,
+		&i.Track,
+		&i.Grade,
+		&i.TargetRank,
+		&i.ExamDate,
+	)
+	return i, err
+}
+
 const insertAIGeneration = `-- name: InsertAIGeneration :exec
 INSERT INTO ai_generations (plan_id, purpose, model, prompt_tokens, completion_tokens, status, error)
 VALUES (
@@ -47,4 +82,145 @@ func (q *Queries) InsertAIGeneration(ctx context.Context, arg InsertAIGeneration
 		arg.Error,
 	)
 	return err
+}
+
+const listReportNotesForPlan = `-- name: ListReportNotesForPlan :many
+SELECT r.report_date, r.note::text AS note
+FROM daily_reports r
+JOIN study_plans p ON p.id = r.plan_id
+JOIN students s ON s.id = p.student_id
+WHERE r.plan_id = $1 AND s.counselor_id = $2
+  AND r.student_id = p.student_id AND btrim(COALESCE(r.note, ''), E' \t\r\n') <> ''
+ORDER BY r.report_date DESC, r.id DESC
+LIMIT 30
+`
+
+type ListReportNotesForPlanParams struct {
+	PlanID      int64
+	CounselorID int64
+}
+
+type ListReportNotesForPlanRow struct {
+	ReportDate pgtype.Date
+	Note       string
+}
+
+// The plan's non-empty daily-report notes, newest first, at most 30 (the prompt keeps the newest 30). The
+// reader reverses them to oldest first.
+func (q *Queries) ListReportNotesForPlan(ctx context.Context, arg ListReportNotesForPlanParams) ([]ListReportNotesForPlanRow, error) {
+	rows, err := q.db.Query(ctx, listReportNotesForPlan, arg.PlanID, arg.CounselorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReportNotesForPlanRow
+	for rows.Next() {
+		var i ListReportNotesForPlanRow
+		if err := rows.Scan(&i.ReportDate, &i.Note); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setPlanAnalysisAIFailure = `-- name: SetPlanAnalysisAIFailure :execrows
+UPDATE plan_analyses a
+SET ai_status = 'failed', ai_error = $1::text,
+    regenerated_count = a.regenerated_count + $2::int
+FROM study_plans p
+JOIN students s ON s.id = p.student_id
+WHERE a.plan_id = $3 AND p.id = a.plan_id AND s.counselor_id = $4
+`
+
+type SetPlanAnalysisAIFailureParams struct {
+	AiError     string
+	Attempt     int32
+	PlanID      int64
+	CounselorID int64
+}
+
+// Records a failed notes generation: only the status and the error code change, so the summary and subject
+// notes of an earlier success stay. regenerated_count grows by attempt like SetPlanAnalysisAIResult.
+func (q *Queries) SetPlanAnalysisAIFailure(ctx context.Context, arg SetPlanAnalysisAIFailureParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setPlanAnalysisAIFailure,
+		arg.AiError,
+		arg.Attempt,
+		arg.PlanID,
+		arg.CounselorID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setPlanAnalysisAIResult = `-- name: SetPlanAnalysisAIResult :execrows
+UPDATE plan_analyses a
+SET ai_summary = $1, ai_status = $2::text, ai_error = $3,
+    regenerated_count = a.regenerated_count + $4::int
+FROM study_plans p
+JOIN students s ON s.id = p.student_id
+WHERE a.plan_id = $5 AND p.id = a.plan_id AND s.counselor_id = $6
+`
+
+type SetPlanAnalysisAIResultParams struct {
+	AiSummary   pgtype.Text
+	AiStatus    string
+	AiError     pgtype.Text
+	Attempt     int32
+	PlanID      int64
+	CounselorID int64
+}
+
+// Stores a successful notes generation on the plan's analysis: the summary replaces the old one, the status
+// becomes the given one ('ok'), ai_error the given code (NULL on success), and regenerated_count grows by
+// attempt (1 for a regenerate, 0 for the notes written at completion). Zero rows affected means the plan has
+// no stored analysis of this counselor.
+func (q *Queries) SetPlanAnalysisAIResult(ctx context.Context, arg SetPlanAnalysisAIResultParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setPlanAnalysisAIResult,
+		arg.AiSummary,
+		arg.AiStatus,
+		arg.AiError,
+		arg.Attempt,
+		arg.PlanID,
+		arg.CounselorID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setPlanSubjectAINote = `-- name: SetPlanSubjectAINote :execrows
+UPDATE plan_subject_analyses psa
+SET ai_notes = $1
+FROM study_plans p
+JOIN students s ON s.id = p.student_id
+WHERE psa.plan_id = $2 AND psa.subject_id = $3
+  AND p.id = psa.plan_id AND s.counselor_id = $4
+`
+
+type SetPlanSubjectAINoteParams struct {
+	AiNotes     pgtype.Text
+	PlanID      int64
+	SubjectID   int64
+	CounselorID int64
+}
+
+// The note of one subject of a stored analysis; a NULL note clears it.
+func (q *Queries) SetPlanSubjectAINote(ctx context.Context, arg SetPlanSubjectAINoteParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setPlanSubjectAINote,
+		arg.AiNotes,
+		arg.PlanID,
+		arg.SubjectID,
+		arg.CounselorID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

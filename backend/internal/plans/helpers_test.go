@@ -40,13 +40,16 @@ type env struct {
 }
 
 // newEnv starts with the clock at 2026-10-08T09:00:00Z, i.e. today is 2026-10-08 in Tehran.
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T) *env { return newEnvWith(t, nil) }
+
+// newEnvWith is newEnv with a notes writer (nil = no AI notes).
+func newEnvWith(t *testing.T, notes plans.NotesWriter) *env {
 	t.Helper()
 	pool := testdb.New(t)
 	now := &atomic.Pointer[time.Time]{}
 	e := &env{t: t, pool: pool, now: now}
 	e.setToday("2026-10-08")
-	e.svc = plans.New(pool, plans.Options{Location: tehran, Now: func() time.Time { return *now.Load() }})
+	e.svc = plans.New(pool, plans.Options{Location: tehran, Now: func() time.Time { return *now.Load() }, Notes: notes})
 	return e
 }
 

@@ -121,7 +121,7 @@ func (s *Service) closeActiveForReplacement(ctx context.Context, q *store.Querie
 	if cutoff.Before(active.StartDate.Time) {
 		return ErrPlanOverlap
 	}
-	_, _, err = s.completeLocked(ctx, q, counselorID, active, cutoff)
+	_, _, err = s.completeLocked(ctx, q, counselorID, active, cutoff, "skipped")
 	return err
 }
 

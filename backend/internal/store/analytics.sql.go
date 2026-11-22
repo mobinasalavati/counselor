@@ -127,10 +127,10 @@ func (q *Queries) GetPlanAnalysisForCounselor(ctx context.Context, arg GetPlanAn
 const insertPlanAnalysis = `-- name: InsertPlanAnalysis :execrows
 INSERT INTO plan_analyses (plan_id, overall_completion_pct, adherence_pct, reported_days, plan_days, ai_status)
 SELECT p.id, $1::numeric, $2::numeric,
-       $3::int, $4::int, 'skipped'
+       $3::int, $4::int, $5::text
 FROM study_plans p
 JOIN students s ON s.id = p.student_id
-WHERE p.id = $5 AND s.counselor_id = $6 AND p.status = 'completed'
+WHERE p.id = $6 AND s.counselor_id = $7 AND p.status = 'completed'
 `
 
 type InsertPlanAnalysisParams struct {
@@ -138,18 +138,21 @@ type InsertPlanAnalysisParams struct {
 	AdherencePct         pgtype.Numeric
 	ReportedDays         int32
 	PlanDays             int32
+	AiStatus             string
 	PlanID               int64
 	CounselorID          int64
 }
 
-// Zero rows affected means the plan is not a completed plan of this counselor. The AI columns stay at their
-// defaults except ai_status, which is 'skipped' until an LLM exists (Phase 9).
+// Zero rows affected means the plan is not a completed plan of this counselor. ai_status is 'pending' when the
+// notes are still to be written (AI enabled) and 'skipped' when there will be none; the other AI columns stay
+// at their defaults.
 func (q *Queries) InsertPlanAnalysis(ctx context.Context, arg InsertPlanAnalysisParams) (int64, error) {
 	result, err := q.db.Exec(ctx, insertPlanAnalysis,
 		arg.OverallCompletionPct,
 		arg.AdherencePct,
 		arg.ReportedDays,
 		arg.PlanDays,
+		arg.AiStatus,
 		arg.PlanID,
 		arg.CounselorID,
 	)

@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"konkoor/internal/ai"
 	"konkoor/internal/domain"
 )
 
@@ -25,6 +26,8 @@ func writeServiceError(c *gin.Context, logger *slog.Logger, err error) {
 		ValidationFailed(c, ve.Fields)
 	case errors.As(err, &ce):
 		WriteError(c, http.StatusConflict, ce.Code, ce.Message, ce.Details)
+	case errors.Is(err, ai.ErrNotConfigured):
+		WriteError(c, http.StatusServiceUnavailable, "ai_not_configured", "سرویس هوش مصنوعی پیکربندی نشده است", nil)
 	case errors.Is(err, context.Canceled):
 		// The client went away mid-request; nobody reads this response and it is not a server fault.
 		internalErrorResponse(c)

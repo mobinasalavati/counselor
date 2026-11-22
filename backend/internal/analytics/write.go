@@ -9,12 +9,13 @@ import (
 	"konkoor/internal/store"
 )
 
-// Write stores a computed analysis: one plan_analyses row (ai_status 'skipped') and one row per subject. It
+// Write stores a computed analysis: one plan_analyses row with the given ai_status ('pending' when notes are
+// still to be written, 'skipped' when there will be none) and one row per subject. It
 // must run in the caller's transaction when partial rows must not survive an error. Any insert that
 // affects no row (the plan is not a completed plan of the counselor, or a subject is not the plan
 // student's) is an internal error naming the plan or subject: the caller has built the analysis from data
 // it just read, so this means the data changed under it.
-func Write(ctx context.Context, q *store.Queries, counselorID int64, a PlanAnalysis) error {
+func Write(ctx context.Context, q *store.Queries, counselorID int64, a PlanAnalysis, aiStatus string) error {
 	overall, err := numeric.FromRounded(a.OverallCompletionPct)
 	if err != nil {
 		return fmt.Errorf("analytics: plan %d overall completion: %w", a.PlanID, err)
@@ -28,6 +29,7 @@ func Write(ctx context.Context, q *store.Queries, counselorID int64, a PlanAnaly
 		AdherencePct:         adherence,
 		ReportedDays:         int32(a.ReportedDays),
 		PlanDays:             int32(a.PlanDays),
+		AiStatus:             aiStatus,
 		PlanID:               a.PlanID,
 		CounselorID:          counselorID,
 	})

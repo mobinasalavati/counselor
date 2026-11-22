@@ -7,6 +7,15 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"konkoor/internal/ai"
+	"konkoor/internal/ai/aitest"
+	"konkoor/internal/httpapi"
+	"konkoor/internal/insights"
+	"konkoor/internal/store"
 )
 
 type completionBody struct {
@@ -450,5 +459,149 @@ func TestPlanDetail_HTTP_ShowsProgress(t *testing.T) {
 		default:
 			t.Errorf("unexpected task %v", task["id"])
 		}
+	}
+}
+
+// newRegenWorld is newStudentWorld whose router also serves regenerate-notes through an insights service
+// whose provider is fake (a nil fake means AI is disabled: a service without a generator).
+func newRegenWorld(t *testing.T, fake *aitest.Fake) *studentWorld {
+	t.Helper()
+	e := newAuthEnvWith(t, func(d *httpapi.Deps, clock *fakeClock) {
+		pool := d.DB.(*pgxpool.Pool)
+		var gen *ai.Generator
+		if fake != nil {
+			gen = ai.NewGenerator(fake, store.New(pool), "test-model", 5*time.Second, d.Logger)
+		}
+		tehran, err := time.LoadLocation("Asia/Tehran")
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.Insights = insights.New(pool, insights.Options{Generator: gen, Location: tehran, Now: clock.Now, Logger: d.Logger})
+	})
+	cn := e.newCounselor("a@example.test")
+	s := e.newStudent(cn.id, "one")
+	plan, study, test := e.activePlanFor(s.id)
+	return &studentWorld{e: e, cn: cn, s: s, plan: plan, study: study, test: test}
+}
+
+func regenURL(planID int64) string { return planURL(planID, "/analysis/regenerate-notes") }
+
+const regenReply = `{"summary":"خلاصه عملکرد","subjects":[]}`
+
+func TestRegenerateNotes_HTTP(t *testing.T) {
+	fake := &aitest.Fake{Reply: aitest.Text(regenReply)}
+	w := newRegenWorld(t, fake)
+	w.reportBoth("2026-10-07")
+
+	active := w.cn.do(http.MethodPost, regenURL(w.plan), nil)
+	if active.Code != http.StatusConflict || errorCode(t, active) != "plan_not_completed" ||
+		decodeJSON[errEnvelope](t, active).Error.Details["status"] != "active" {
+		t.Fatalf("regenerate on an active plan = %d %s", active.Code, active.Body.String())
+	}
+
+	w.complete()
+	rec := w.cn.do(http.MethodPost, regenURL(w.plan), nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("regenerate = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("Cache-Control = %q", rec.Header().Get("Cache-Control"))
+	}
+	got := decodeJSON[map[string]any](t, rec)
+	if got["plan_id"] != float64(w.plan) || got["stored"] != true || got["ai_status"] != "ok" ||
+		got["ai_summary"] != "خلاصه عملکرد" || got["regenerated_count"] != float64(1) {
+		t.Errorf("analysis = %v", got)
+	}
+	if n := len(fake.Requests()); n != 1 {
+		t.Errorf("provider calls = %d, want 1", n)
+	}
+
+	// A provider failure is not an HTTP error: the analysis comes back as failed, the old text kept.
+	fake.Reply = func(ai.Request) (ai.Response, error) { return ai.Response{}, ai.ErrUnavailable }
+	rec = w.cn.do(http.MethodPost, regenURL(w.plan), nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("regenerate with a failing provider = %d %s", rec.Code, rec.Body.String())
+	}
+	got = decodeJSON[map[string]any](t, rec)
+	if got["ai_status"] != "failed" || got["ai_summary"] != "خلاصه عملکرد" || got["regenerated_count"] != float64(2) {
+		t.Errorf("analysis after a failure = %v", got)
+	}
+
+	// A body that is not a single JSON value is refused before anything happens.
+	bad := w.e.call(http.MethodPost, regenURL(w.plan), nil, w.cn.cookieOpt(), rawJSON(`{} x`))
+	if bad.Code != http.StatusBadRequest {
+		t.Errorf("trailing data = %d, want 400", bad.Code)
+	}
+
+	if rec := w.cn.do(http.MethodPost, regenURL(999999), nil); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown plan = %d", rec.Code)
+	}
+	if rec := w.cn.do(http.MethodPost, "/api/v1/plans/abc/analysis/regenerate-notes", nil); rec.Code != http.StatusNotFound {
+		t.Errorf("non-numeric id = %d", rec.Code)
+	}
+	calls := len(fake.Requests())
+	other := w.e.newCounselor("b@example.test")
+	if rec := other.do(http.MethodPost, regenURL(w.plan), nil); rec.Code != http.StatusNotFound {
+		t.Errorf("another counselor's plan = %d", rec.Code)
+	}
+	if n := len(fake.Requests()); n != calls {
+		t.Errorf("a refused request reached the provider (%d calls, want %d)", n, calls)
+	}
+	if rec := w.e.call(http.MethodPost, regenURL(w.plan), nil); rec.Code != http.StatusUnauthorized {
+		t.Errorf("without a session = %d, want 401", rec.Code)
+	}
+}
+
+func TestRegenerateNotes_HTTP_AnalysisNotStored(t *testing.T) {
+	w := newRegenWorld(t, &aitest.Fake{Reply: aitest.Text(regenReply)})
+	// A completed plan closed without an analysis, like one ended by replace_active.
+	pid := w.e.insertPlan(w.s.id, "completed", "2026-08-01", "2026-08-05")
+	w.e.insertStudyTask(pid, w.s.id, w.e.insertSubject(w.s.id, "Chemistry"))
+	rec := w.cn.do(http.MethodPost, regenURL(pid), nil)
+	if rec.Code != http.StatusConflict || errorCode(t, rec) != "analysis_not_stored" {
+		t.Fatalf("regenerate without a stored analysis = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRegenerateNotes_HTTP_NotConfigured(t *testing.T) {
+	w := newRegenWorld(t, nil)
+	w.complete()
+	rec := w.cn.do(http.MethodPost, regenURL(w.plan), nil)
+	if rec.Code != http.StatusServiceUnavailable || errorCode(t, rec) != "ai_not_configured" {
+		t.Fatalf("regenerate without AI = %d %s", rec.Code, rec.Body.String())
+	}
+	if msg := decodeJSON[errEnvelope](t, rec).Error.Message; msg != "سرویس هوش مصنوعی پیکربندی نشده است" {
+		t.Errorf("message = %q", msg)
+	}
+}
+
+func TestRegenerateNotes_HTTP_LimitIsPerCounselor(t *testing.T) {
+	w := newRegenWorld(t, &aitest.Fake{Reply: aitest.Text(regenReply)})
+	w.complete()
+	for i := 1; i <= 10; i++ {
+		if rec := w.cn.do(http.MethodPost, regenURL(w.plan), nil); rec.Code != http.StatusOK {
+			t.Fatalf("call %d = %d %s", i, rec.Code, rec.Body.String())
+		}
+	}
+	rec := w.cn.do(http.MethodPost, regenURL(w.plan), nil)
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" || errorCode(t, rec) != "rate_limited" {
+		t.Fatalf("11th call = %d %q %s, want 429 with Retry-After", rec.Code, rec.Header().Get("Retry-After"), rec.Body.String())
+	}
+
+	// Another counselor has a budget of their own.
+	other := w.e.newCounselor("b@example.test")
+	sid := w.e.seedStudent(other.id, tok("b"), "1234")
+	plan, _, _ := w.e.activePlanFor(sid)
+	if rec := other.do(http.MethodPost, planURL(plan, "/complete"), nil); rec.Code != http.StatusOK {
+		t.Fatalf("complete = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := other.do(http.MethodPost, regenURL(plan), nil); rec.Code != http.StatusOK {
+		t.Fatalf("second counselor = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// The window slides: an hour later the first counselor can call again.
+	w.e.clock.Advance(61 * time.Minute)
+	if rec := w.cn.do(http.MethodPost, regenURL(w.plan), nil); rec.Code != http.StatusOK {
+		t.Errorf("after the window = %d %s", rec.Code, rec.Body.String())
 	}
 }

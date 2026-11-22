@@ -23,7 +23,7 @@ func registerAuthRoutes(r *gin.Engine, v1 *gin.RouterGroup, d Deps, limits *Limi
 	students := v1.Group("/students", NoStore(), requireCounselor)
 	students.POST("/:id/pin", api.setPin)
 	students.POST("/:id/regenerate-token", api.regenerateToken)
-	registerWorkspaceRoutes(v1, students, d, requireCounselor)
+	registerWorkspaceRoutes(v1, students, d, limits, requireCounselor)
 
 	// Student session. /s/... stays outside /api/v1 (spec §3-3). The verify-pin limiter is keyed
 	// by access token only, never by IP (spec §7-3); see verifyPinLimitKey. AccessLog records
