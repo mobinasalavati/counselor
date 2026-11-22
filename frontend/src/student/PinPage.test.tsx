@@ -171,6 +171,56 @@ describe('PinPage', () => {
     expect(await screen.findByText('سارا')).toBeInTheDocument();
   });
 
+  it('drops the previous student from the page when the PIN is accepted but the profile read fails', async () => {
+    let meCalls = 0;
+    mockApi({
+      'GET /s/me': () => {
+        meCalls += 1;
+        return meCalls === 1 ? { json: aStudentProfile({ name: 'مریم' }) } : apiError(500, 'internal_error');
+      },
+      [VERIFY]: { status: 204 },
+    });
+    const { user } = renderStudentApp(`/s/${ACCESS_TOKEN}`);
+
+    expect(await screen.findByText('شما با نام مریم وارد شده‌اید.')).toBeInTheDocument();
+    await user.type(pinInput(), '1234');
+    await user.click(screen.getByRole('button', { name: 'ورود' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('خطای داخلی سرور؛ کمی بعد دوباره تلاش کنید.');
+    expect(screen.queryByText(/شما با نام/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'ادامه' })).not.toBeInTheDocument();
+    expect(location()).toBe(`/s/${ACCESS_TOKEN}`);
+    expect(pinInput()).toHaveValue('');
+  });
+
+  it('settles the status from the initial read when a verify fails before that read has answered', async () => {
+    const api = mockApi({
+      'GET /s/me': { json: aStudentProfile({ name: 'مریم' }) },
+      [VERIFY]: apiError(401, 'invalid_credentials'),
+    });
+    const inner = globalThis.fetch;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).endsWith('/s/me')) await gate;
+        return inner(input, init);
+      }),
+    );
+    const { user } = renderStudentApp(`/s/${ACCESS_TOKEN}`);
+
+    await user.type(await screen.findByLabelText('PIN چهاررقمی'), '1234');
+    await user.click(screen.getByRole('button', { name: 'ورود' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('PIN یا لینک نامعتبر است.');
+    expect(api.calls.filter((c) => c.url === VERIFY_URL)).toHaveLength(1);
+
+    release();
+    expect(await screen.findByText('شما با نام مریم وارد شده‌اید.')).toBeInTheDocument();
+  });
+
   it('writes nothing to web storage and never adds a query string', async () => {
     const setItem = vi.spyOn(Storage.prototype, 'setItem');
     let meCalls = 0;

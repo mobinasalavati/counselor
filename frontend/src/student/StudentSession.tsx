@@ -86,11 +86,24 @@ export function StudentSessionProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(
     async (nextToken: string, pin: string) => {
-      generation.current += 1;
       await verifyPin(nextToken, pin);
+      // The server now holds this student's cookie. From here on the answer to the initial `/s/me`
+      // read (the previous student's profile, or a pending one) must not overwrite the state. A failed
+      // verify bumps nothing, so that read still settles the status.
+      generation.current += 1;
       // Whatever an earlier student left in the cache must not be shown to this one.
       queryClient.clear();
-      const profile = await getStudentMe();
+      let profile: StudentProfile;
+      try {
+        profile = await getStudentMe();
+      } catch (err) {
+        // The cookie is the new student's but their profile is unknown: show no profile at all, never
+        // the previous student's name. The PIN page shows the error and offers the form again.
+        generation.current += 1;
+        setToken(nextToken);
+        setSession(EXPIRED);
+        throw err;
+      }
       generation.current += 1;
       setToken(nextToken);
       setSession({ status: 'authenticated', profile, reason: null });
