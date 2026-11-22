@@ -26,25 +26,31 @@ const (
 )
 
 // dropRune reports whether r is a control or bidi-control rune CleanText removes. U+0009 (tab),
-// U+000A (newline) and U+200C (ZWNJ, which Persian needs) are kept.
+// U+000A (newline) and U+200C (ZWNJ, which Persian needs) are kept. U+2028 and U+2029 are not
+// dropped but turned into newlines by CleanText.
 func dropRune(r rune) bool {
 	switch {
 	case r <= 0x08, r >= 0x0B && r <= 0x1F, r >= 0x7F && r <= 0x9F:
 		return true
 	case r >= 0x202A && r <= 0x202E, r >= 0x2066 && r <= 0x2069, r == 0x200E, r == 0x200F:
 		return true
+	case r == 0x061C, r == 0xFEFF: // Arabic letter mark, BOM / zero-width no-break space
+		return true
 	}
 	return false
 }
 
 // CleanText makes untrusted text safe to store and to send: it drops control and bidi-control
-// runes (keeping ZWNJ and newlines), turns CRLF into LF, collapses runs of three or more newlines
-// to two, trims, and cuts to maxRunes on a rune boundary. Markup such as <b> is kept as text:
-// escaping is the UI's job.
+// runes (keeping ZWNJ and newlines), turns CRLF and the Unicode line and paragraph separators
+// into LF, collapses runs of three or more newlines to two, trims, and cuts to maxRunes on a rune
+// boundary. Markup such as <b> is kept as text: escaping is the UI's job.
 func CleanText(s string, maxRunes int) string {
 	s = strings.ToValidUTF8(s, "")
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	s = strings.Map(func(r rune) rune {
+		if r == 0x2028 || r == 0x2029 { // line and paragraph separators act as newlines
+			return '\n'
+		}
 		if dropRune(r) {
 			return -1
 		}

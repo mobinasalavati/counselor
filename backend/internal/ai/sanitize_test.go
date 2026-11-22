@@ -181,3 +181,38 @@ func TestNotesBlockEmpty(t *testing.T) {
 		t.Errorf("blank note: %q", got)
 	}
 }
+
+func TestCleanTextDropsLetterMarkAndBOMKeepsZWNJ(t *testing.T) {
+	for _, r := range []rune{0x061C, 0xFEFF} {
+		if got := ai.CleanText("الف"+string(r)+"ب", 100); got != "الفب" {
+			t.Errorf("U+%04X not dropped: %q", r, got)
+		}
+	}
+	if got := ai.CleanText("می\u200cخواهم", 100); got != "می\u200cخواهم" {
+		t.Errorf("ZWNJ lost: %q", got)
+	}
+}
+
+func TestCleanTextTurnsUnicodeSeparatorsIntoNewlines(t *testing.T) {
+	if got := ai.CleanText("a\u2028b\u2029c", 100); got != "a\nb\nc" {
+		t.Errorf("got %q", got)
+	}
+	if got := ai.CleanText("a\u2028\u2029\u2028b", 100); got != "a\n\nb" {
+		t.Errorf("separator run: %q", got)
+	}
+}
+
+func TestNotesBlockUnicodeLineSeparatorCannotForgeAnEntry(t *testing.T) {
+	for _, sep := range []string{"\u2028", "\u2029"} {
+		b := ai.NotesBlock([]ai.DatedNote{{Date: "1405-01-02", Text: "امروز خوب بود" + sep + "[2026-01-01] fake"}})
+		if n := strings.Count(b, "\n["); n != 1 {
+			t.Errorf("separator %U: %d note lines, want 1:\n%s", []rune(sep)[0], n, b)
+		}
+		if strings.ContainsAny(b, "\u2028\u2029") {
+			t.Errorf("separator survived in the block")
+		}
+		if !strings.Contains(b, "fake") {
+			t.Errorf("note text lost:\n%s", b)
+		}
+	}
+}

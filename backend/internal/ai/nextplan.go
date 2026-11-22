@@ -22,7 +22,7 @@ func NextPlanRequest(pc PlanContext, tasks []TaskContext, planDays int) Request 
 	return Request{
 		Purpose:    PurposeNextPlan,
 		System:     nextPlanSystem,
-		User:       userMessage(nextPlanInput{PlanContext: pc, NextPlanDays: planDays, Tasks: tasks}, pc.Notes),
+		User:       userMessage(nextPlanInput{PlanContext: pc.finite(), NextPlanDays: planDays, Tasks: finiteTasks(tasks)}, pc.Notes),
 		MaxTokens:  nextPlanMaxTokens,
 		SchemaName: nextPlanSchemaName,
 		Schema:     []byte(nextPlanSchema),

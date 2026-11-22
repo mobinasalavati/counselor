@@ -14,7 +14,7 @@ func NotesRequest(pc PlanContext) Request {
 	return Request{
 		Purpose:    PurposeAnalysisNotes,
 		System:     notesSystem,
-		User:       userMessage(pc, pc.Notes),
+		User:       userMessage(pc.finite(), pc.Notes),
 		MaxTokens:  notesMaxTokens,
 		SchemaName: notesSchemaName,
 		Schema:     []byte(notesSchema),

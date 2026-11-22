@@ -12,7 +12,7 @@ func CopyMessageRequest(mc MessageContext) Request {
 	return Request{
 		Purpose:    PurposeCopyMessage,
 		System:     copyMessageSystem,
-		User:       userMessage(mc, nil),
+		User:       userMessage(mc.finite(), nil),
 		MaxTokens:  copyMaxTokens,
 		SchemaName: copyMessageSchemaName,
 		Schema:     []byte(copyMessageSchema),
