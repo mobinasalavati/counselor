@@ -77,6 +77,7 @@ The full data model (spec §5-1) lives in `backend/db/migrations/00002`..`00009`
 - **CSRF:** every request other than GET/HEAD/OPTIONS must carry an `Origin` header that matches the request host or `ALLOWED_ORIGINS`; a missing or `null` Origin is rejected with `403 origin_not_allowed`. Browsers do this automatically; scripts using curl must add `-H 'Origin: http://localhost:8080'`.
 - **Client IP and `TRUSTED_PROXIES`:** the backend trusts `X-Forwarded-For` only from the IPs/CIDRs in `TRUSTED_PROXIES` (empty = trust nobody, and the server logs a warning at startup). Behind nginx you must list the nginx container's network. Two misconfigurations are dangerous: leaving it empty behind a proxy makes every client share the proxy's address, so the per-client limits (login 5/min, verify-pin 60/min) turn into a global lockout; listing `0.0.0.0/0` or `::/0` (also warned about at startup) lets any client spoof `X-Forwarded-For` and bypass them. The `.env.example` value covers the private Docker ranges for development; in production narrow it to the nginx subnet.
 - **Student PIN:** 5 failed attempts lock a student for 15 minutes (stored in `students.failed_pin_attempts` / `pin_locked_until`, so it survives restarts). A counselor unlocks the student immediately by setting a new PIN (`POST /api/v1/students/:id/pin`) or by regenerating the link (`POST /api/v1/students/:id/regenerate-token`); both reset the counter and the lock and revoke the student's sessions. `verify-pin` is additionally limited to 10 requests/minute per access token regardless of IP, and 60 requests/minute per client address across all tokens.
+- **The access token never reaches nginx logs or `Referer` headers:** the token is part of the URL path (`/s/<token>`), so every `/s/` location in `nginx/nginx.conf` sets `access_log off` and `error_log ... crit` (nginx logs upstream errors at level `error` together with the request line, i.e. the token; at `crit` they are not printed), and the server sends `Referrer-Policy: no-referrer`. The backend logs only the route template. CI greps the nginx logs for a smoke token to prove it (see "Student web app").
 - **Rate limits** (spec §7-5): login 5/minute per client and 10/hour per email (a successful login clears the email counter), `verify-pin` as above, 120/minute per authenticated session. They are held in memory, so they reset when the backend restarts (the PIN lockout does not).
 
 ## Students, subjects and plans (counselor API)
@@ -179,7 +180,7 @@ Every number is computed in Go from the raw reports and pinned by tests; no LLM 
 
 ## Counselor web app
 
-A Persian, right-to-left single-page app (React, TypeScript, Vite, TanStack Query, React Router) in `frontend/`. It is the counselor's side of the product; the student pages come in a later phase.
+A Persian, right-to-left single-page app (React, TypeScript, Vite, TanStack Query, React Router) in `frontend/`. It is the counselor's side of the product; the student's side is described in "Student web app".
 
 **Opening it.** Development: http://localhost:5173 (Vite proxies `/api/v1` to the backend). In development, login requires `ALLOWED_ORIGINS=http://localhost:5173` in `.env` (see `.env.example`): the Vite proxy rewrites the `Host` header but keeps `Origin`, so without it login fails with `403 origin_not_allowed`; when upgrading an older `.env`, copy the "Security (Phase 3)" block from `.env.example` into it. Production-like stack: http://localhost (nginx serves the built app and proxies `/api`). Log in with the account created by `create-counselor` (see "Authentication and access security"); there is no signup. Any URL below can be opened directly or reloaded: nginx falls back to the SPA shell (`scripts/smoke.sh` step 6 checks `/plans/1`). An unauthenticated visit lands on `/login` and returns to the requested page after signing in; the logout button in the header ends the session.
 
@@ -214,6 +215,37 @@ A Persian, right-to-left single-page app (React, TypeScript, Vite, TanStack Quer
 - Every state-changing request carries the browser's `Origin` header, which the backend checks (see "CSRF" above).
 
 **Frontend commands** (also in "Tests"): `npm test` (Vitest + Testing Library), `npm run typecheck`, `npm run lint` (Biome), `npm run build` (type check, then the production bundle in `frontend/dist`). CI runs all four after `npm ci`; the production nginx image runs `npm ci && npm run build`.
+
+## Student web app
+
+The student's side of the product: a Persian, right-to-left, mobile-first page for logging in with the PIN and filing the daily report. It lives in the same bundle as the counselor app (`frontend/src/student/`) and talks to the student API (see "Student daily reporting (student API)").
+
+**The link.** The counselor copies the student's link from the student page ("Access" section, «کپی پیوند») and sends it; it looks like `http://<host>/s/<token>` (43 characters of base64url). Opening it shows the PIN page. A malformed token shows an "invalid link" message instead of the PIN form.
+
+**PIN and lock.** The student types the 4-digit PIN (Latin, Persian or Arabic-Indic digits are accepted; the field is cleared after every attempt). After 5 wrong PINs the backend locks the student for 15 minutes: the page shows the lock message with a countdown (from the server's `retry_after_seconds`) and the button stays disabled until it ends. The lock is the server's and survives a reload (the countdown is not remembered, the next attempt is answered `429` again). The counselor lifts a lock at once by setting a new PIN or creating a new link on the student page (the dashboard and the student page show a «PIN قفل است» badge while a lock is active). If the browser already holds a student session, the PIN page offers «ادامه» to `/me` above the form instead of forwarding automatically (a shared phone may hold another student's session).
+
+**Pages**
+
+| Route | Screen |
+|---|---|
+| `/s/<token>` | The PIN page. The only SPA path under `/s/`. |
+| `/me` | The plan's Jalali date range, the server's today, one row per reportable day (newest first) marked «ثبت شده» or «ثبت نشده» with a link to its form, and a progress card per task (the API's `progress_pct`, `done_so_far` of the target, and correct/wrong/blank totals for test tasks). A plan that has not started, one whose reporting window has closed, and a student without an active plan each get an explanatory message instead of the day list. «خروج» in the header ends the session. |
+| `/me/report/<date>` | The form of one day (`<date>` is Gregorian `YYYY-MM-DD`), reached from the day list. |
+
+**Reporting rules as the student sees them**
+- "Today" and the list of reportable days come from `GET /s/me/plan` (`today`, `earliest_report_date`..`latest_report_date`), never from the phone's clock: the days from today minus `REPORT_BACKFILL_DAYS` (default 7) up to today, limited to the plan's date range. A day outside that window has no form ("a report cannot be filed for this day").
+- Each task has its own inputs: an amount for a study task, correct / wrong / blank for a test task. **An empty field means "not reported for this task"** (no entry is sent); **`0` means "reported zero"**. A test task needs all three counts or none. A study amount takes at most two decimals; thousands separators (`,` `٬` `،`) are rejected rather than silently dropped. An optional note holds up to 2000 characters.
+- Saving with no entries and no note asks for confirmation first («ثبت روز بدون مطالعه»); confirming files an empty report, so the day counts as reported.
+- Editing a day replaces it: the form is prefilled from the stored report, and saving sends the whole day again. Clearing a value removes that task's entry, but the day stays «ثبت شده». After a successful save the app returns to `/me` with a confirmation and refreshed numbers.
+- Progress, `done_so_far` and the totals are shown exactly as the API returns them; the student view has no score and no analysis.
+
+**Path scheme and why**
+- nginx proxies `/s/` to the backend, but the access link `/s/<token>` must serve the app. `nginx/nginx.conf` therefore has a regex location `^/s/[A-Za-z0-9_-]{43}/?$` that serves `index.html`; a regex location wins over the `/s/` prefix location, and it cannot shadow a backend route (`/s/logout` and `/s/<token>/verify-pin` do not match). Every page after the PIN lives under `/me`, which the normal SPA fallback already serves; after a successful PIN the app replaces `/s/<token>` with `/me`, so the token leaves the address bar and the history.
+- The token is kept only in React state (the student session provider); the PIN only in the input's state. Nothing is written to `localStorage`, `sessionStorage` or a query string; the session is the httpOnly `st_session` cookie. A `401` while the token is still known (the link was opened in this tab) returns to the PIN page; after a reload of `/me` the token is gone, so an expired session shows a "session ended, open the link your counselor sent again" page. With a 30-day session this is rare.
+- `src/App.tsx` loads either the counselor or the student app (both `React.lazy`) from one `index.html`, so the plan editor never loads on a student's phone and the student code never loads for the counselor.
+- Vite dev server (`frontend/vite.config.ts`): `/api/v1` and the two student endpoints `^/s/[^/]+/verify-pin$` and `^/s/logout$` are proxied to the backend; `GET /s/<token>` falls through to the SPA fallback exactly as in nginx. As for the counselor app, development login needs `ALLOWED_ORIGINS=http://localhost:5173`.
+
+**Checks.** `scripts/smoke.sh` steps 7-9 cover the nginx side: (7) `/s/<43-char token>` serves the RTL shell with `Referrer-Policy: no-referrer`, (8) `/me` serves the shell, (9) `POST /s/<token>/verify-pin` still reaches the backend (`invalid_credentials` for an unknown token). The `compose-smoke` CI job then runs `docker compose logs nginx | grep` for the smoke token and fails if it appears. To run the same check by hand: `docker compose logs nginx | grep -c "$(printf 'k%.0s' $(seq 43))"` must print `0`.
 
 ## Production-like stack
 
