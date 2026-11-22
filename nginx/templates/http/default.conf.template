@@ -1,0 +1,21 @@
+# Plain-HTTP server. The Docker entrypoint renders this file with envsubst (only ${BACKEND_PORT} is an
+# environment variable here; every $name below is an nginx variable and is left untouched).
+server {
+    listen 80;
+    server_name _;
+    server_tokens off;
+
+    # Resolve the backend through Docker's embedded DNS at request time (not once at startup),
+    # so recreating the backend container (new IP) does not leave nginx proxying to a dead address.
+    # With a variable in proxy_pass and no URI part, the original request URI is passed unchanged.
+    resolver 127.0.0.11 valid=5s ipv6=off;
+    set $backend_upstream http://backend:${BACKEND_PORT};
+
+    # No HSTS over plain HTTP: an empty value makes nginx omit the header.
+    set $hsts "";
+
+    access_log /var/log/nginx/access.log json_edge if=$edge_loggable;
+
+    include /etc/nginx/snippets/security-headers.conf;
+    include /etc/nginx/snippets/app-locations.conf;
+}
