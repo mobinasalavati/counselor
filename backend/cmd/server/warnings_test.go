@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"konkoor/internal/config"
 )
@@ -40,6 +41,36 @@ func TestSessionPurgeIntervalIsPositive(t *testing.T) {
 	// RunPurgeLoop silently disables itself for a non-positive interval.
 	if sessionPurgeInterval <= 0 {
 		t.Fatalf("sessionPurgeInterval = %v, must be positive", sessionPurgeInterval)
+	}
+}
+
+func TestAIWarningsTimeout(t *testing.T) {
+	cases := []struct {
+		name    string
+		timeout time.Duration
+		want    bool
+	}{
+		{"the 90 s default is fine", 90 * time.Second, false},
+		{"exactly 110 s is fine", 110 * time.Second, false},
+		{"111 s warns", 111 * time.Second, true},
+		{"an hour warns", time.Hour, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := aiWarnings(config.Config{AIBaseURL: "https://api.example.com/v1", AIAPIKey: "sk-secret-123", AITimeout: tc.timeout})
+			if !tc.want {
+				if len(got) != 0 {
+					t.Fatalf("warnings = %v, want none", got)
+				}
+				return
+			}
+			if len(got) != 1 || !strings.Contains(got[0], "AI_TIMEOUT_SECONDS") || !strings.Contains(got[0], "504") {
+				t.Fatalf("warnings = %v, want one about AI_TIMEOUT_SECONDS and the 504", got)
+			}
+			if strings.Contains(got[0], "sk-secret-123") {
+				t.Errorf("warning leaks the key: %q", got[0])
+			}
+		})
 	}
 }
 

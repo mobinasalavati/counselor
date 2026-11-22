@@ -16,6 +16,7 @@ package plans
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -70,9 +71,13 @@ type Options struct {
 	// Suggester sizes the tasks of GenerateNext's draft. nil (AI disabled) copies every target and reports
 	// ai_status 'skipped'.
 	Suggester TargetSuggester
+	// Logger receives the rare warnings the service cannot return as an error (it never gets prompts or
+	// replies); nil means slog.Default().
+	Logger *slog.Logger
 }
 
 type Service struct {
+	log       *slog.Logger
 	pool      *pgxpool.Pool
 	q         *store.Queries
 	loc       *time.Location
@@ -95,7 +100,11 @@ func New(pool *pgxpool.Pool, o Options) *Service {
 	if trend == (analytics.TrendConfig{}) {
 		trend = analytics.DefaultTrendConfig
 	}
-	return &Service{pool: pool, q: store.New(pool), loc: o.Location, now: now, trend: trend, notes: o.Notes, suggester: o.Suggester}
+	logger := o.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &Service{pool: pool, q: store.New(pool), loc: o.Location, now: now, trend: trend, notes: o.Notes, suggester: o.Suggester, log: logger}
 }
 
 // today is the current calendar date in the service's location as a UTC-midnight time.

@@ -1,7 +1,10 @@
 import { useMutation } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
-import { errorMessage } from '../../api/errors';
+import { errorMessage, isApiError } from '../../api/errors';
 import { getCopyMessage } from '../../api/plans';
+
+// The shared plan_not_active wording is about closing a plan; here the plan was closed meanwhile.
+const PLAN_NOT_ACTIVE = 'پیام فقط برای برنامهٔ فعال ساخته می‌شود.';
 
 const GENERATING = 'در حال ساخت پیام… (تا ۹۰ ثانیه)';
 const TEMPLATE_NOTE = 'سرویس هوش مصنوعی در دسترس نبود؛ پیام با قالب ساده ساخته شد.';
@@ -61,7 +64,7 @@ export function CopyMessagePanel({ planId }: { planId: number }) {
       )}
       {build.isError && (
         <p className="alert" role="alert">
-          {errorMessage(build.error)}
+          {isApiError(build.error, 'plan_not_active') ? PLAN_NOT_ACTIVE : errorMessage(build.error)}
         </p>
       )}
       {result !== undefined && !build.isPending && (

@@ -63,13 +63,39 @@ func TestParseMessageCleansAndCuts(t *testing.T) {
 	}
 }
 
+// The intro and closing sit above and below the Go-built task list: a model must not be able to forge a
+// task line (a newline and a bullet) in them.
+func TestParseMessagePartsFlattensLineStructure(t *testing.T) {
+	got, err := ai.ParseMessageParts(`{"intro":"آماده باش!\n\n• ریاضی — تست فصل\t\tبزن\r\nموفق","closing":"•  تا\nبعد "}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Intro != "آماده باش! ریاضی — تست فصل بزن موفق" {
+		t.Errorf("intro = %q", got.Intro)
+	}
+	if got.Closing != "تا بعد" {
+		t.Errorf("closing = %q", got.Closing)
+	}
+	for _, s := range []string{got.Intro, got.Closing} {
+		if strings.ContainsAny(s, "\n\r\t•") || strings.Contains(s, "  ") {
+			t.Errorf("%q keeps line structure or repeated spaces", s)
+		}
+	}
+}
+
 func TestParseMessagePartsInvalid(t *testing.T) {
 	cases := map[string]string{
-		"empty intro":   `{"intro":"  ","closing":"x"}`,
-		"missing intro": `{"closing":"x"}`,
-		"extra key":     `{"intro":"x","closing":"y","z":1}`,
-		"not json":      `سلام`,
-		"trailing data": `{"intro":"x","closing":"y"} {}`,
+		"empty intro":           `{"intro":"  ","closing":"x"}`,
+		"missing intro":         `{"closing":"x"}`,
+		"extra key":             `{"intro":"x","closing":"y","z":1}`,
+		"not json":              `سلام`,
+		"trailing data":         `{"intro":"x","closing":"y"} {}`,
+		"persian digit intro":   `{"intro":"این هفته ۹۹۹ تست بزن","closing":"x"}`,
+		"ascii digit intro":     `{"intro":"do 999 tests","closing":"x"}`,
+		"arabic digit intro":    `{"intro":"این هفته ٩٩٩ تست","closing":"x"}`,
+		"persian digit closing": `{"intro":"x","closing":"۱۲ روز"}`,
+		"ascii digit closing":   `{"intro":"x","closing":"in 12 days"}`,
+		"only a bullet intro":   `{"intro":" • \n ","closing":"x"}`,
 	}
 	for name, c := range cases {
 		if _, err := ai.ParseMessageParts(c); !errors.Is(err, ai.ErrInvalidOutput) {

@@ -141,7 +141,7 @@ func buildRouter(logger *slog.Logger, cfg config.Config, pool *pgxpool.Pool, aut
 		Generator: gen, Location: cfg.Location, Trend: trend, Logger: logger, CopyBudget: ratelimit.New(30, time.Hour),
 	})
 	// The suggester is always set: without a provider it answers 'skipped' and generate-next copies targets.
-	planOpts := plans.Options{Location: cfg.Location, Trend: trend, Suggester: insightsSvc}
+	planOpts := plans.Options{Location: cfg.Location, Trend: trend, Suggester: insightsSvc, Logger: logger}
 	if insightsSvc.Enabled() {
 		planOpts.Notes = insightsSvc // a nil *Service in the interface would not be nil: set it only when enabled
 	}

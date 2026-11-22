@@ -70,9 +70,14 @@ func (s *Service) Complete(ctx context.Context, counselorID, id int64) (Completi
 		// end with (ok or failed) is the answer; a failed run never fails the completion (spec §8-7).
 		bg := context.WithoutCancel(ctx)
 		s.notes.WriteNotes(bg, counselorID, id)
-		if stored, ok, err := analytics.LoadStored(bg, s.q, counselorID, id); err == nil && ok {
+		stored, ok, err := analytics.LoadStored(bg, s.q, counselorID, id)
+		if err == nil && ok {
 			out.Analysis = stored
-		} // else keep the analysis stored by the transaction ('pending'): the plan is completed either way
+		} else {
+			// Keep the analysis stored by the transaction ('pending'): the plan is completed either way.
+			// Only the plan id and the error are logged, never a prompt or a reply.
+			s.log.Warn("plans: reload the analysis after the notes", "plan_id", id, "found", ok, "err", err)
+		}
 	}
 	return out, nil
 }

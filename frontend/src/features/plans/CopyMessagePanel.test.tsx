@@ -96,10 +96,12 @@ describe('CopyMessagePanel', () => {
     expect(box.selectionEnd).toBe(MESSAGE.length);
   });
 
-  it('shows the server error in an alert on 409 plan_not_active and lets the counselor retry', async () => {
+  it('words a 409 plan_not_active for the message, not for closing a plan, and lets the counselor retry', async () => {
     const { user } = setup({ [ROUTE]: apiError(409, 'plan_not_active', { status: 'completed' }) });
     await user.click(screen.getByRole('button', { name: BUILD }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('فقط برنامهٔ فعال را می‌توان بست.');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('پیام فقط برای برنامهٔ فعال ساخته می‌شود.');
+    expect(alert).not.toHaveTextContent('می‌توان بست');
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: BUILD })).toBeEnabled();
   });

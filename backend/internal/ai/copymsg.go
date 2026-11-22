@@ -1,6 +1,11 @@
 package ai
 
-import "fmt"
+import (
+	"fmt"
+	"math"
+	"strings"
+	"unicode"
+)
 
 const (
 	copyMaxTokens    = 300
@@ -30,18 +35,38 @@ type messageReply struct {
 }
 
 // ParseMessageParts validates a Copy Message reply: strict JSON, a non-empty intro, a closing that
-// may be empty, each cleaned and cut to 400 runes.
+// may be empty, each cleaned and cut to 400 runes. The parts sit above and below the Go-built task list, so
+// they are one line of words: newlines, tabs and the bullet become spaces (the model cannot forge a task
+// line), and a digit of any script (ASCII, Persian, Arabic-Indic) makes the reply invalid, because names and
+// numbers never come from the model (the service then uses the template).
 func ParseMessageParts(content string) (MessageParts, error) {
 	var r messageReply
 	if err := decodeStrict(content, &r); err != nil {
 		return MessageParts{}, err
 	}
-	p := MessageParts{
-		Intro:   CleanText(r.Intro, maxMessagePartRn),
-		Closing: CleanText(r.Closing, maxMessagePartRn),
-	}
+	p := MessageParts{Intro: oneLine(r.Intro), Closing: oneLine(r.Closing)}
 	if p.Intro == "" {
 		return MessageParts{}, fmt.Errorf("%w: empty intro", ErrInvalidOutput)
 	}
+	if hasDigit(p.Intro) || hasDigit(p.Closing) {
+		return MessageParts{}, fmt.Errorf("%w: a number in the message text", ErrInvalidOutput)
+	}
 	return p, nil
+}
+
+// oneLine cleans s, turns every line break, tab and bullet into a space, collapses repeated spaces and cuts
+// the result to 400 runes.
+func oneLine(s string) string {
+	s = strings.Map(func(r rune) rune {
+		switch r {
+		case '\n', '\r', '\t', '•':
+			return ' '
+		}
+		return r
+	}, CleanText(s, math.MaxInt)) // control and bidi characters go first; the cut comes last
+	return CleanText(strings.Join(strings.Fields(s), " "), maxMessagePartRn)
+}
+
+func hasDigit(s string) bool {
+	return strings.IndexFunc(s, unicode.IsDigit) >= 0
 }

@@ -32,6 +32,10 @@ func proxyWarnings(trusted []string) []string {
 	return out
 }
 
+// maxSafeAITimeout is the longest AI_TIMEOUT_SECONDS that still answers before nginx's 120 s
+// proxy_read_timeout on /api/v1/plans/ (the server's WriteTimeout is 130 s), with margin for the rest of the request.
+const maxSafeAITimeout = 110 * time.Second
+
 // aiWarnings returns startup warnings about the AI_* settings. They never contain the key or
 // the base URL and never stop the server (an empty key simply disables AI).
 func aiWarnings(cfg config.Config) []string {
@@ -39,13 +43,17 @@ func aiWarnings(cfg config.Config) []string {
 		return []string{"AI_API_KEY is empty: AI is disabled. Quality notes are skipped, next plans copy the " +
 			"previous targets, the copy message uses the built-in template and regenerating notes answers 503"}
 	}
-	u, err := url.Parse(cfg.AIBaseURL)
-	if err != nil || u.Scheme != "http" {
-		return nil
+	var out []string
+	if cfg.AITimeout > maxSafeAITimeout {
+		out = append(out, "AI_TIMEOUT_SECONDS is above 110: nginx cuts /api/v1/plans/ at 120 s (proxy_read_timeout) "+
+			"and the server's WriteTimeout is 130 s, so a slow provider would show counselors a 504 while the "+
+			"backend keeps working; keep it at 110 or less")
 	}
-	if host := u.Hostname(); host == "localhost" || net.ParseIP(host).IsLoopback() {
-		return nil // a local model server or test double
+	if u, err := url.Parse(cfg.AIBaseURL); err == nil && u.Scheme == "http" {
+		if host := u.Hostname(); host != "localhost" && !net.ParseIP(host).IsLoopback() { // not a local model server or test double
+			out = append(out, "AI_BASE_URL uses unencrypted http to a non-local host: the API key and every prompt "+
+				"cross the network in clear text; use https")
+		}
 	}
-	return []string{"AI_BASE_URL uses unencrypted http to a non-local host: the API key and every prompt " +
-		"cross the network in clear text; use https"}
+	return out
 }

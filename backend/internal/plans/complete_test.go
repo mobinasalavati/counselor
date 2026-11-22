@@ -1,8 +1,12 @@
 package plans_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -410,6 +414,37 @@ func TestComplete_NotesRunAfterTheCommitAndTheReloadedAnalysisIsReturned(t *test
 	if c.Plan.Status != plans.StatusCompleted || a.AIStatus == nil || *a.AIStatus != "ok" || a.AISummary == nil || *a.AISummary != "خلاصه" ||
 		!a.Stored || a.PlanDays != 8 || a.ReportedDays != 1 || len(a.Subjects) != 1 {
 		t.Fatalf("completion = %+v / %+v", c.Plan, a)
+	}
+}
+
+// closingNotes is a notes writer that takes the database away, so the reload after it fails.
+type closingNotes struct{ e *env }
+
+func (n closingNotes) WriteNotes(context.Context, int64, int64) { n.e.pool.Close() }
+
+// When the stored analysis cannot be reloaded after the notes ran, the completion still succeeds with the
+// analysis the transaction stored ('pending') and the failure is logged with the plan id and the error only.
+func TestComplete_ReloadFailureIsLoggedAndTheCompletionStands(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	pid := e.activeWithTask(sid, "2026-10-01", "2026-10-14")
+	var logs bytes.Buffer
+	svc := plans.New(e.pool, plans.Options{
+		Location: tehran, Now: func() time.Time { return *e.now.Load() },
+		Notes: closingNotes{e}, Logger: slog.New(slog.NewTextHandler(&logs, nil)),
+	})
+
+	c, err := svc.Complete(ctx, cid, pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Plan.Status != plans.StatusCompleted || c.Analysis.AIStatus == nil || *c.Analysis.AIStatus != "pending" {
+		t.Errorf("completion = %+v / %+v, want the completed plan with the pending analysis", c.Plan, c.Analysis)
+	}
+	out := logs.String()
+	if !strings.Contains(out, "plan_id="+strconv.FormatInt(pid, 10)) || !strings.Contains(out, "level=WARN") || !strings.Contains(out, "err=") {
+		t.Errorf("log = %q, want a warning with the plan id and the error", out)
 	}
 }
 

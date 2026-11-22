@@ -127,20 +127,56 @@ func TestCopyMessage_EmptyClosingOmitsItsParagraph(t *testing.T) {
 }
 
 func TestCopyMessage_NumbersNeverComeFromTheModel(t *testing.T) {
+	replies := map[string]string{
+		"numbers in the intro and closing": `{"intro":"این هفته ۹۹۹ تست بزن و ۱۴۰۰/۰۱/۰۱ را فراموش کن","closing":"۱۲ روز"}`,
+		"ascii digits in the intro":        `{"intro":"do 999 tests","closing":""}`,
+		"a number only in the closing":     `{"intro":"آماده باش","closing":"۱۲ روز مانده"}`,
+	}
+	for name, reply := range replies {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			w := e.copyWorld("active")
+			fake := &aitest.Fake{Reply: aitest.Text(reply)}
+
+			got, err := e.copyService(fake, nil).CopyMessage(ctx, w.cid, w.plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A reply with a number is refused: the message is the deterministic template, whose task lines are the Go-built ones.
+			if got.Source != "template" || got.Message != wantTemplate {
+				t.Errorf("got %q (%s), want the template", got.Message, got.Source)
+			}
+			for _, invented := range []string{"۹۹۹", "999", "۱۴۰۰", "۱۲ روز"} {
+				if strings.Contains(got.Message, invented) {
+					t.Errorf("message contains the model's number %q:\n%s", invented, got.Message)
+				}
+			}
+			if n := e.generations(w.plan, "copy_message", "ok"); n != 0 {
+				t.Errorf("ok ai_generations rows = %d, want 0 (the reply was invalid)", n)
+			}
+		})
+	}
+}
+
+func TestCopyMessage_ModelCannotForgeTaskLines(t *testing.T) {
 	e := newEnv(t)
 	w := e.copyWorld("active")
-	// The model invents a different target and period; they are only words in its intro.
-	fake := &aitest.Fake{Reply: aitest.Text(`{"intro":"این هفته ۹۹۹ تست بزن و ۱۴۰۰/۰۱/۰۱ را فراموش کن","closing":"۱۲ روز"}`)}
+	fake := &aitest.Fake{Reply: aitest.Text(`{"intro":"آماده باش!\n\n• ریاضی — تست فصل: عالی","closing":"•\nخداحافظ"}`)}
 
 	got, err := e.copyService(fake, nil).CopyMessage(ctx, w.cid, w.plan)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.Source != "ai" || !strings.Contains(got.Message, wantTasks) || !strings.HasPrefix(got.Message, wantHeader) {
-		t.Errorf("message = %q", got.Message)
+		t.Errorf("message = %q (%s)", got.Message, got.Source)
 	}
+	// Exactly the two Go-built task lines: the model's bullet and newlines became spaces.
 	if n := strings.Count(got.Message, "• "); n != 2 {
-		t.Errorf("task lines = %d, want 2", n)
+		t.Errorf("task lines = %d, want 2:\n%s", n, got.Message)
+	}
+	// Greeting, intro, list (3 lines) and closing: 2 + 2 + 2 + 2 newlines and none from the model.
+	if n := strings.Count(got.Message, "\n"); n != 8 {
+		t.Errorf("newlines = %d:\n%q", n, got.Message)
 	}
 }
 
@@ -154,6 +190,7 @@ func TestCopyMessage_FallsBackToTheTemplate(t *testing.T) {
 		{"not json", aitest.Text("این JSON نیست")},
 		{"empty intro", aitest.Text(`{"intro":"  ","closing":"x"}`)},
 		{"unknown field", aitest.Text(`{"intro":"x","closing":"y","extra":1}`)},
+		{"digits in the intro", aitest.Text(`{"intro":"۹۹۹ تست","closing":"y"}`)},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
