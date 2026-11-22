@@ -106,6 +106,21 @@ describe('buildReportInput', () => {
     expect(buildReportInput(TASKS, values({ '100.amount': '99999999.99' })).errors).toEqual({});
   });
 
+  it('rejects a comma or grouping separator instead of silently dropping it', () => {
+    for (const bad of ['1,5', '1٬5', '۱،۵']) {
+      expect(buildReportInput(TASKS, values({ '100.amount': bad })).errors).toEqual({
+        '100.amount': 'عدد نامعتبر است',
+      });
+      expect(
+        buildReportInput(TASKS, values({ '101.correct': bad, '101.wrong': '0', '101.blank': '0' }))
+          .errors,
+      ).toEqual({ '101.correct': COUNTS });
+    }
+    const ok = buildReportInput(TASKS, values({ '100.amount': '۱٫۵' }));
+    expect(ok.errors).toEqual({});
+    expect(ok.input?.entries).toEqual([{ task_id: 100, amount: 1.5 }]);
+  });
+
   it('builds a test entry from three filled counts, zero included', () => {
     const { input } = buildReportInput(
       TASKS,

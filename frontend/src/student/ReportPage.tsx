@@ -1,5 +1,5 @@
 import { useQueryClient, useQuery } from '@tanstack/react-query';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { isApiError } from '../api/errors';
 import { getMyPlan, listMyReports, putMyReport, sqk } from '../api/student';
@@ -38,20 +38,49 @@ export function ReportPage() {
   const title = reportable && plan.data ? dayTitle(date, plan.data.today) : GENERIC_TITLE;
   useDocumentTitle(title, STUDENT_APP_NAME);
 
+  // The last failed save of this day. It lives here, above the form / empty / not-reportable switch,
+  // because the refetch that follows a 409 or a date error can close the form and take its own
+  // alert with it; the student must still read why the report was not saved.
+  const [saveFailure, setSaveFailure] = useState<{ date: string; message: string } | null>(null);
+  const failure = saveFailure?.date === date ? saveFailure.message : null;
+  const onSaveFailed = useCallback(
+    (message: string | null) => setSaveFailure(message === null ? null : { date, message }),
+    [date],
+  );
+  const failureAlert =
+    failure !== null ? (
+      <p className="alert" role="alert">
+        {failure}
+      </p>
+    ) : null;
+
   return (
     <>
       <h1>{title}</h1>
       {noPlan ? (
-        <p className="page-status">هنوز برنامهٔ فعالی برای شما ثبت نشده است.</p>
+        <div className="page-status">
+          {failureAlert}
+          <p>هنوز برنامهٔ فعالی برای شما ثبت نشده است.</p>
+          {failureAlert !== null ? <Link to={HOME.to}>{HOME.label}</Link> : null}
+        </div>
       ) : (
         <QueryState query={plan} home={HOME}>
           {(p) =>
             isReportable(p, date) ? (
               <QueryState query={reports} home={HOME}>
-                {(list) => <ReportForm key={date} plan={p} reports={list} date={date} />}
+                {(list) => (
+                  <ReportForm
+                    key={date}
+                    plan={p}
+                    reports={list}
+                    date={date}
+                    onSaveFailed={onSaveFailed}
+                  />
+                )}
               </QueryState>
             ) : (
               <div className="page-status">
+                {failureAlert}
                 <p>برای این روز نمی‌توان گزارش ثبت کرد.</p>
                 <Link to={HOME.to}>{HOME.label}</Link>
               </div>
@@ -71,10 +100,13 @@ function ReportForm({
   plan,
   reports,
   date,
+  onSaveFailed,
 }: {
   plan: StudentPlan;
   reports: Report[];
   date: string;
+  /** Hands the message of a failed save (or `null` when a new save starts) to the page. */
+  onSaveFailed: (message: string | null) => void;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -108,6 +140,7 @@ function ReportForm({
     setPending(true);
     setFormError(null);
     setErrors({});
+    onSaveFailed(null);
     try {
       await putMyReport(date, input);
     } catch (err) {
@@ -115,6 +148,7 @@ function ReportForm({
       setFocusRequest((n) => n + 1);
       setErrors(mapped.fields);
       setFormError(mapped.form);
+      if (mapped.form !== null) onSaveFailed(mapped.form);
       if ((isApiError(err, 'plan_not_active') && err.status === 409) || hasDateError(err)) {
         void queryClient.invalidateQueries({ queryKey: sqk.plan });
       }

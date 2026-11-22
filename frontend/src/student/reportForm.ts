@@ -50,7 +50,11 @@ export function initialValues(tasks: StudentPlanTask[], report: Report | undefin
   return values;
 }
 
+/** `toLatinDigits` drops these, which would turn «1,5» into 15; the form rejects them instead. */
+const GROUPING = /[,٬،]/;
+
 function amountError(raw: string): { value: number } | { error: string } {
+  if (GROUPING.test(raw)) return { error: MSG_INVALID_NUMBER };
   const value = parseLatinNumber(raw);
   if (value === null) return { error: MSG_INVALID_NUMBER };
   const fraction = toLatinDigits(raw).trim().split('.')[1] ?? '';
@@ -60,6 +64,7 @@ function amountError(raw: string): { value: number } | { error: string } {
 }
 
 function countError(raw: string): { value: number } | { error: string } {
+  if (GROUPING.test(raw)) return { error: MSG_COUNT };
   const value = parseLatinNumber(raw);
   if (value === null || !Number.isInteger(value) || value > COUNT_MAX) return { error: MSG_COUNT };
   return { value };

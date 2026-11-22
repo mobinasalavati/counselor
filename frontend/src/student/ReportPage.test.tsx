@@ -200,6 +200,62 @@ describe('ReportPage', () => {
     expect(screen.getByRole('button', { name: 'ثبت گزارش' })).toBeEnabled();
   });
 
+  it('keeps the «not saved» message when the refetched plan is a 409 and the form closes', async () => {
+    let planCalls = 0;
+    const api = mockApi({
+      'GET /s/me': { json: aStudentProfile() },
+      'GET /s/me/plan': () => {
+        planCalls += 1;
+        return planCalls === 1 ? { json: aStudentPlan() } : apiError(409, 'plan_not_active');
+      },
+      'GET /s/me/reports': { json: { reports: [] } },
+      'PUT /s/me/reports/2026-10-08': apiError(409, 'plan_not_active'),
+    });
+    const { user } = renderStudentApp('/me/report/2026-10-08');
+
+    await user.type(await amountInput(), '15');
+    await user.click(screen.getByRole('button', { name: 'ثبت گزارش' }));
+
+    expect(await screen.findByText('هنوز برنامهٔ فعالی برای شما ثبت نشده است.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'ثبت گزارش' })).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'در حال حاضر برنامهٔ فعالی ندارید؛ گزارش ثبت نشد.',
+    );
+    expect(screen.getByRole('link', { name: 'بازگشت به برنامه' })).toHaveAttribute('href', '/me');
+    expect(planCalls).toBeGreaterThanOrEqual(2);
+    expect(puts(api)).toHaveLength(1);
+  });
+
+  it('keeps the deadline message when the refetched window no longer holds the day', async () => {
+    let planCalls = 0;
+    const api = mockApi({
+      'GET /s/me': { json: aStudentProfile() },
+      'GET /s/me/plan': () => {
+        planCalls += 1;
+        return {
+          json:
+            planCalls === 1
+              ? aStudentPlan()
+              : aStudentPlan({ earliest_report_date: '2026-10-08' }),
+        };
+      },
+      'GET /s/me/reports': { json: { reports: [] } },
+      'PUT /s/me/reports/2026-10-07': apiError(400, 'validation_failed', {
+        fields: { date: 'too_old' },
+      }),
+    });
+    const { user } = renderStudentApp('/me/report/2026-10-07');
+
+    await user.type(await amountInput(), '15');
+    await user.click(screen.getByRole('button', { name: 'ثبت گزارش' }));
+
+    expect(await screen.findByText('برای این روز نمی‌توان گزارش ثبت کرد.')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('مهلت ثبت گزارش این روز گذشته است');
+    expect(screen.getByRole('link', { name: 'بازگشت به برنامه' })).toHaveAttribute('href', '/me');
+    expect(screen.queryByRole('button', { name: 'ثبت گزارش' })).not.toBeInTheDocument();
+    expect(puts(api)).toHaveLength(1);
+  });
+
   it('maps an entry error of the server back to its task field', async () => {
     mockReport(
       apiError(400, 'validation_failed', { fields: { 'entries[1].correct': 'invalid_count' } }),
