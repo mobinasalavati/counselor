@@ -21,9 +21,14 @@ function toIso(ms: number): string {
   return `${pad(dt.getUTCFullYear(), 4)}-${pad(dt.getUTCMonth() + 1, 2)}-${pad(dt.getUTCDate(), 2)}`;
 }
 
-/** Today's calendar date in Tehran as YYYY-MM-DD. */
+/**
+ * Today's calendar date in Tehran as YYYY-MM-DD. Built from the formatter's parts rather than its
+ * formatted string, whose layout differs between ICU/CLDR versions.
+ */
 export function tehranToday(now: Date = new Date()): string {
-  return tehranFormat.format(now);
+  const parts: Record<string, string> = {};
+  for (const part of tehranFormat.formatToParts(now)) parts[part.type] = part.value;
+  return `${(parts.year ?? '').padStart(4, '0')}-${(parts.month ?? '').padStart(2, '0')}-${(parts.day ?? '').padStart(2, '0')}`;
 }
 
 export function addDays(iso: string, n: number): string {

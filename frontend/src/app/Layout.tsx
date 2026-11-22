@@ -1,17 +1,16 @@
 import { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router';
+import { NavLink, Outlet } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
 import { APP_NAME } from './useDocumentTitle';
 
 export function Layout() {
   const { counselor, signOut } = useAuth();
-  const navigate = useNavigate();
   const [leaving, setLeaving] = useState(false);
 
   async function onSignOut() {
     setLeaving(true);
+    // Signing out makes the session anonymous; `RequireAuth` then moves to /login.
     await signOut();
-    navigate('/login', { replace: true });
   }
 
   return (

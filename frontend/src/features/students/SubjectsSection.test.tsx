@@ -42,14 +42,14 @@ function rowGroup(i: number): HTMLElement {
 }
 
 function removeButton(i: number): HTMLElement {
-  const button = screen.getAllByRole('button', { name: 'حذف ردیف' })[i];
+  const button = screen.getAllByRole('button', { name: /^حذف ردیف/ })[i];
   if (button === undefined) throw new Error(`no remove button ${i}`);
   return button;
 }
 
 /** The table row whose inline editor is open. */
 function editRow(): HTMLElement {
-  return screen.getByRole('button', { name: 'ذخیره' }).closest('tr') as HTMLElement;
+  return screen.getByRole('button', { name: 'ذخیره ریاضی' }).closest('tr') as HTMLElement;
 }
 
 function writes(api: ReturnType<typeof mockApi>) {
@@ -70,16 +70,43 @@ describe('SubjectsSection', () => {
         }),
       ],
     });
-    const row = (await screen.findByText('فیزیک')).closest('tr') as HTMLElement;
+    const row = (await screen.findByRole('rowheader', { name: 'فیزیک' })).closest(
+      'tr',
+    ) as HTMLElement;
     expect(within(row).getByText('ضعیف')).toBeInTheDocument();
     expect(within(row).getByText('کتاب سبز')).toBeInTheDocument();
     expect(within(row).getByText('تمرین بیشتر')).toBeInTheDocument();
-    expect(within(row).getByRole('link', { name: 'روند' })).toHaveAttribute(
+    expect(within(row).getByRole('link', { name: 'روند فیزیک' })).toHaveAttribute(
       'href',
       '/students/4/subjects/9/history',
     );
-    expect(within(row).getByRole('button', { name: 'ویرایش' })).toBeInTheDocument();
-    expect(within(row).getByRole('button', { name: 'بایگانی' })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'ویرایش فیزیک' })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'بایگانی فیزیک' })).toBeInTheDocument();
+  });
+
+  it('gives every row action an accessible name with its subject, distinct across rows', async () => {
+    setup({
+      active: [
+        aSubject({ id: 9, student_id: 4, name: 'فیزیک' }),
+        aSubject({ id: 10, student_id: 4, name: 'شیمی' }),
+      ],
+    });
+    const physics = await screen.findByRole('button', { name: 'ویرایش فیزیک' });
+    const chemistry = screen.getByRole('button', { name: 'ویرایش شیمی' });
+    expect(physics).not.toBe(chemistry);
+    expect(screen.getByRole('link', { name: 'روند فیزیک' })).not.toBe(
+      screen.getByRole('link', { name: 'روند شیمی' }),
+    );
+    expect(screen.getByRole('button', { name: 'بایگانی شیمی' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^ویرایش$/ })).not.toBeInTheDocument();
+  });
+
+  it('numbers the remove button of each add-form row for assistive technology', async () => {
+    const { user } = setup({ active: [] });
+    await screen.findByText('هنوز درسی تعریف نشده است');
+    await user.click(screen.getByRole('button', { name: 'افزودن ردیف' }));
+    expect(screen.getByRole('button', { name: 'حذف ردیف ۱' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'حذف ردیف ۲' })).toBeInTheDocument();
   });
 
   it('shows the empty state and still offers the add form', async () => {
@@ -138,7 +165,7 @@ describe('SubjectsSection', () => {
   it('removes a row but never the last one', async () => {
     const { user } = setup({ active: [] });
     await screen.findByText('هنوز درسی تعریف نشده است');
-    expect(screen.getByRole('button', { name: 'حذف ردیف' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'حذف ردیف ۱' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'افزودن ردیف' }));
     expect(removeButton(0)).toBeEnabled();
     await user.click(removeButton(0));
@@ -217,7 +244,7 @@ describe('SubjectsSection', () => {
       { active: [subject] },
       { 'PATCH /subjects/9': { json: subject } },
     );
-    await user.click(await screen.findByRole('button', { name: 'ویرایش' }));
+    await user.click(await screen.findByRole('button', { name: 'ویرایش ریاضی' }));
     const row = screen.getByDisplayValue('ریاضی').closest('tr') as HTMLElement;
     const name = within(row).getByLabelText('نام درس');
     await user.clear(name);
@@ -225,9 +252,9 @@ describe('SubjectsSection', () => {
     await user.clear(within(row).getByLabelText('توضیح'));
 
     api.calls.length = 0;
-    await user.click(within(row).getByRole('button', { name: 'ذخیره' }));
+    await user.click(within(row).getByRole('button', { name: 'ذخیره ریاضی' }));
 
-    await screen.findByRole('button', { name: 'ویرایش' });
+    await screen.findByRole('button', { name: 'ویرایش ریاضی' });
     expect(writes(api)).toEqual([
       { method: 'PATCH', path: '/subjects/9', body: { name: 'ریاضی ۲', note: null } },
     ]);
@@ -235,13 +262,13 @@ describe('SubjectsSection', () => {
 
   it('closes the editor without a request when nothing changed, and on cancel', async () => {
     const { api, user } = setup();
-    await user.click(await screen.findByRole('button', { name: 'ویرایش' }));
-    await user.click(screen.getByRole('button', { name: 'ذخیره' }));
-    expect(screen.queryByRole('button', { name: 'ذخیره' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'ویرایش' }));
+    await user.click(await screen.findByRole('button', { name: 'ویرایش ریاضی' }));
+    await user.click(screen.getByRole('button', { name: 'ذخیره ریاضی' }));
+    expect(screen.queryByRole('button', { name: 'ذخیره ریاضی' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'ویرایش ریاضی' }));
     await user.type(within(editRow()).getByLabelText('نام درس'), 'x');
-    await user.click(screen.getByRole('button', { name: 'انصراف' }));
-    expect(screen.getByText('ریاضی')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'انصراف ریاضی' }));
+    expect(screen.getByRole('rowheader', { name: 'ریاضی' })).toBeInTheDocument();
     expect(writes(api)).toHaveLength(0);
   });
 
@@ -254,18 +281,18 @@ describe('SubjectsSection', () => {
         }),
       },
     );
-    await user.click(await screen.findByRole('button', { name: 'ویرایش' }));
+    await user.click(await screen.findByRole('button', { name: 'ویرایش ریاضی' }));
     await user.type(within(editRow()).getByLabelText('نام درس'), 'x');
-    await user.click(screen.getByRole('button', { name: 'ذخیره' }));
+    await user.click(screen.getByRole('button', { name: 'ذخیره ریاضی' }));
     expect(await screen.findByText('طولانی‌تر از حد مجاز است')).toBeInTheDocument();
     expect(within(editRow()).getByLabelText('نام درس')).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('shows a taken name of the inline edit as an alert', async () => {
     const { user } = setup({}, { 'PATCH /subjects/9': apiError(409, 'subject_name_taken') });
-    await user.click(await screen.findByRole('button', { name: 'ویرایش' }));
+    await user.click(await screen.findByRole('button', { name: 'ویرایش ریاضی' }));
     await user.type(within(editRow()).getByLabelText('نام درس'), 'x');
-    await user.click(screen.getByRole('button', { name: 'ذخیره' }));
+    await user.click(screen.getByRole('button', { name: 'ذخیره ریاضی' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('درسی با این نام');
   });
 
@@ -281,7 +308,7 @@ describe('SubjectsSection', () => {
         },
       },
     );
-    await user.click(await screen.findByRole('button', { name: 'بایگانی' }));
+    await user.click(await screen.findByRole('button', { name: 'بایگانی ریاضی' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('نام آن برای این دانش‌آموز رزرو می‌ماند');
     expect(dialog).toHaveTextContent('سابقهٔ آن حفظ می‌شود');
@@ -295,8 +322,10 @@ describe('SubjectsSection', () => {
     ]);
 
     await user.click(screen.getByRole('checkbox', { name: 'نمایش درس‌های بایگانی‌شده' }));
-    const row = (await screen.findByText('ریاضی')).closest('tr') as HTMLElement;
-    expect(within(row).getByRole('link', { name: 'روند' })).toHaveAttribute(
+    const row = (await screen.findByRole('rowheader', { name: 'ریاضی' })).closest(
+      'tr',
+    ) as HTMLElement;
+    expect(within(row).getByRole('link', { name: 'روند ریاضی' })).toHaveAttribute(
       'href',
       '/students/4/subjects/9/history',
     );
@@ -305,18 +334,18 @@ describe('SubjectsSection', () => {
 
   it('shows a failed archive inside its dialog and keeps the subject', async () => {
     const { user } = setup({}, { 'POST /subjects/9/archive': apiError(500, 'internal_error') });
-    await user.click(await screen.findByRole('button', { name: 'بایگانی' }));
+    await user.click(await screen.findByRole('button', { name: 'بایگانی ریاضی' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'تأیید بایگانی' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('خطای داخلی سرور');
     await user.click(within(dialog).getByRole('button', { name: 'انصراف' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByText('ریاضی')).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'ریاضی' })).toBeInTheDocument();
   });
 
   it('lists archived subjects read-only, with their own empty state', async () => {
     const { user } = setup({ archived: [] });
-    await screen.findByText('ریاضی');
+    await screen.findByRole('rowheader', { name: 'ریاضی' });
     await user.click(screen.getByRole('checkbox', { name: 'نمایش درس‌های بایگانی‌شده' }));
     expect(await screen.findByText('درس بایگانی‌شده‌ای وجود ندارد')).toBeInTheDocument();
     await user.click(screen.getByRole('checkbox', { name: 'نمایش درس‌های بایگانی‌شده' }));
@@ -325,10 +354,12 @@ describe('SubjectsSection', () => {
 
   it('has no add form, edit or archive for an archived student, but keeps the history link', async () => {
     setup({ archivedStudent: true });
-    const row = (await screen.findByText('ریاضی')).closest('tr') as HTMLElement;
-    expect(within(row).getByRole('link', { name: 'روند' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'ویرایش' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'بایگانی' })).not.toBeInTheDocument();
+    const row = (await screen.findByRole('rowheader', { name: 'ریاضی' })).closest(
+      'tr',
+    ) as HTMLElement;
+    expect(within(row).getByRole('link', { name: 'روند ریاضی' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'ویرایش ریاضی' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'بایگانی ریاضی' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'افزودن ردیف' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'افزودن درس‌ها' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('نام درس')).not.toBeInTheDocument();

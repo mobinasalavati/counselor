@@ -135,6 +135,20 @@ describe('AppRoutes', () => {
     ]);
   });
 
+  it('logs out from a deep path to exactly /login, without a next parameter', async () => {
+    mockApi({
+      'GET /auth/me': { json: counselor },
+      'GET /students': { json: { students: [] } },
+      'POST /auth/logout': { status: 204 },
+    });
+    const { user } = renderApp('/students');
+    await user.click(await screen.findByRole('button', { name: 'خروج' }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'ورود' }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('location').textContent).toBe('/login');
+  });
+
   it('still shows the login page when logout answers 500', async () => {
     mockApi({
       'GET /auth/me': { json: counselor },

@@ -15,11 +15,16 @@ import type { Counselor } from '../api/types';
 type Session =
   | { status: 'loading'; counselor: null }
   | { status: 'authenticated'; counselor: Counselor }
-  | { status: 'anonymous'; counselor: null };
+  | { status: 'anonymous'; counselor: null; reason: AnonymousReason };
+
+/** Why the session became anonymous: the counselor chose to leave, or the server session is gone. */
+export type AnonymousReason = 'signed_out' | 'expired';
 
 export interface AuthValue {
   status: Session['status'];
   counselor: Counselor | null;
+  /** Set only while `status` is `'anonymous'`. */
+  anonymousReason: AnonymousReason | null;
   signIn(email: string, password: string): Promise<void>;
   signOut(): Promise<void>;
 }
@@ -44,7 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (active) setSession({ status: 'authenticated', counselor });
       },
       () => {
-        if (active) setSession({ status: 'anonymous', counselor: null });
+        if (active) setSession({ status: 'anonymous', counselor: null, reason: 'expired' });
       },
     );
     return () => {
@@ -56,7 +61,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setUnauthenticatedHandler(() => {
       queryClient.clear();
-      setSession({ status: 'anonymous', counselor: null });
+      setSession({ status: 'anonymous', counselor: null, reason: 'expired' });
     });
     return () => setUnauthenticatedHandler(null);
   }, [queryClient]);
@@ -73,13 +78,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // The counselor leaves this browser session even when the server could not be told.
     }
     queryClient.clear();
-    setSession({ status: 'anonymous', counselor: null });
+    setSession({ status: 'anonymous', counselor: null, reason: 'signed_out' });
   }, [queryClient]);
 
   const value = useMemo<AuthValue>(
     () => ({
       status: session.status,
       counselor: session.counselor,
+      anonymousReason: session.status === 'anonymous' ? session.reason : null,
       signIn,
       signOut,
     }),

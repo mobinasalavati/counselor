@@ -130,6 +130,19 @@ describe('ReportsPage', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
+  it('shows only the not-approved line for a draft plan that starts today', async () => {
+    setup({
+      plan: { status: 'draft', start_date: '2026-10-08', end_date: '2026-10-14' },
+      reports: [],
+    });
+    const line = await screen.findByText(
+      'این برنامه هنوز تأیید نشده است؛ گزارشی برای آن ثبت نمی‌شود.',
+    );
+    expect(line).toHaveClass('page-status');
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.queryByText(/روز گزارش از/)).not.toBeInTheDocument();
+  });
+
   it('stops at the end of a finished plan', async () => {
     setup({ plan: { start_date: '2026-10-01', end_date: '2026-10-03', status: 'completed' }, reports: [] });
     await screen.findByRole('table');

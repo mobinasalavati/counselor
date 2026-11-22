@@ -46,6 +46,9 @@ function ReportsView({ planId }: { planId: number }) {
 
 /** The days of the plan that have begun (start .. min(end, today in Tehran)), newest first. */
 function ReportDays({ plan, reports }: { plan: PlanDetail; reports: Report[] }) {
+  if (plan.status === 'draft') {
+    return <p className="page-status">این برنامه هنوز تأیید نشده است؛ گزارشی برای آن ثبت نمی‌شود.</p>;
+  }
   const today = tehranToday();
   let last = plan.end_date;
   if (today < last) last = today;

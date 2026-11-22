@@ -22,6 +22,9 @@ const CREATED_NOTICE = 'پیش‌نویس برنامهٔ بعدی ساخته ش�
 const EXISTED_NOTICE = 'این دانش‌آموز از قبل یک پیش‌نویس داشت؛ همان باز شد.';
 const NO_TASKS_NOTICE =
   'هیچ تسکی کپی نشد (درس‌ها بایگانی شده‌اند)؛ پیش از تأیید تسک اضافه کنید.';
+const EMPTY_DRAFT_NOTICE = 'این پیش‌نویس هنوز تسکی ندارد؛ پیش از تأیید تسک اضافه کنید.';
+const EARLY_CLOSE_NOTICE =
+  'برنامهٔ قبلی زودتر بسته شد و طول این پیش‌نویس برابر اجرای واقعی آن است؛ تاریخ‌ها را بررسی کنید.';
 
 type Dialog = 'replace' | 'cancel' | 'delete' | 'complete' | null;
 
@@ -99,8 +102,13 @@ export function PlanActions({ plan, archivedStudent }: { plan: Plan; archivedStu
     mutationKey: key,
     mutationFn: () => generateNext(plan.id),
     onSuccess: async (draft) => {
-      let notice = draft.already_existed ? EXISTED_NOTICE : CREATED_NOTICE;
-      if (draft.tasks.length === 0) notice = `${notice} ${NO_TASKS_NOTICE}`;
+      const created = !draft.already_existed;
+      let notice = created ? CREATED_NOTICE : EXISTED_NOTICE;
+      if (draft.tasks.length === 0) {
+        notice = `${notice} ${created ? NO_TASKS_NOTICE : EMPTY_DRAFT_NOTICE}`;
+      }
+      // The backend sizes the new draft from the previous plan's actual run, so an early close shortens it.
+      if (created && plan.planned_end_date !== null) notice = `${notice} ${EARLY_CLOSE_NOTICE}`;
       navigate(`/plans/${draft.id}`, { state: { notice } });
       await invalidatePlan(queryClient, draft.id, plan.student_id);
     },

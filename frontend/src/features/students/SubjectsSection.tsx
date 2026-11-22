@@ -138,7 +138,9 @@ function ArchivedSubjects({ studentId }: { studentId: number }) {
                     <Dash text={subject.note} />
                   </td>
                   <td>
-                    <Link to={historyPath(subject)}>روند</Link>
+                    <Link to={historyPath(subject)}>
+                      روند <span className="sr-only">{subject.name}</span>
+                    </Link>
                   </td>
                 </tr>
               ))}
@@ -231,7 +233,9 @@ function ActiveRow({
         </td>
         <td>
           <div className="row-actions">
-            <Link to={historyPath(subject)}>روند</Link>
+            <Link to={historyPath(subject)}>
+              روند <span className="sr-only">{subject.name}</span>
+            </Link>
             {canWrite && (
               <>
                 <button
@@ -240,7 +244,7 @@ function ActiveRow({
                   disabled={archive.isPending}
                   onClick={startEditing}
                 >
-                  ویرایش
+                  ویرایش <span className="sr-only">{subject.name}</span>
                 </button>
                 <button
                   type="button"
@@ -248,7 +252,7 @@ function ActiveRow({
                   disabled={archive.isPending}
                   onClick={() => setConfirmArchive(true)}
                 >
-                  بایگانی
+                  بایگانی <span className="sr-only">{subject.name}</span>
                 </button>
               </>
             )}
@@ -348,7 +352,7 @@ function ActiveRow({
       <td>
         <form id={formId} className="row-actions" onSubmit={save} noValidate>
           <button type="submit" className="btn btn-primary" disabled={patch.isPending}>
-            ذخیره
+            ذخیره <span className="sr-only">{subject.name}</span>
           </button>
           <button
             type="button"
@@ -356,7 +360,7 @@ function ActiveRow({
             disabled={patch.isPending}
             onClick={cancelEditing}
           >
-            انصراف
+            انصراف <span className="sr-only">{subject.name}</span>
           </button>
         </form>
         {generalError && (
@@ -504,7 +508,7 @@ function AddSubjectsForm({ studentId }: { studentId: number }) {
                   disabled={rows.length === 1 || batch.isPending}
                   onClick={() => change((current) => current.filter((r) => r.key !== row.key))}
                 >
-                  حذف ردیف
+                  حذف ردیف <span className="sr-only">{formatCount(i + 1)}</span>
                 </button>
               </div>
             </fieldset>

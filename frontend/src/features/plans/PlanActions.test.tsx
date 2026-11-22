@@ -8,6 +8,9 @@ const TASK = aTaskProgress({ id: 11, plan_id: 5, subject_id: 9, title: 'حل ت�
 const CREATED = 'پیش‌نویس برنامهٔ بعدی ساخته شد؛ آن را بازبینی و تأیید کنید.';
 const EXISTED = 'این دانش‌آموز از قبل یک پیش‌نویس داشت؛ همان باز شد.';
 const NO_TASKS = 'هیچ تسکی کپی نشد (درس‌ها بایگانی شده‌اند)؛ پیش از تأیید تسک اضافه کنید.';
+const EMPTY_DRAFT = 'این پیش‌نویس هنوز تسکی ندارد؛ پیش از تأیید تسک اضافه کنید.';
+const EARLY_CLOSE =
+  'برنامهٔ قبلی زودتر بسته شد و طول این پیش‌نویس برابر اجرای واقعی آن است؛ تاریخ‌ها را بررسی کنید.';
 const REPLACE_TEXT =
   'برنامهٔ فعال فعلی بسته می‌شود: اگر شروع شده باشد تا روز پیش از شروع این برنامه بسته و تحلیلش ذخیره می‌شود، و اگر هنوز شروع نشده باشد لغو می‌شود.';
 
@@ -244,6 +247,48 @@ describe('PlanActions — completed', () => {
     await user.click(await screen.findByRole('button', { name: 'ساخت پیش‌نویس برنامهٔ بعدی' }));
     const notice = await findNotice(CREATED);
     expect(notice).toHaveTextContent(NO_TASKS);
+  });
+
+  it('adds the empty-draft hint, not the archived reason, when an existing draft has no tasks', async () => {
+    const { next, routes } = nextDraftRoutes([]);
+    const { user } = setupPlanPage(
+      { plan: { status: 'completed', tasks: [TASK] }, subjects: SUBJECTS },
+      {
+        ...routes,
+        'POST /plans/5/generate-next': { status: 200, json: { ...next, already_existed: true } },
+      },
+    );
+    await user.click(await screen.findByRole('button', { name: 'ساخت پیش‌نویس برنامهٔ بعدی' }));
+    const notice = await findNotice(EXISTED);
+    expect(notice).toHaveTextContent(EMPTY_DRAFT);
+    expect(notice).not.toHaveTextContent(NO_TASKS);
+    expect(notice).not.toHaveTextContent(EARLY_CLOSE);
+  });
+
+  it('warns about the dates when the new draft follows an early-closed plan', async () => {
+    const { next, routes } = nextDraftRoutes();
+    const { user } = setupPlanPage(
+      { plan: { status: 'completed', tasks: [TASK], planned_end_date: '2026-10-30' } },
+      {
+        ...routes,
+        'POST /plans/5/generate-next': { status: 201, json: { ...next, already_existed: false } },
+      },
+    );
+    await user.click(await screen.findByRole('button', { name: 'ساخت پیش‌نویس برنامهٔ بعدی' }));
+    expect(await findNotice(CREATED)).toHaveTextContent(EARLY_CLOSE);
+  });
+
+  it('adds no dates warning when the previous plan ran to its end', async () => {
+    const { next, routes } = nextDraftRoutes();
+    const { user } = setupPlanPage(
+      { plan: { status: 'completed', tasks: [TASK], planned_end_date: null } },
+      {
+        ...routes,
+        'POST /plans/5/generate-next': { status: 201, json: { ...next, already_existed: false } },
+      },
+    );
+    await user.click(await screen.findByRole('button', { name: 'ساخت پیش‌نویس برنامهٔ بعدی' }));
+    expect(await findNotice(CREATED)).not.toHaveTextContent(EARLY_CLOSE);
   });
 
   it('shows 409 plan_not_latest inline', async () => {

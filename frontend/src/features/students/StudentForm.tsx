@@ -3,7 +3,9 @@ import { errorMessage, fieldErrors } from '../../api/errors';
 import type { StudentInput } from '../../api/types';
 import { FieldMessage, fieldProps } from '../../components/FieldMessage';
 import { JalaliDateField } from '../../components/JalaliDateField';
+import { tehranToday } from '../../lib/dates';
 import { toFaDigits, parseLatinNumber } from '../../lib/digits';
+import { isoToJalali } from '../../lib/jalali';
 
 const RANK_NOT_INTEGER = 'عدد صحیح وارد کنید';
 
@@ -79,6 +81,8 @@ export function StudentForm({
     exam: `${uid}-exam`,
   };
   const rankMessage = rankError ?? server.target_rank;
+  // A 10th grader's exam can be three years away, past the field's default range.
+  const thisYear = isoToJalali(tehranToday()).jy;
 
   return (
     <form className="form student-form" onSubmit={submit} noValidate>
@@ -137,6 +141,7 @@ export function StudentForm({
         onChange={setExamDate}
         error={server.exam_date}
         optional
+        yearRange={[thisYear - 1, thisYear + 4]}
       />
       {generalError && (
         <p className="alert" role="alert">
