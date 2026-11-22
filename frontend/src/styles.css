@@ -956,7 +956,104 @@ a.btn {
   text-decoration: none;
 }
 
+.student-range,
+.student-today {
+  margin-block: 0.25rem;
+}
+
+.student-section {
+  margin-block-start: 1.5rem;
+}
+
+.student-section h2 {
+  margin-block: 0 0.75rem;
+  font-size: 1.15rem;
+}
+
+.student-days,
+.student-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.student-day {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.75rem var(--gap);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.student-day-name {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  min-inline-size: 0;
+}
+
+.student-day-label {
+  font-weight: 700;
+}
+
+.student-day-status {
+  justify-self: end;
+}
+
+.student-day-link {
+  grid-column: 1 / -1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 2.75rem;
+  text-align: center;
+}
+
+.student-task {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: var(--gap);
+}
+
+.student-task p,
+.student-task h3 {
+  margin: 0;
+}
+
+.student-task-title {
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.student-task-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.student-task-bar progress {
+  flex: 1;
+  min-inline-size: 0;
+  block-size: 0.75rem;
+}
+
 @media (min-width: 40rem) {
+  .student-day {
+    grid-template-columns: 1fr auto auto;
+  }
+
+  .student-day-link {
+    grid-column: auto;
+    justify-content: flex-start;
+  }
+
   .student-brand {
     flex: 0 0 auto;
   }
