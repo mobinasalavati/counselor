@@ -103,6 +103,9 @@ services:
       resources:
         limits:
           memory: 128m
+    # nginx is stopped before the backend (it depends on it); SIGQUIT drains gracefully, so give it as long as
+    # the backend's drain, otherwise an in-flight proxied AI call is cut after Docker's 10s default.
+    stop_grace_period: 120s
     depends_on:
       backend:
         condition: service_healthy
