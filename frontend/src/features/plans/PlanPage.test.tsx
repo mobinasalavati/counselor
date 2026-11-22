@@ -282,6 +282,18 @@ describe('PlanPage', () => {
     expect(screen.getByText('فعال')).toBeInTheDocument();
   });
 
+  it('offers the copy message panel for an active plan only, without asking the server on open', async () => {
+    const { api } = setupPlanPage({ plan: { status: 'active', tasks: [MATH_TASK] } });
+    expect(await screen.findByRole('button', { name: 'ساخت پیام برای دانش‌آموز' })).toBeInTheDocument();
+    expect(api.calls.some((c) => c.path.includes('copy-message'))).toBe(false);
+  });
+
+  it.each(['draft', 'completed'] as const)('has no copy message panel for a %s plan', async (status) => {
+    setupPlanPage({ plan: { status, tasks: [MATH_TASK] } });
+    await screen.findByRole('heading', { name: 'تسک‌ها' });
+    expect(screen.queryByRole('button', { name: 'ساخت پیام برای دانش‌آموز' })).not.toBeInTheDocument();
+  });
+
   it('shows the source column only when a task came from AI', async () => {
     setupPlanPage({
       plan: { status: 'active', tasks: [MATH_TASK, { ...MATH_TASK, id: 14, title: 'مرور', source: 'ai' }] },

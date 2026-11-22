@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { anAnalysis, aTaskProgress } from '../../test/fixtures';
+import { aNextPlan, anAnalysis, aTaskProgress } from '../../test/fixtures';
 import { apiError } from '../../test/mockApi';
 import { aPlanDetail, holdRequests, SUBJECTS, setupPlanPage, writes } from './planTestSetup';
 
@@ -9,8 +9,8 @@ const CREATED = 'پیش‌نویس برنامهٔ بعدی ساخته شد؛ آ�
 const EXISTED = 'این دانش‌آموز از قبل یک پیش‌نویس داشت؛ همان باز شد.';
 const NO_TASKS = 'هیچ تسکی کپی نشد (درس‌ها بایگانی شده‌اند)؛ پیش از تأیید تسک اضافه کنید.';
 const EMPTY_DRAFT = 'این پیش‌نویس هنوز تسکی ندارد؛ پیش از تأیید تسک اضافه کنید.';
-const EARLY_CLOSE =
-  'برنامهٔ قبلی زودتر بسته شد و طول این پیش‌نویس برابر اجرای واقعی آن است؛ تاریخ‌ها را بررسی کنید.';
+const AI_OK = 'هدف تسک‌های «پیشنهاد AI» را پیش از تأیید بازبینی کنید.';
+const AI_FAILED = 'پیشنهاد هوش مصنوعی در دسترس نبود؛ هدف‌ها از برنامهٔ قبلی کپی شدند.';
 const REPLACE_TEXT =
   'برنامهٔ فعال فعلی بسته می‌شود: اگر شروع شده باشد تا روز پیش از شروع این برنامه بسته و تحلیلش ذخیره می‌شود، و اگر هنوز شروع نشده باشد لغو می‌شود.';
 
@@ -185,6 +185,33 @@ describe('PlanActions — active', () => {
     expect(writes(api)).toEqual([{ method: 'POST', path: '/plans/5/complete', url: '/api/v1/plans/5/complete', body: undefined }]);
   });
 
+  it('shows the closing-and-analysing text and disables every action while complete runs', async () => {
+    const { state, user } = setupPlanPage(
+      { plan: { status: 'active', tasks: [TASK] } },
+      {
+        'GET /plans/5/analysis': { json: anAnalysis() },
+        'POST /plans/5/complete': () => {
+          state.plan = { ...state.plan, status: 'completed' };
+          return { json: { plan: state.plan, analysis: anAnalysis() } };
+        },
+      },
+    );
+    const gate = holdRequests('POST /plans/5/complete');
+    await user.click(await screen.findByRole('button', { name: 'بستن برنامه و ساخت تحلیل' }));
+    const dialog = await screen.findByRole('dialog', { name: 'بستن برنامه' });
+    await user.click(within(dialog).getByRole('button', { name: 'تأیید بستن' }));
+    expect(await within(dialog).findByRole('status')).toHaveTextContent(
+      'در حال بستن برنامه و تولید تحلیل… (تا ۹۰ ثانیه)',
+    );
+    expect(within(dialog).getByRole('button', { name: 'تأیید بستن' })).toBeDisabled();
+    for (const button of within(screen.getByRole('region', { name: 'اقدام‌ها' })).getAllByRole('button')) {
+      expect(button).toBeDisabled();
+    }
+
+    gate.release();
+    expect(await screen.findByText('برنامه بسته شد و تحلیل ذخیره شد')).toBeInTheDocument();
+  });
+
   it('shows 409 plan_not_started in the dialog', async () => {
     const { user } = setupPlanPage(
       { plan: { status: 'active', tasks: [TASK] } },
@@ -262,33 +289,89 @@ describe('PlanActions — completed', () => {
     const notice = await findNotice(EXISTED);
     expect(notice).toHaveTextContent(EMPTY_DRAFT);
     expect(notice).not.toHaveTextContent(NO_TASKS);
-    expect(notice).not.toHaveTextContent(EARLY_CLOSE);
   });
 
-  it('warns about the dates when the new draft follows an early-closed plan', async () => {
+  it('no longer warns about the draft length after an early close (the draft follows the planned length)', async () => {
     const { next, routes } = nextDraftRoutes();
     const { user } = setupPlanPage(
       { plan: { status: 'completed', tasks: [TASK], planned_end_date: '2026-10-30' } },
       {
         ...routes,
-        'POST /plans/5/generate-next': { status: 201, json: { ...next, already_existed: false } },
+        'POST /plans/5/generate-next': { status: 201, json: aNextPlan({ ...next, ai_status: 'skipped' }) },
       },
     );
     await user.click(await screen.findByRole('button', { name: 'ساخت پیش‌نویس برنامهٔ بعدی' }));
-    expect(await findNotice(CREATED)).toHaveTextContent(EARLY_CLOSE);
+    const notice = await findNotice(CREATED);
+    expect(notice).not.toHaveTextContent('طول این پیش‌نویس برابر اجرای واقعی');
   });
 
-  it('adds no dates warning when the previous plan ran to its end', async () => {
+  it.each([
+    ['ok', AI_OK, AI_FAILED],
+    ['failed', AI_FAILED, AI_OK],
+  ] as const)('adds the %s AI outcome to the created notice', async (aiStatus, shown, hidden) => {
     const { next, routes } = nextDraftRoutes();
     const { user } = setupPlanPage(
-      { plan: { status: 'completed', tasks: [TASK], planned_end_date: null } },
+      { plan: { status: 'completed', tasks: [TASK] } },
       {
         ...routes,
-        'POST /plans/5/generate-next': { status: 201, json: { ...next, already_existed: false } },
+        'POST /plans/5/generate-next': { status: 201, json: aNextPlan({ ...next, ai_status: aiStatus }) },
       },
     );
     await user.click(await screen.findByRole('button', { name: 'ساخت پیش‌نویس برنامهٔ بعدی' }));
-    expect(await findNotice(CREATED)).not.toHaveTextContent(EARLY_CLOSE);
+    const notice = await findNotice(CREATED);
+    expect(notice).toHaveTextContent(shown);
+    expect(notice).not.toHaveTextContent(hidden);
+  });
+
+  it('adds no AI outcome when the AI was skipped', async () => {
+    const { next, routes } = nextDraftRoutes();
+    const { user } = setupPlanPage(
+      { plan: { status: 'completed', tasks: [TASK] } },
+      {
+        ...routes,
+        'POST /plans/5/generate-next': { status: 201, json: aNextPlan({ ...next, ai_status: 'skipped' }) },
+      },
+    );
+    await user.click(await screen.findByRole('button', { name: 'ساخت پیش‌نویس برنامهٔ بعدی' }));
+    const notice = await findNotice(CREATED);
+    expect(notice).not.toHaveTextContent(AI_OK);
+    expect(notice).not.toHaveTextContent(AI_FAILED);
+  });
+
+  it('shows the pending text and disables every action while generate-next runs', async () => {
+    const { next, routes } = nextDraftRoutes();
+    const { user } = setupPlanPage(
+      { plan: { status: 'completed', tasks: [TASK] } },
+      {
+        ...routes,
+        'POST /plans/5/generate-next': { status: 201, json: aNextPlan({ ...next, ai_status: 'ok' }) },
+      },
+    );
+    const gate = holdRequests('POST /plans/5/generate-next');
+    await user.click(await screen.findByRole('button', { name: 'ساخت پیش‌نویس برنامهٔ بعدی' }));
+    const section = screen.getByRole('region', { name: 'اقدام‌ها' });
+    expect(await within(section).findByRole('status')).toHaveTextContent(
+      'در حال تولید پیشنهاد… (تا ۹۰ ثانیه)',
+    );
+    const buttons = within(section).getAllByRole('button');
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const button of buttons) expect(button).toBeDisabled();
+
+    gate.release();
+    expect(await findNotice(CREATED)).toBeInTheDocument();
+    expect(location()).toBe('/plans/9');
+  });
+
+  it('shows 429 rate_limited inline and re-enables the button', async () => {
+    const { user } = setupPlanPage(
+      { plan: { status: 'completed', tasks: [TASK] } },
+      { 'POST /plans/5/generate-next': apiError(429, 'rate_limited', { retry_after_seconds: 30 }) },
+    );
+    await user.click(await screen.findByRole('button', { name: 'ساخت پیش‌نویس برنامهٔ بعدی' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('تعداد درخواست‌ها زیاد است');
+    expect(location()).toBe('/plans/5');
+    expect(screen.getByRole('button', { name: 'ساخت پیش‌نویس برنامهٔ بعدی' })).toBeEnabled();
+    expect(screen.queryByText('در حال تولید پیشنهاد… (تا ۹۰ ثانیه)')).not.toBeInTheDocument();
   });
 
   it('shows 409 plan_not_latest inline', async () => {

@@ -9,6 +9,7 @@ import { useDocumentTitle } from '../../app/useDocumentTitle';
 import { useIdParam } from '../../app/useIdParam';
 import { QueryState } from '../../components/QueryState';
 import { RouteNotice } from '../../components/RouteNotice';
+import { CopyMessagePanel } from './CopyMessagePanel';
 import { PlanActions } from './PlanActions';
 import { PlanHeader } from './PlanHeader';
 import { TaskEditor } from './TaskEditor';
@@ -66,6 +67,7 @@ function PlanBody({ plan, student }: { plan: PlanDetail; student: StudentDetail 
     <>
       <PlanHeader plan={plan} canEdit={!archived} />
       <PlanActions plan={plan} archivedStudent={archived} />
+      {plan.status === 'active' && <CopyMessagePanel planId={plan.id} />}
       <p className="row-actions">
         <Link to={`/plans/${plan.id}/reports`}>گزارش‌های روزانه</Link>
         {plan.status === 'completed' && (
