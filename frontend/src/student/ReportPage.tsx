@@ -1,4 +1,212 @@
-// Placeholder: the real report form replaces this in Task 5.
+import { useQueryClient, useQuery } from '@tanstack/react-query';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { isApiError } from '../api/errors';
+import { getMyPlan, listMyReports, putMyReport, sqk } from '../api/student';
+import type { Report, ReportInput, StudentPlan } from '../api/types';
+import { STUDENT_APP_NAME, useDocumentTitle } from '../app/useDocumentTitle';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { FieldMessage, fieldProps } from '../components/FieldMessage';
+import { QueryState } from '../components/QueryState';
+import { formatJalali } from '../lib/jalali';
+import { STUDENT_HOME } from './paths';
+import { dayLabel, isReportable, reportFor } from './planView';
+import { ReportTaskFields } from './ReportTaskFields';
+import {
+  buildReportInput,
+  initialValues,
+  mapServerErrors,
+  type FieldValues,
+} from './reportForm';
+
+const HOME = { to: STUDENT_HOME, label: 'بازگشت به برنامه' };
+const GENERIC_TITLE = 'گزارش روزانه';
+
+function dayTitle(date: string, today: string): string {
+  const label = dayLabel(date, today);
+  const jalali = formatJalali(date, { weekday: true });
+  return `گزارش ${label === jalali ? jalali : `${label} — ${jalali}`}`;
+}
+
 export function ReportPage() {
-  return <h1>گزارش روزانه</h1>;
+  const { date = '' } = useParams();
+  const plan = useQuery({ queryKey: sqk.plan, queryFn: getMyPlan });
+  const reports = useQuery({ queryKey: sqk.reports, queryFn: listMyReports });
+
+  const noPlan = isApiError(plan.error, 'plan_not_active') && plan.error.status === 409;
+  const reportable = plan.data !== undefined && !noPlan && isReportable(plan.data, date);
+  const title = reportable && plan.data ? dayTitle(date, plan.data.today) : GENERIC_TITLE;
+  useDocumentTitle(title, STUDENT_APP_NAME);
+
+  return (
+    <>
+      <h1>{title}</h1>
+      {noPlan ? (
+        <p className="page-status">هنوز برنامهٔ فعالی برای شما ثبت نشده است.</p>
+      ) : (
+        <QueryState query={plan} home={HOME}>
+          {(p) =>
+            isReportable(p, date) ? (
+              <QueryState query={reports} home={HOME}>
+                {(list) => <ReportForm key={date} plan={p} reports={list} date={date} />}
+              </QueryState>
+            ) : (
+              <div className="page-status">
+                <p>برای این روز نمی‌توان گزارش ثبت کرد.</p>
+                <Link to={HOME.to}>{HOME.label}</Link>
+              </div>
+            )
+          }
+        </QueryState>
+      )}
+    </>
+  );
+}
+
+/**
+ * The form of one day. Its values are initialized once (the page keys it by date), so a background
+ * refetch of the plan or the reports never overwrites what the student has typed.
+ */
+function ReportForm({
+  plan,
+  reports,
+  date,
+}: {
+  plan: StudentPlan;
+  reports: Report[];
+  date: string;
+}) {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const existing = reportFor(reports, plan.plan.id, date);
+  const [values, setValues] = useState<FieldValues>(() => initialValues(plan.tasks, existing));
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [confirming, setConfirming] = useState<ReportInput | null>(null);
+  const sending = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [focusRequest, setFocusRequest] = useState(0);
+
+  useEffect(() => {
+    if (focusRequest === 0) return;
+    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [focusRequest]);
+
+  function change(key: string, value: string) {
+    setValues((prev) => ({ ...prev, [key]: value }));
+    setErrors((prev) => {
+      if (!(key in prev)) return prev;
+      const { [key]: _removed, ...rest } = prev;
+      return rest;
+    });
+  }
+
+  async function send(input: ReportInput) {
+    if (sending.current) return;
+    sending.current = true;
+    setPending(true);
+    setFormError(null);
+    setErrors({});
+    try {
+      await putMyReport(date, input);
+    } catch (err) {
+      const mapped = mapServerErrors(err, input);
+      setFocusRequest((n) => n + 1);
+      setErrors(mapped.fields);
+      setFormError(mapped.form);
+      if ((isApiError(err, 'plan_not_active') && err.status === 409) || hasDateError(err)) {
+        void queryClient.invalidateQueries({ queryKey: sqk.plan });
+      }
+      sending.current = false;
+      setPending(false);
+      return;
+    }
+    // Refetch before leaving so the today page and a reopened form never show the old numbers.
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: sqk.plan }),
+      queryClient.invalidateQueries({ queryKey: sqk.reports }),
+    ]);
+    navigate(STUDENT_HOME, { state: { notice: `گزارش ${formatJalali(date)} ثبت شد.` } });
+  }
+
+  function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (sending.current) return;
+    const { input, errors: found } = buildReportInput(plan.tasks, values);
+    setFormError(null);
+    if (input === undefined) {
+      setFocusRequest((n) => n + 1);
+      setErrors(found);
+      return;
+    }
+    setErrors({});
+    if (input.entries.length === 0 && input.note === null) {
+      setConfirming(input);
+      return;
+    }
+    void send(input);
+  }
+
+  function onConfirm() {
+    const input = confirming;
+    setConfirming(null);
+    if (input !== null) void send(input);
+  }
+
+  return (
+    <>
+      {existing !== undefined ? (
+        <p className="student-replace">
+          این روز قبلاً ثبت شده؛ با ذخیره، گزارش قبلی جایگزین می‌شود.
+        </p>
+      ) : null}
+      <form ref={formRef} className="form student-report-form" onSubmit={onSubmit} noValidate>
+        {plan.tasks.map((task) => (
+          <ReportTaskFields
+            key={task.id}
+            task={task}
+            values={values}
+            errors={errors}
+            readOnly={pending}
+            onChange={change}
+          />
+        ))}
+        <div className="field">
+          <label htmlFor="report-note">یادداشت (اختیاری)</label>
+          <textarea
+            {...fieldProps('report-note', errors.note)}
+            rows={3}
+            readOnly={pending}
+            value={values.note ?? ''}
+            onChange={(e) => change('note', e.target.value)}
+          />
+          <FieldMessage id="report-note" message={errors.note} />
+        </div>
+        {formError !== null ? (
+          <p className="alert" role="alert">
+            {formError}
+          </p>
+        ) : null}
+        <button type="submit" className="btn btn-primary" disabled={pending}>
+          {pending ? 'در حال ثبت…' : 'ثبت گزارش'}
+        </button>
+      </form>
+      <ConfirmDialog
+        open={confirming !== null}
+        title="ثبت روز بدون مطالعه"
+        confirmLabel="ثبت"
+        onConfirm={onConfirm}
+        onCancel={() => setConfirming(null)}
+      >
+        <p>هیچ مقداری وارد نشده است. این روز به‌عنوان روز بدون مطالعه ثبت شود؟</p>
+      </ConfirmDialog>
+    </>
+  );
+}
+
+function hasDateError(err: unknown): boolean {
+  if (!isApiError(err)) return false;
+  const fields = err.details.fields;
+  return typeof fields === 'object' && fields !== null && 'date' in fields;
 }

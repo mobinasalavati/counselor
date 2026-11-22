@@ -1,0 +1,73 @@
+import type { StudentPlanTask } from '../api/types';
+import { FieldMessage, fieldProps } from '../components/FieldMessage';
+import { formatNumber } from '../lib/format';
+import { UNIT_LABEL } from '../lib/labels';
+import { type FieldValues, fieldKey } from './reportForm';
+
+const COUNT_LABELS = [
+  ['correct', 'درست'],
+  ['wrong', 'غلط'],
+  ['blank', 'نزده'],
+] as const;
+
+/**
+ * The inputs of one task: a single amount for a study task, correct / wrong / blank for a test task.
+ * An empty input means "not reported"; the page turns that into an omitted entry.
+ */
+export function ReportTaskFields({
+  task,
+  values,
+  errors,
+  readOnly,
+  onChange,
+}: {
+  task: StudentPlanTask;
+  values: FieldValues;
+  errors: Record<string, string>;
+  readOnly: boolean;
+  onChange: (key: string, value: string) => void;
+}) {
+  const unit = UNIT_LABEL[task.unit];
+  const entryId = `report-${task.id}-entry`;
+  const entryError = errors[fieldKey(task.id, 'entry')];
+
+  function input(field: 'amount' | 'correct' | 'wrong' | 'blank', label: string, mode: 'decimal' | 'numeric') {
+    const key = fieldKey(task.id, field);
+    const id = `report-${task.id}-${field}`;
+    return (
+      <div className="field" key={field}>
+        <label htmlFor={id}>{label}</label>
+        <input
+          {...fieldProps(id, errors[key])}
+          type="text"
+          inputMode={mode}
+          autoComplete="off"
+          readOnly={readOnly}
+          value={values[key] ?? ''}
+          onChange={(e) => onChange(key, e.target.value)}
+        />
+        <FieldMessage id={id} message={errors[key]} />
+      </div>
+    );
+  }
+
+  return (
+    <fieldset
+      className="student-report-task"
+      aria-describedby={entryError ? `${entryId}-error` : undefined}
+    >
+      <legend>{`${task.subject_name} — ${task.title}`}</legend>
+      <p className="muted student-hint">
+        {`هدف: ${formatNumber(task.target_value)} ${unit} · تا امروز: ${formatNumber(task.done_so_far)}`}
+      </p>
+      {task.task_type === 'study' ? (
+        input('amount', `مقدار این روز (${unit})`, 'decimal')
+      ) : (
+        <div className="student-report-counts">
+          {COUNT_LABELS.map(([field, label]) => input(field, label, 'numeric'))}
+        </div>
+      )}
+      <FieldMessage id={entryId} message={entryError} />
+    </fieldset>
+  );
+}

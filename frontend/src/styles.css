@@ -1066,3 +1066,60 @@ a.btn {
     padding-block: 1.5rem;
   }
 }
+
+/* Student report form */
+.student-replace {
+  margin-block: 0 var(--gap);
+  padding-block: 0.6rem;
+  padding-inline: 0.75rem;
+  border-inline-start: 3px solid var(--primary);
+  background: var(--surface);
+}
+
+.student-report-form {
+  margin-block-start: var(--gap);
+}
+
+.student-report-task {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-inline-size: 0;
+  margin: 0;
+  padding: var(--gap);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.student-report-task legend {
+  padding-inline: 0.25rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.student-report-task .student-hint {
+  margin-block: 0;
+}
+
+.student-report-counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.student-main .student-report-form textarea {
+  min-block-size: 5rem;
+  resize: vertical;
+}
+
+.student-report-form .btn[type='submit'] {
+  inline-size: 100%;
+}
+
+@media (min-width: 40rem) {
+  .student-report-form .btn[type='submit'] {
+    inline-size: auto;
+    align-self: flex-start;
+  }
+}
