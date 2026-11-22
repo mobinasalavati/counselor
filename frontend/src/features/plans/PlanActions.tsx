@@ -11,6 +11,7 @@ import {
 } from '../../api/plans';
 import { qk } from '../../api/queryKeys';
 import type { Plan } from '../../api/types';
+import { useAiEnabled } from '../../auth/AuthProvider';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { invalidatePlan, planMutationKey } from './planUtils';
 
@@ -27,6 +28,9 @@ const AI_OK_NOTICE = 'هدف تسک‌های «پیشنهاد AI» را پیش �
 const AI_FAILED_NOTICE = 'پیشنهاد هوش مصنوعی در دسترس نبود؛ هدف‌ها از برنامهٔ قبلی کپی شدند.';
 const GENERATING_NEXT = 'در حال تولید پیشنهاد… (تا ۹۰ ثانیه)';
 const COMPLETING = 'در حال بستن برنامه و تولید تحلیل… (تا ۹۰ ثانیه)';
+// Without an AI provider both calls are quick and no analysis text is generated, so no 90-second wait.
+const GENERATING_NEXT_NO_AI = 'در حال تولید برنامهٔ بعدی…';
+const COMPLETING_NO_AI = 'در حال بستن برنامه…';
 
 type Dialog = 'replace' | 'cancel' | 'delete' | 'complete' | null;
 
@@ -38,6 +42,7 @@ type Dialog = 'replace' | 'cancel' | 'delete' | 'complete' | null;
 export function PlanActions({ plan, archivedStudent }: { plan: Plan; archivedStudent: boolean }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const aiEnabled = useAiEnabled();
   const [dialog, setDialog] = useState<Dialog>(null);
   const lock = useRef(false);
   const busy = useIsMutating({ mutationKey: planMutationKey(plan.id) }) > 0;
@@ -206,7 +211,7 @@ export function PlanActions({ plan, archivedStudent }: { plan: Plan; archivedStu
       )}
       {next.isPending && (
         <p className="muted" role="status">
-          {GENERATING_NEXT}
+          {aiEnabled ? GENERATING_NEXT : GENERATING_NEXT_NO_AI}
         </p>
       )}
       {inlineError && (
@@ -262,7 +267,7 @@ export function PlanActions({ plan, archivedStudent }: { plan: Plan; archivedStu
         <p>{COMPLETE_TEXT}</p>
         {complete.isPending && (
           <p className="muted" role="status">
-            {COMPLETING}
+            {aiEnabled ? COMPLETING : COMPLETING_NO_AI}
           </p>
         )}
       </ConfirmDialog>

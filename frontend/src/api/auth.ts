@@ -1,8 +1,9 @@
 import { apiRequest } from './client';
 import type { Counselor } from './types';
 
-export function login(email: string, password: string): Promise<Counselor> {
-  return apiRequest<Counselor>('POST', '/auth/login', { email, password });
+/** The login reply is the bare profile: only `GET /auth/me` carries `ai_enabled`. */
+export function login(email: string, password: string): Promise<Omit<Counselor, 'ai_enabled'>> {
+  return apiRequest<Omit<Counselor, 'ai_enabled'>>('POST', '/auth/login', { email, password });
 }
 
 export function logout(): Promise<void> {

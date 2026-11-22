@@ -27,6 +27,7 @@ type Deps struct {
 	Insights       *insights.Service  // nil disables regenerate-notes
 	Limits         *Limits            // nil = production limits
 	CookieSecure   bool               // SESSION_COOKIE_SECURE
+	AIEnabled      bool               // cfg.AIEnabled(): reported on GET /auth/me so the UI can hide AI-only controls
 }
 
 // NewRouter builds the engine. All API routes live under /api/v1 (spec §3-3).

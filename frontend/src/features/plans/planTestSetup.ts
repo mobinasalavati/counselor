@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { PlanDetail, StudentDetail, Subject } from '../../api/types';
+import type { Counselor, PlanDetail, StudentDetail, Subject } from '../../api/types';
 import { aCounselor, aPlan, aStudentDetail, aSubject } from '../../test/fixtures';
 import { mockApi } from '../../test/mockApi';
 import { renderApp } from '../../test/render';
@@ -24,13 +24,14 @@ export function setupPlanPage(
     plan?: Partial<PlanDetail>;
     student?: Partial<StudentDetail>;
     subjects?: Subject[];
+    counselor?: Partial<Counselor>;
     path?: string;
   } = {},
   extra: Parameters<typeof mockApi>[0] = {},
 ) {
   const state = { plan: aPlanDetail(opts.plan) };
   const api = mockApi({
-    'GET /auth/me': { json: aCounselor() },
+    'GET /auth/me': { json: aCounselor(opts.counselor) },
     'GET /plans/5': () => ({ json: state.plan }),
     'GET /students/4': {
       json: aStudentDetail({ id: 4, name: 'سارا احمدی', ...opts.student }),

@@ -158,6 +158,7 @@ func buildRouter(logger *slog.Logger, cfg config.Config, pool *pgxpool.Pool, aut
 		Analytics:      analytics.New(pool, analytics.Options{Location: cfg.Location, Trend: trend}),
 		Insights:       insightsSvc,
 		CookieSecure:   cfg.SessionCookieSecure,
+		AIEnabled:      cfg.AIEnabled(),
 		TrustedProxies: cfg.TrustedProxies,
 		AllowedOrigins: cfg.AllowedOrigins,
 	})

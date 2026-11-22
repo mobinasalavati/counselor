@@ -110,6 +110,36 @@ func TestLogin_DoesNotLogCredentialsOrSessionTokens(t *testing.T) {
 	}
 }
 
+func TestMe_ReportsAIEnabled(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		e := newAuthEnvWith(t, func(d *httpapi.Deps, _ *fakeClock) { d.AIEnabled = enabled })
+		e.seedCounselor("a@example.test")
+		token := e.loginCounselor("a@example.test")
+
+		rec := e.call(http.MethodGet, "/api/v1/auth/me", nil, withCookie("cs_session", token))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("ai_enabled=%v: status = %d: %s", enabled, rec.Code, rec.Body.String())
+		}
+		var me map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &me); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := me["ai_enabled"].(bool); !ok || got != enabled {
+			t.Errorf("me ai_enabled = %v (%T), want %v: %s", me["ai_enabled"], me["ai_enabled"], enabled, rec.Body.String())
+		}
+		for _, k := range []string{"id", "email", "name"} {
+			if _, ok := me[k]; !ok {
+				t.Errorf("me lacks %q: %s", k, rec.Body.String())
+			}
+		}
+		// The login response keeps its shape: the flag is a property of /auth/me only.
+		login := e.call(http.MethodPost, "/api/v1/auth/login", loginBody("a@example.test", testPassword), fromIP("198.51.100.9"))
+		if strings.Contains(login.Body.String(), "ai_enabled") {
+			t.Errorf("login must not carry ai_enabled: %s", login.Body.String())
+		}
+	}
+}
+
 func TestMe_RequiresValidSession(t *testing.T) {
 	e := newAuthEnv(t)
 	e.seedCounselor("a@example.test")

@@ -212,6 +212,30 @@ describe('PlanActions — active', () => {
     expect(await screen.findByText('برنامه بسته شد و تحلیل ذخیره شد')).toBeInTheDocument();
   });
 
+  it('drops the analysing and 90-second wording from the closing text when AI is off', async () => {
+    const { state, user } = setupPlanPage(
+      { plan: { status: 'active', tasks: [TASK] }, counselor: { ai_enabled: false } },
+      {
+        'GET /plans/5/analysis': { json: anAnalysis() },
+        'POST /plans/5/complete': () => {
+          state.plan = { ...state.plan, status: 'completed' };
+          return { json: { plan: state.plan, analysis: anAnalysis() } };
+        },
+      },
+    );
+    const gate = holdRequests('POST /plans/5/complete');
+    await user.click(await screen.findByRole('button', { name: 'بستن برنامه و ساخت تحلیل' }));
+    const dialog = await screen.findByRole('dialog', { name: 'بستن برنامه' });
+    await user.click(within(dialog).getByRole('button', { name: 'تأیید بستن' }));
+    const status = await within(dialog).findByRole('status');
+    expect(status).toHaveTextContent('در حال بستن برنامه…');
+    expect(status).not.toHaveTextContent('۹۰');
+    expect(status).not.toHaveTextContent('تولید تحلیل');
+
+    gate.release();
+    expect(await screen.findByText('برنامه بسته شد و تحلیل ذخیره شد')).toBeInTheDocument();
+  });
+
   it('shows 409 plan_not_started in the dialog', async () => {
     const { user } = setupPlanPage(
       { plan: { status: 'active', tasks: [TASK] } },
@@ -360,6 +384,27 @@ describe('PlanActions — completed', () => {
     gate.release();
     expect(await findNotice(CREATED)).toBeInTheDocument();
     expect(location()).toBe('/plans/9');
+  });
+
+  it('drops the 90-second wording from the generate-next pending text when AI is off', async () => {
+    const { next, routes } = nextDraftRoutes();
+    const { user } = setupPlanPage(
+      { plan: { status: 'completed', tasks: [TASK] }, counselor: { ai_enabled: false } },
+      {
+        ...routes,
+        'POST /plans/5/generate-next': { status: 201, json: aNextPlan({ ...next, ai_status: 'skipped' }) },
+      },
+    );
+    const gate = holdRequests('POST /plans/5/generate-next');
+    await user.click(await screen.findByRole('button', { name: 'ساخت پیش‌نویس برنامهٔ بعدی' }));
+    const section = screen.getByRole('region', { name: 'اقدام‌ها' });
+    const status = await within(section).findByRole('status');
+    expect(status).toHaveTextContent('در حال تولید برنامهٔ بعدی…');
+    expect(status).not.toHaveTextContent('۹۰');
+    expect(screen.queryByText('در حال تولید پیشنهاد… (تا ۹۰ ثانیه)')).not.toBeInTheDocument();
+
+    gate.release();
+    expect(await findNotice(CREATED)).toBeInTheDocument();
   });
 
   it('shows 429 rate_limited inline and re-enables the button', async () => {

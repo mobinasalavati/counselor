@@ -20,6 +20,8 @@ export interface Counselor {
   id: number;
   email: string;
   name: string;
+  /** Whether the server has an AI provider configured; sent by `GET /auth/me` (not by the login reply). */
+  ai_enabled: boolean;
 }
 
 export interface Student {

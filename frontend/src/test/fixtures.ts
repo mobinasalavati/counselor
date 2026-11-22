@@ -79,7 +79,7 @@ export function aStudentPlan(over: Partial<StudentPlan> = {}): StudentPlan {
 }
 
 export function aCounselor(over: Partial<Counselor> = {}): Counselor {
-  return { id: 1, email: 'maryam@example.com', name: 'مریم کریمی', ...over };
+  return { id: 1, email: 'maryam@example.com', name: 'مریم کریمی', ai_enabled: true, ...over };
 }
 
 export function aStudent(over: Partial<Student> = {}): Student {

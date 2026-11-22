@@ -190,6 +190,45 @@ func seedID(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) int64 {
 	return id
 }
 
+// GET /auth/me reports the AI capability the server was configured with (a non-empty AI_API_KEY); the counselor
+// UI hides its AI-only controls from that flag, so buildRouter must hand cfg.AIEnabled() to the router.
+func TestBuildRouter_MeReportsAIEnabled(t *testing.T) {
+	loc, err := time.LoadLocation("Asia/Tehran")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"", "test-key"} {
+		pool := testdb.New(t)
+		authSvc, err := auth.New(pool, auth.Options{BcryptCost: bcrypt.MinCost})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := config.Config{Location: loc, ReportBackfillDays: 7, TrendMinAttempted: 20, TrendDeltaThreshold: 10,
+			AIAPIKey: key, AIBaseURL: "http://127.0.0.1:1", AIModel: "m", AITimeout: time.Second}
+		engine := buildRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), cfg, pool, authSvc)
+		if _, err := authSvc.CreateCounselor(context.Background(), "me@example.test", "Counselor", "a-long-password"); err != nil {
+			t.Fatal(err)
+		}
+		session, _, err := authSvc.LoginCounselor(context.Background(), "me@example.test", "a-long-password")
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+		req.AddCookie(&http.Cookie{Name: httpapi.CounselorCookie, Value: session})
+		engine.ServeHTTP(rec, req)
+		var body struct {
+			AIEnabled *bool `json:"ai_enabled"`
+		}
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &body) != nil || body.AIEnabled == nil {
+			t.Fatalf("me = %d %s", rec.Code, rec.Body)
+		}
+		if *body.AIEnabled != (key != "") {
+			t.Errorf("AI_API_KEY %q: ai_enabled = %v, want %v", key, *body.AIEnabled, key != "")
+		}
+	}
+}
+
 // The AI services are wired only when AI_API_KEY is set: then completing a plan runs the notes against
 // the configured provider and stores them; without a key the analysis is 'skipped' and regenerate-notes
 // answers 503. Both halves go through buildRouter, the single wiring point.

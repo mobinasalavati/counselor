@@ -16,6 +16,8 @@ type authAPI struct {
 	svc    *auth.Service
 	limits *Limits
 	secure bool
+	// aiEnabled mirrors Deps.AIEnabled and is only reported by me.
+	aiEnabled bool
 }
 
 type loginRequest struct {
@@ -83,9 +85,13 @@ func (a *authAPI) logout(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// me implements GET /api/v1/auth/me.
+// me implements GET /api/v1/auth/me. Besides the profile it reports ai_enabled (the deployment's AI
+// capability) so the counselor UI can hide AI-only controls when no provider is configured. The login
+// response deliberately stays the plain profile.
 func (a *authAPI) me(c *gin.Context) {
-	c.JSON(http.StatusOK, counselorJSON(CounselorFrom(c)))
+	body := counselorJSON(CounselorFrom(c))
+	body["ai_enabled"] = a.aiEnabled
+	c.JSON(http.StatusOK, body)
 }
 
 func counselorJSON(cn auth.Counselor) gin.H {

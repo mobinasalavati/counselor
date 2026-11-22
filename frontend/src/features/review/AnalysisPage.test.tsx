@@ -1,9 +1,8 @@
-import { QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
-import type { PlanAnalysis, PlanDetail, SubjectAnalysis } from '../../api/types';
-import { createQueryClient } from '../../app/queryClient';
+import type { Counselor, PlanAnalysis, PlanDetail, SubjectAnalysis } from '../../api/types';
+import { AppProviders } from '../../app/AppProviders';
 import { AnalysisPage } from './AnalysisPage';
 import { aCounselor, aPlan, anAnalysis } from '../../test/fixtures';
 import { apiError, mockApi } from '../../test/mockApi';
@@ -40,13 +39,14 @@ function setup(
   analysis: Partial<PlanAnalysis> = {},
   opts: {
     plan?: Partial<PlanDetail>;
+    counselor?: Partial<Counselor>;
     analysisReply?: ReturnType<typeof apiError>;
     extra?: Parameters<typeof mockApi>[0];
   } = {},
 ) {
   const api = mockApi({
     ...opts.extra,
-    'GET /auth/me': { json: aCounselor() },
+    'GET /auth/me': { json: aCounselor(opts.counselor) },
     'GET /plans/5': { json: completedPlan(opts.plan) },
     'GET /plans/5/analysis': opts.analysisReply ?? {
       json: anAnalysis({
@@ -198,11 +198,13 @@ describe('AnalysisPage', () => {
 
   it('shows the closing notice from the location state once', async () => {
     mockApi({
+      'GET /auth/me': { json: aCounselor() },
       'GET /plans/5': { json: completedPlan() },
       'GET /plans/5/analysis': { json: anAnalysis({ subjects: [MATH] }) },
     });
+    // The page reads the AI capability from the session, so it renders under the auth provider.
     render(
-      <QueryClientProvider client={createQueryClient()}>
+      <AppProviders>
         <MemoryRouter
           initialEntries={[
             { pathname: '/plans/5/analysis', state: { notice: 'برنامه بسته شد و تحلیل ذخیره شد' } },
@@ -212,7 +214,7 @@ describe('AnalysisPage', () => {
             <Route path="/plans/:planId/analysis" element={<AnalysisPage />} />
           </Routes>
         </MemoryRouter>
-      </QueryClientProvider>,
+      </AppProviders>,
     );
     const notice = await screen.findByText('برنامه بسته شد و تحلیل ذخیره شد');
     expect(notice).toHaveClass('notice');
@@ -267,6 +269,45 @@ describe('AnalysisPage qualitative section', () => {
     expect(await screen.findByText('تحلیل کیفی ساخته نشده است')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: BUILD })).toBeEnabled();
     expect(screen.queryByRole('button', { name: RETRY })).not.toBeInTheDocument();
+  });
+
+  it('says the AI service is off and offers no generate button when the server has no AI configured', async () => {
+    const { api } = setup(
+      { ai_status: 'skipped', ai_summary: null },
+      { counselor: { ai_enabled: false } },
+    );
+    const line = await screen.findByText('تحلیل کیفی خاموش است؛ سرویس هوش مصنوعی تنظیم نشده.');
+    expect(line).toHaveClass('muted');
+    expect(mainButtons()).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: BUILD })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: RETRY })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'تولید دوباره' })).not.toBeInTheDocument();
+    expect(screen.queryByText('تحلیل کیفی ساخته نشده است')).not.toBeInTheDocument();
+    // The flag comes from the session already loaded: no extra request.
+    expect(api.calls.filter((c) => c.path === '/auth/me')).toHaveLength(1);
+    expect(api.unmatched).toEqual([]);
+  });
+
+  it('hides the retry button after a failure without a summary when AI is off', async () => {
+    setup({ ai_status: 'failed', ai_summary: null }, { counselor: { ai_enabled: false } });
+    expect(
+      await screen.findByText('تحلیل کیفی خاموش است؛ سرویس هوش مصنوعی تنظیم نشده.'),
+    ).toBeInTheDocument();
+    expect(mainButtons()).toHaveLength(0);
+  });
+
+  it('keeps showing a stored summary when AI is off', async () => {
+    setup({ ai_status: 'ok', ai_summary: 'خلاصهٔ ذخیره‌شده' }, { counselor: { ai_enabled: false } });
+    expect(await screen.findByText('خلاصهٔ ذخیره‌شده')).toBeInTheDocument();
+    expect(mainButtons()).toHaveLength(0);
+  });
+
+  it('keeps the not-stored line when the analysis was not stored and AI is off', async () => {
+    setup({ stored: false, ai_status: null, ai_summary: null }, { counselor: { ai_enabled: false } });
+    expect(
+      await screen.findByText('این تحلیل هنگام بستن ذخیره نشده است و تحلیل کیفی برایش ساخته نمی‌شود.'),
+    ).toBeInTheDocument();
+    expect(mainButtons()).toHaveLength(0);
   });
 
   it('shows a muted line and no button when the analysis was not stored', async () => {

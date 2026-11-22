@@ -67,7 +67,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [queryClient]);
 
   const signIn = useCallback(async (email: string, password: string) => {
-    const counselor = await login(email, password);
+    await login(email, password);
+    // The login reply is the bare profile; `/auth/me` is the one place that also says whether AI is
+    // configured, so the session is always built from it (the session cookie is already set).
+    const counselor = await me();
     setSession({ status: 'authenticated', counselor });
   }, []);
 
@@ -99,4 +102,13 @@ export function useAuth(): AuthValue {
   const value = useContext(AuthContext);
   if (value === null) throw new Error('useAuth must be used inside AuthProvider');
   return value;
+}
+
+/**
+ * Whether the server has an AI provider configured (`ai_enabled` of the session profile, so no extra
+ * request). Counselor pages only render once signed in; the default keeps the controls if that ever
+ * were not so.
+ */
+export function useAiEnabled(): boolean {
+  return useAuth().counselor?.ai_enabled ?? true;
 }

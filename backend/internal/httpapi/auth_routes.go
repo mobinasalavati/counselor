@@ -7,7 +7,7 @@ import "github.com/gin-gonic/gin"
 // Deps.Reporting is set). It is only called when Deps.Auth is set, so health-only routers (and their
 // tests) need no database.
 func registerAuthRoutes(r *gin.Engine, v1 *gin.RouterGroup, d Deps, limits *Limits) {
-	api := &authAPI{logger: d.Logger, svc: d.Auth, limits: limits, secure: d.CookieSecure}
+	api := &authAPI{logger: d.Logger, svc: d.Auth, limits: limits, secure: d.CookieSecure, aiEnabled: d.AIEnabled}
 	requireCounselor := RequireCounselor(d.Auth, limits, d.Logger)
 	requireStudent := RequireStudent(d.Auth, limits, d.Logger)
 
