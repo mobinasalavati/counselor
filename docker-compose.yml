@@ -125,6 +125,67 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # Nightly off-site backup (pg_dump -> restic). Opt-in: `docker compose --profile backup up -d`.
+  # The repository is whatever RESTIC_REPOSITORY names (S3-compatible, B2, an rclone remote e.g. SFTP, local path);
+  # rclone config / SSH keys go in ./backup/secrets (gitignored), mounted read-only.
+  backup:
+    build:
+      context: .
+      dockerfile: backup/Dockerfile
+    image: konkoor-backup:prod
+    profiles: [backup]
+    restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+      RESTIC_REPOSITORY: ${RESTIC_REPOSITORY:-}
+      RESTIC_PASSWORD: ${RESTIC_PASSWORD:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-}
+      B2_ACCOUNT_ID: ${B2_ACCOUNT_ID:-}
+      B2_ACCOUNT_KEY: ${B2_ACCOUNT_KEY:-}
+      RCLONE_CONFIG: /secrets/rclone.conf
+      BACKUP_ON_START: ${BACKUP_ON_START:-true}
+    volumes:
+      - backup_state:/state
+      - ./backup/secrets:/secrets:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run
+    cap_drop:
+      - ALL
+    cap_add:
+      # busybox crond resets the job's groups (setgroups) even when the job runs as root; without it every
+      # job fails with "can't set groups". Nothing else is needed (verified with cap_drop ALL + SETGID only).
+      - SETGID
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck.sh"]
+      interval: 5m
+      timeout: 10s
+      retries: 2
+      start_period: 10m
+      start_interval: 5s
+    networks:
+      - edge
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 networks:
   edge:
     ipam:
@@ -133,3 +194,4 @@ networks:
 
 volumes:
   pgdata:
+  backup_state:

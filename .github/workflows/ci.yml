@@ -82,6 +82,8 @@ jobs:
       - run: docker compose -f docker-compose.dev.yml config -q
       - run: docker compose up -d --build --wait
       - run: bash scripts/smoke.sh
+      # backup round trip into a throwaway restic repository, plus the silent-failure case (wrong PGPASSWORD)
+      - run: bash scripts/backup-drill.sh
       - name: neither nginx nor the backend logs the student token
         run: |
           # The smoke sent the token below (steps 7 and 9) and well-formed tokens p000...0NA (step 14).

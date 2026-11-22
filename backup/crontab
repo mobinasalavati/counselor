@@ -1,0 +1,2 @@
+# Busybox crond, local time = TZ (Asia/Tehran). Output goes to the container log (PID 1 is crond).
+0 3 * * * /usr/local/bin/backup.sh >/proc/1/fd/1 2>/proc/1/fd/2

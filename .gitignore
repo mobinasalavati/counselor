@@ -5,3 +5,6 @@ frontend/dist/
 *.log
 .env.*
 !.env.example
+
+# Backup secrets (rclone config, SFTP keys) mounted read-only into the backup container
+backup/secrets/
