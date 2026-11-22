@@ -3,9 +3,11 @@ import { type RenderResult, render } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
+import { vi } from 'vitest';
 import { AppProviders } from '../app/AppProviders';
 import { AppRoutes } from '../app/AppRoutes';
 import { createQueryClient } from '../app/queryClient';
+import { StudentApp } from '../student/StudentApp';
 
 /** Same defaults as the app, but a failed query is never retried so a test fails fast. */
 function testQueryClient(): QueryClient {
@@ -36,6 +38,29 @@ export function renderApp(path: string): {
         <AppRoutes />
         <LocationProbe />
       </AppProviders>
+    </MemoryRouter>,
+  );
+  return { user, queryClient };
+}
+
+/**
+ * The whole student app (fresh providers) in a MemoryRouter at `path`. The `user` advances fake timers
+ * (when a test installed them) so a click does not hang on user-event's inter-action delay.
+ */
+export function renderStudentApp(path: string): {
+  user: UserEvent;
+  queryClient: QueryClient;
+} {
+  const queryClient = testQueryClient();
+  const user = userEvent.setup({
+    advanceTimers: (ms) => {
+      if (vi.isFakeTimers()) vi.advanceTimersByTime(ms);
+    },
+  });
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <StudentApp queryClient={queryClient} />
+      <LocationProbe />
     </MemoryRouter>,
   );
   return { user, queryClient };

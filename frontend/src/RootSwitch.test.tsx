@@ -6,14 +6,14 @@ import { apiError, mockApi } from './test/mockApi';
 
 describe('RootSwitch', () => {
   it('renders the student app for an access link without asking for the counselor session', async () => {
-    const api = mockApi({});
+    const api = mockApi({ 'GET /s/me': apiError(401, 'unauthenticated') });
     render(
       <MemoryRouter initialEntries={[`/s/${'A'.repeat(43)}`]}>
         <RootSwitch />
       </MemoryRouter>,
     );
     expect(
-      await screen.findByRole('heading', { name: 'ورود دانش‌آموز' }),
+      await screen.findByRole('heading', { name: 'ورود به برنامهٔ مطالعه' }),
     ).toBeInTheDocument();
     expect(api.calls.some((c) => c.path === '/auth/me')).toBe(false);
   });

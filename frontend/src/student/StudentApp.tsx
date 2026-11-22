@@ -1,6 +1,36 @@
-import type { QueryClient } from '@tanstack/react-query';
+import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useState } from 'react';
+import { Route, Routes } from 'react-router';
+import { createQueryClient } from '../app/queryClient';
+import { PinPage } from './PinPage';
+import { ReportPage } from './ReportPage';
+import { RequireStudentSession } from './RequireStudentSession';
+import { StudentLayout } from './StudentLayout';
+import { StudentNotFound } from './StudentNotFound';
+import { StudentSessionProvider } from './StudentSession';
+import { TodayPage } from './TodayPage';
 
-// Placeholder: the real student app replaces this in Task 3.
-export function StudentApp(_props: { queryClient?: QueryClient }) {
-  return <h1>ورود دانش‌آموز</h1>;
+export function StudentApp({ queryClient }: { queryClient?: QueryClient }) {
+  const [ownClient] = useState(createQueryClient);
+  return (
+    <QueryClientProvider client={queryClient ?? ownClient}>
+      <StudentSessionProvider>
+        <Routes>
+          <Route path="/s/:token" element={<PinPage />} />
+          <Route
+            path="/me"
+            element={
+              <RequireStudentSession>
+                <StudentLayout />
+              </RequireStudentSession>
+            }
+          >
+            <Route index element={<TodayPage />} />
+            <Route path="report/:date" element={<ReportPage />} />
+          </Route>
+          <Route path="*" element={<StudentNotFound />} />
+        </Routes>
+      </StudentSessionProvider>
+    </QueryClientProvider>
+  );
 }

@@ -863,3 +863,109 @@ a.btn {
 .chart-key-score {
   border-block-start: 3px dashed #8a4b00;
 }
+
+/* Student app: written for a 360px screen first, widened from 40rem. */
+.student-layout {
+  min-block-size: 100vh;
+}
+
+.student-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding-block: 0.5rem;
+  padding-inline: var(--gap);
+  background: var(--surface);
+  border-block-end: 1px solid var(--border);
+}
+
+.student-brand {
+  flex: 1 1 100%;
+  font-weight: 700;
+}
+
+.student-name {
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.student-logout,
+.student-main .btn {
+  min-block-size: 2.75rem;
+}
+
+.student-main {
+  max-inline-size: 40rem;
+  margin-inline: auto;
+  padding-block: 1rem;
+  padding-inline: var(--gap);
+}
+
+.student-main:focus {
+  outline: none;
+}
+
+.student-narrow {
+  max-inline-size: 26rem;
+  padding-block: 2rem;
+}
+
+.student-main .field input,
+.student-main .field select,
+.student-main .field textarea {
+  min-block-size: 2.75rem;
+  font-size: 1rem;
+}
+
+.student-pin-input {
+  letter-spacing: 0.35em;
+  text-align: center;
+}
+
+.student-hint {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.student-lock {
+  margin: 0;
+  font-weight: 700;
+}
+
+.student-resume {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-block-end: var(--gap);
+  padding: var(--gap);
+  background: var(--yellow);
+  color: var(--yellow-ink);
+  border-radius: var(--radius);
+}
+
+.student-resume p {
+  margin: 0;
+}
+
+.student-resume .btn {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+@media (min-width: 40rem) {
+  .student-brand {
+    flex: 0 0 auto;
+  }
+
+  .student-header {
+    padding-inline: 1.5rem;
+  }
+
+  .student-main {
+    padding-block: 1.5rem;
+  }
+}
