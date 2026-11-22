@@ -6,6 +6,8 @@ import { isApiError, errorMessage } from '../api/errors';
 const NOT_FOUND =
   'موردی پیدا نشد؛ ممکن است حذف شده باشد یا به شما تعلق نداشته باشد.';
 
+const DEFAULT_HOME = { to: '/', label: 'بازگشت به داشبورد' };
+
 /**
  * The loading, not-found, error and empty branches of a query; renders `children(data)` otherwise.
  * An error with no data replaces the page; an error with data (a failed refetch) keeps the data and
@@ -15,11 +17,14 @@ export function QueryState<T>({
   query,
   isEmpty,
   emptyText = 'موردی برای نمایش وجود ندارد.',
+  home = DEFAULT_HOME,
   children,
 }: {
   query: UseQueryResult<T>;
   isEmpty?: (data: T) => boolean;
   emptyText?: string;
+  /** Where the 404 notice links to. */
+  home?: { to: string; label: string };
   children: (data: T) => ReactNode;
 }) {
   if (query.isPending) {
@@ -35,7 +40,7 @@ export function QueryState<T>({
       return (
         <div className="page-status">
           <p>{NOT_FOUND}</p>
-          <Link to="/">بازگشت به داشبورد</Link>
+          <Link to={home.to}>{home.label}</Link>
         </div>
       );
     }

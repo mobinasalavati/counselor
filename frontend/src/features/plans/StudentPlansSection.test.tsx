@@ -117,6 +117,7 @@ describe('StudentPlansSection', () => {
       {
         method: 'POST',
         path: '/students/4/plans',
+        url: '/api/v1/students/4/plans',
         body: { start_date: start, end_date: end },
       },
     ]);

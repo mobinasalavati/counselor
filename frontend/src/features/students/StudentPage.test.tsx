@@ -86,6 +86,7 @@ describe('StudentPage', () => {
       {
         method: 'PATCH',
         path: '/students/4',
+        url: '/api/v1/students/4',
         body: { name: 'سارا محمدی', exam_date: null },
       },
     ]);
@@ -154,7 +155,7 @@ describe('StudentPage', () => {
     await user.click(within(confirm).getByRole('button', { name: 'تأیید و ساخت PIN' }));
     const secret = await screen.findByRole('dialog', { name: 'PIN جدید دانش‌آموز' });
     expect(within(secret).getByText('7391')).toBeInTheDocument();
-    expect(posts(api)).toEqual([{ method: 'POST', path: '/students/4/pin', body: {} }]);
+    expect(posts(api)).toEqual([{ method: 'POST', path: '/students/4/pin', url: '/api/v1/students/4/pin', body: {} }]);
     const cached = JSON.stringify([
       queryClient.getQueryCache().getAll().map((q) => q.state.data),
       queryClient.getMutationCache().getAll().map((m) => m.state),
@@ -216,7 +217,7 @@ describe('StudentPage', () => {
     await user.click(screen.getByRole('button', { name: 'تعیین PIN' }));
     expect(await screen.findByText('PIN تغییر کرد')).toBeInTheDocument();
     expect(posts(api)).toEqual([
-      { method: 'POST', path: '/students/4/pin', body: { pin: '1234' } },
+      { method: 'POST', path: '/students/4/pin', url: '/api/v1/students/4/pin', body: { pin: '1234' } },
     ]);
     // The typed PIN is not kept in the field, nor anywhere else.
     expect(input).toHaveValue('');
@@ -266,7 +267,7 @@ describe('StudentPage', () => {
     expect(screen.queryByText(`http://localhost:3000/s/${OLD_TOKEN}`)).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(posts(api)).toEqual([
-      { method: 'POST', path: '/students/4/regenerate-token', body: undefined },
+      { method: 'POST', path: '/students/4/regenerate-token', url: '/api/v1/students/4/regenerate-token', body: undefined },
     ]);
   });
 
@@ -320,7 +321,7 @@ describe('StudentPage', () => {
     await user.click(within(dialog).getByRole('button', { name: 'تأیید بایگانی' }));
 
     expect(await screen.findByText('بایگانی‌شده')).toBeInTheDocument();
-    expect(posts(api)).toEqual([{ method: 'POST', path: '/students/4/archive', body: undefined }]);
+    expect(posts(api)).toEqual([{ method: 'POST', path: '/students/4/archive', url: '/api/v1/students/4/archive', body: undefined }]);
     expect(screen.queryByRole('button', { name: 'ویرایش' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'PIN تصادفی جدید' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'تعیین PIN' })).not.toBeInTheDocument();

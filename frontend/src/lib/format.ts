@@ -33,3 +33,13 @@ export function formatPct(n: number | null): string {
 export function formatCount(n: number): string {
   return formatNumber(Math.round(n), 0);
 }
+
+/** A wait in Persian: rounds up to whole seconds, then «m دقیقه و s ثانیه» (zero parts omitted). */
+export function formatDuration(seconds: number): string {
+  const total = Math.max(0, Math.ceil(seconds));
+  const minutes = Math.floor(total / 60);
+  const secs = total % 60;
+  if (minutes === 0) return `${toFaDigits(String(secs))} ثانیه`;
+  if (secs === 0) return `${toFaDigits(String(minutes))} دقیقه`;
+  return `${toFaDigits(String(minutes))} دقیقه و ${toFaDigits(String(secs))} ثانیه`;
+}

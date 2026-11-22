@@ -7,16 +7,18 @@ const API_PREFIX = '/api/v1';
 
 /**
  * Stubs `fetch` with canned replies. Route keys are `'GET /dashboard'` (path after `/api/v1`, no query
- * string). `calls` records every request with its path (query string included) and parsed JSON body.
+ * string; a path outside `/api/v1`, like `/s/logout`, keeps its full pathname). `calls` records every
+ * request with its path (query string included), its `url` (pathname + search before the `/api/v1`
+ * stripping, to tell `/s/logout` from `/api/v1/s/logout`) and parsed JSON body.
  * A request no route matches rejects with `Error('unmocked: <METHOD> <path>')`, is listed in `unmatched`
  * and is logged with `console.error` (apiRequest turns the rejection into a `network_error`, which
  * would otherwise hide the missing route).
  */
 export function mockApi(routes: Record<string, RouteValue>): {
-  calls: Array<{ method: string; path: string; body: unknown }>;
+  calls: Array<{ method: string; path: string; url: string; body: unknown }>;
   unmatched: string[];
 } {
-  const calls: Array<{ method: string; path: string; body: unknown }> = [];
+  const calls: Array<{ method: string; path: string; url: string; body: unknown }> = [];
   const unmatched: string[] = [];
   vi.stubGlobal(
     'fetch',
@@ -28,7 +30,12 @@ export function mockApi(routes: Record<string, RouteValue>): {
         : url.pathname;
       const body =
         typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
-      calls.push({ method, path: path + url.search, body });
+      calls.push({
+        method,
+        path: path + url.search,
+        url: url.pathname + url.search,
+        body,
+      });
       const route = routes[`${method} ${path}`];
       if (route === undefined) {
         const message = `unmocked: ${method} ${path}`;

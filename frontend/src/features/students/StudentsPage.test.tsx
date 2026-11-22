@@ -170,6 +170,7 @@ describe('NewStudentPage', () => {
       {
         method: 'POST',
         path: '/students',
+        url: '/api/v1/students',
         body: {
           name: 'سارا احمدی',
           track: 'ریاضی',

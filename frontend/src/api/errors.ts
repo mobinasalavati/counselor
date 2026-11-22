@@ -51,6 +51,17 @@ const FIELD_REASONS: Record<string, string> = {
   too_many: 'تعداد موارد بیش از حد مجاز است',
   invalid_json: 'داده‌های ارسالی نامعتبر است',
   must_be_4_digits: 'PIN باید ۴ رقم باشد',
+  in_the_future: 'تاریخ آینده مجاز نیست',
+  too_old: 'مهلت ثبت گزارش این روز گذشته است',
+  outside_plan_range: 'این روز بیرون از بازهٔ برنامه است',
+  unknown_task: 'این تسک در برنامهٔ فعال شما نیست',
+  invalid_number: 'عدد نامعتبر است (نامنفی، حداکثر دو رقم اعشار)',
+  invalid_count: 'باید عدد صحیح بین ۰ و ۱٬۰۰۰٬۰۰۰ باشد',
+  mixed_shape: 'مقادیر با نوع تسک سازگار نیست',
+  shape_mismatch: 'مقادیر با نوع تسک سازگار نیست',
+  empty_entry: 'مقداری وارد نشده است',
+  after_to: 'تاریخ شروع بعد از تاریخ پایان است',
+  range_too_large: 'بازهٔ تاریخ بیش از حد بزرگ است',
 };
 
 const FALLBACK_REASON = 'مقدار نامعتبر است';

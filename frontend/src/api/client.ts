@@ -47,16 +47,34 @@ function unexpected(status: number): ApiError {
   return new ApiError(status, 'unexpected_response', 'unexpected_response');
 }
 
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
 /**
  * Calls the JSON API (`path` is relative to `/api/v1`). Resolves the parsed body (`undefined` for an
  * empty one, e.g. 204) and rejects with an ApiError for every failure, including a network error
  * (status 0) and a response that is not the documented JSON shape.
  */
-export async function apiRequest<T>(
-  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+export function apiRequest<T>(
+  method: HttpMethod,
   path: string,
   body?: unknown,
 ): Promise<T> {
+  return send<T>(method, `${BASE}${path}`, body);
+}
+
+/**
+ * Like `apiRequest`, but `path` is used as is (no `/api/v1` prefix): for the student routes under `/s/`
+ * that the backend serves outside the API prefix.
+ */
+export function rootRequest<T>(
+  method: HttpMethod,
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  return send<T>(method, path, body);
+}
+
+async function send<T>(method: HttpMethod, url: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   const init: RequestInit = { method, credentials: 'same-origin', headers };
   if (body !== undefined) {
@@ -67,7 +85,7 @@ export async function apiRequest<T>(
   let res: Response;
   let text: string;
   try {
-    res = await fetch(`${BASE}${path}`, init);
+    res = await fetch(url, init);
     text = await res.text();
   } catch {
     throw new ApiError(0, 'network_error', 'network_error');

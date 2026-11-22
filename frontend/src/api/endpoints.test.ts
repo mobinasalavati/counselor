@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { aPlan, aStudent, aStudentDetail, aSubject, aTaskProgress, anAnalysis, aDashboardCard, aReport } from '../test/fixtures';
+import { ACCESS_TOKEN, aPlan, aStudent, aStudentDetail, aStudentPlan, aStudentProfile, aSubject, aTaskProgress, anAnalysis, aDashboardCard, aReport } from '../test/fixtures';
+import { getMyPlan, getStudentMe, listMyReports, putMyReport, sqk, studentLogout, verifyPin } from './student';
 import { mockApi } from '../test/mockApi';
 import { getAnalysis, getDashboard, getPlanReports, getSubjectHistory } from './analytics';
 import { login, logout, me } from './auth';
@@ -104,7 +105,48 @@ describe('endpoints', () => {
   it.each(rows)('$name', async ({ call, route, path, body, reply, result }) => {
     const { calls } = mockApi({ [route]: reply });
     await expect(call()).resolves.toEqual(result);
-    expect(calls).toEqual([{ method: route.split(' ')[0], path, body }]);
+    expect(calls).toEqual([
+      { method: route.split(' ')[0], path, body, url: `/api/v1${path}` },
+    ]);
+  });
+});
+
+const studentRows: Array<{
+  name: string;
+  call: () => Promise<unknown>;
+  route: string;
+  method: string;
+  url: string;
+  body: unknown;
+  reply: { status?: number; json?: unknown };
+  result: unknown;
+}> = [
+  { name: 'verifyPin', call: () => verifyPin(ACCESS_TOKEN, '1234'), route: `POST /s/${ACCESS_TOKEN}/verify-pin`, method: 'POST', url: `/s/${ACCESS_TOKEN}/verify-pin`, body: { pin: '1234' }, reply: { status: 204 }, result: undefined },
+  { name: 'studentLogout', call: () => studentLogout(), route: 'POST /s/logout', method: 'POST', url: '/s/logout', body: undefined, reply: { status: 204 }, result: undefined },
+  { name: 'getStudentMe', call: () => getStudentMe(), route: 'GET /s/me', method: 'GET', url: '/api/v1/s/me', body: undefined, reply: { json: aStudentProfile() }, result: aStudentProfile() },
+  { name: 'getMyPlan', call: () => getMyPlan(), route: 'GET /s/me/plan', method: 'GET', url: '/api/v1/s/me/plan', body: undefined, reply: { json: aStudentPlan() }, result: aStudentPlan() },
+  { name: 'listMyReports', call: () => listMyReports(), route: 'GET /s/me/reports', method: 'GET', url: '/api/v1/s/me/reports', body: undefined, reply: { json: { reports: [aReport()] } }, result: [aReport()] },
+  { name: 'putMyReport', call: () => putMyReport('2026-10-08', { note: 'خوب', entries: [{ task_id: 100, amount: 12.5 }] }), route: 'PUT /s/me/reports/2026-10-08', method: 'PUT', url: '/api/v1/s/me/reports/2026-10-08', body: { note: 'خوب', entries: [{ task_id: 100, amount: 12.5 }] }, reply: { json: aReport() }, result: aReport() },
+];
+
+describe('student endpoints', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(studentRows)('$name', async ({ call, route, method, url, body, reply, result }) => {
+    const { calls } = mockApi({ [route]: reply });
+    await expect(call()).resolves.toEqual(result);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.method).toBe(method);
+    expect(calls[0]?.url).toBe(url);
+    expect(calls[0]?.body).toEqual(body);
+  });
+});
+
+describe('sqk', () => {
+  it('builds the student query keys', () => {
+    expect(sqk.me).toEqual(['student', 'me']);
+    expect(sqk.plan).toEqual(['student', 'plan']);
+    expect(sqk.reports).toEqual(['student', 'reports']);
   });
 });
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, apiRequest, setUnauthenticatedHandler } from './client';
+import { ApiError, apiRequest, rootRequest, setUnauthenticatedHandler } from './client';
 import { apiError, mockApi } from '../test/mockApi';
 
 async function rejection(p: Promise<unknown>): Promise<ApiError> {
@@ -158,5 +158,65 @@ describe('apiRequest', () => {
     mockApi({ 'GET /dashboard': apiError(401, 'unauthenticated') });
     await expect(apiRequest('GET', '/dashboard')).rejects.toBeInstanceOf(ApiError);
     expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('sends a PUT with a JSON body under /api/v1', async () => {
+    mockApi({ 'PUT /s/me/reports/2026-10-08': { json: { plan_id: 7 } } });
+    await apiRequest('PUT', '/s/me/reports/2026-10-08', { note: null, entries: [] });
+    expect(fetch).toHaveBeenCalledWith('/api/v1/s/me/reports/2026-10-08', {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ note: null, entries: [] }),
+    });
+  });
+});
+
+describe('rootRequest', () => {
+  let setItem: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    setItem = vi.spyOn(Storage.prototype, 'setItem');
+  });
+
+  afterEach(() => {
+    expect(setItem).not.toHaveBeenCalled();
+    setItem.mockRestore();
+    setUnauthenticatedHandler(null);
+    vi.unstubAllGlobals();
+  });
+
+  it('uses the path as is (no /api/v1) and resolves undefined on 204', async () => {
+    mockApi({ 'POST /s/x/verify-pin': { status: 204 } });
+    await expect(
+      rootRequest('POST', '/s/x/verify-pin', { pin: '1234' }),
+    ).resolves.toBeUndefined();
+    expect(fetch).toHaveBeenCalledWith('/s/x/verify-pin', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: '1234' }),
+    });
+  });
+
+  it('rejects a 429 pin_locked with an ApiError carrying retry_after_seconds', async () => {
+    mockApi({
+      'POST /s/x/verify-pin': apiError(429, 'pin_locked', { retry_after_seconds: 900 }),
+    });
+    const err = await rejection(rootRequest('POST', '/s/x/verify-pin', { pin: '1' }));
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.status).toBe(429);
+    expect(err.code).toBe('pin_locked');
+    expect(err.details).toEqual({ retry_after_seconds: 900 });
+  });
+
+  it('calls the unauthenticated handler on a 401 unauthenticated', async () => {
+    const handler = vi.fn();
+    setUnauthenticatedHandler(handler);
+    mockApi({ 'POST /s/logout': apiError(401, 'unauthenticated') });
+    await expect(rootRequest('POST', '/s/logout')).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(handler).toHaveBeenCalledTimes(1);
   });
 });

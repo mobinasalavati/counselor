@@ -84,6 +84,7 @@ describe('PlanPage', () => {
       {
         method: 'POST',
         path: '/plans/5/tasks',
+        url: '/api/v1/plans/5/tasks',
         body: [
           {
             subject_id: 9,
@@ -201,7 +202,7 @@ describe('PlanPage', () => {
       await screen.findByRole('button', { name: 'ویرایش حل تمرین انتگرال' }),
     ).toBeInTheDocument();
     expect(writes(api)).toEqual([
-      { method: 'PATCH', path: '/tasks/11', body: { title: 'حل تمرین انتگرال' } },
+      { method: 'PATCH', path: '/tasks/11', url: '/api/v1/tasks/11', body: { title: 'حل تمرین انتگرال' } },
     ]);
   });
 
@@ -221,7 +222,7 @@ describe('PlanPage', () => {
     expect(writes(api)).toHaveLength(0);
     await user.click(within(dialog).getByRole('button', { name: 'تأیید حذف' }));
     expect(await screen.findByText('هنوز تسکی اضافه نشده است')).toBeInTheDocument();
-    expect(writes(api)).toEqual([{ method: 'DELETE', path: '/tasks/11', body: undefined }]);
+    expect(writes(api)).toEqual([{ method: 'DELETE', path: '/tasks/11', url: '/api/v1/tasks/11', body: undefined }]);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
@@ -328,6 +329,7 @@ describe('PlanPage', () => {
       {
         method: 'PATCH',
         path: '/plans/5',
+        url: '/api/v1/plans/5',
         body: { start_date: '2026-10-01', end_date: '2026-10-12' },
       },
     ]);

@@ -7,12 +7,74 @@ import type {
   Report,
   Student,
   StudentDetail,
+  StudentPlan,
+  StudentPlanTask,
+  StudentProfile,
   Subject,
   TaskProgress,
 } from '../api/types';
 
 /** The fixed "today" used by fixtures (Gregorian). */
 export const TODAY = '2026-10-08';
+
+/** A well-formed student access token (43 URL-safe characters). */
+export const ACCESS_TOKEN = 'A'.repeat(43);
+
+export function aStudentProfile(over: Partial<StudentProfile> = {}): StudentProfile {
+  return { name: 'سارا احمدی', track: 'ریاضی', grade: 'دوازدهم', ...over };
+}
+
+export function aStudentPlanTask(over: Partial<StudentPlanTask> = {}): StudentPlanTask {
+  return {
+    id: 100,
+    subject_id: 10,
+    subject_name: 'ریاضی',
+    title: 'فصل ۲ مشتق',
+    task_type: 'study',
+    target_value: 120,
+    unit: 'page',
+    weight: 2,
+    done_so_far: 30,
+    progress_pct: 25,
+    correct_total: null,
+    wrong_total: null,
+    blank_total: null,
+    ...over,
+  };
+}
+
+export function aStudentPlan(over: Partial<StudentPlan> = {}): StudentPlan {
+  return {
+    plan: {
+      id: 7,
+      start_date: '2026-10-01',
+      end_date: '2026-10-14',
+      activated_at: '2026-09-30T08:00:00Z',
+    },
+    tasks: [
+      aStudentPlanTask(),
+      aStudentPlanTask({
+        id: 101,
+        subject_id: 11,
+        subject_name: 'فیزیک',
+        title: 'تست فصل ۱',
+        task_type: 'test',
+        unit: 'question',
+        target_value: 200,
+        weight: 1,
+        done_so_far: 50,
+        progress_pct: 25,
+        correct_total: 30,
+        wrong_total: 15,
+        blank_total: 5,
+      }),
+    ],
+    today: TODAY,
+    earliest_report_date: '2026-10-01',
+    latest_report_date: TODAY,
+    ...over,
+  };
+}
 
 export function aCounselor(over: Partial<Counselor> = {}): Counselor {
   return { id: 1, email: 'maryam@example.com', name: 'مریم کریمی', ...over };

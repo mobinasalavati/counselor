@@ -109,10 +109,12 @@ function Probe({
   fn,
   empty,
   emptyText,
+  home,
 }: {
   fn: () => Promise<string[]>;
   empty?: boolean;
   emptyText?: string;
+  home?: { to: string; label: string };
 }) {
   const query: UseQueryResult<string[]> = useQuery({
     queryKey: ['probe'],
@@ -123,6 +125,7 @@ function Probe({
       query={query}
       isEmpty={empty ? (d) => d.length === 0 : undefined}
       emptyText={emptyText}
+      home={home}
     >
       {(data) => <p>{data.join('،')}</p>}
     </QueryState>
@@ -157,6 +160,20 @@ describe('QueryState', () => {
       'href',
       '/',
     );
+  });
+
+  it('links the 404 notice to a custom home', async () => {
+    renderWithProviders(
+      <Probe
+        fn={() => Promise.reject(new ApiError(404, 'not_found', 'not_found'))}
+        home={{ to: '/me', label: 'بازگشت به برنامه' }}
+      />,
+    );
+    expect(await screen.findByRole('link', { name: 'بازگشت به برنامه' })).toHaveAttribute(
+      'href',
+      '/me',
+    );
+    expect(screen.queryByRole('link', { name: 'بازگشت به داشبورد' })).not.toBeInTheDocument();
   });
 
   it('shows an alert on another error and retries', async () => {

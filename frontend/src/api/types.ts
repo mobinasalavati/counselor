@@ -233,3 +233,51 @@ export interface Report {
   created_at: Timestamp;
   updated_at: Timestamp;
 }
+
+// Student app (backend/internal/reporting/read.go, httpapi/student_auth.go).
+
+export interface StudentProfile {
+  name: string;
+  track: string;
+  grade: string;
+}
+
+export interface StudentPlanSummary {
+  id: number;
+  start_date: ISODate;
+  end_date: ISODate;
+  activated_at: Timestamp | null;
+}
+
+export interface StudentPlanTask {
+  id: number;
+  subject_id: number;
+  subject_name: string;
+  title: string;
+  task_type: TaskType;
+  target_value: number;
+  unit: Unit;
+  weight: number;
+  done_so_far: number;
+  progress_pct: number;
+  correct_total: number | null;
+  wrong_total: number | null;
+  blank_total: number | null;
+}
+
+export interface StudentPlan {
+  plan: StudentPlanSummary;
+  tasks: StudentPlanTask[];
+  today: ISODate;
+  earliest_report_date: ISODate | null;
+  latest_report_date: ISODate | null;
+}
+
+export type ReportEntryInput =
+  | { task_id: number; amount: number }
+  | { task_id: number; correct: number; wrong: number; blank: number };
+
+export interface ReportInput {
+  note: string | null;
+  entries: ReportEntryInput[];
+}

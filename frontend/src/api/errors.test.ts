@@ -99,6 +99,25 @@ describe('fieldMessage', () => {
     expect(fieldMessage('pin', 'must_be_4_digits')).toBe('PIN باید ۴ رقم باشد');
   });
 
+  it('maps the student report reasons and keeps the counselor ones', () => {
+    expect(fieldMessage('date', 'too_old')).toBe('مهلت ثبت گزارش این روز گذشته است');
+    expect(fieldMessage('date', 'in_the_future')).toBe('تاریخ آینده مجاز نیست');
+    expect(fieldMessage('date', 'outside_plan_range')).toBe('این روز بیرون از بازهٔ برنامه است');
+    expect(fieldMessage('entries[0].task_id', 'unknown_task')).toBe('این تسک در برنامهٔ فعال شما نیست');
+    expect(fieldMessage('entries[0].amount', 'invalid_number')).toBe(
+      'عدد نامعتبر است (نامنفی، حداکثر دو رقم اعشار)',
+    );
+    expect(fieldMessage('entries[0].correct', 'invalid_count')).toBe(
+      'باید عدد صحیح بین ۰ و ۱٬۰۰۰٬۰۰۰ باشد',
+    );
+    expect(fieldMessage('entries[1]', 'shape_mismatch')).toBe('مقادیر با نوع تسک سازگار نیست');
+    expect(fieldMessage('entries[1]', 'mixed_shape')).toBe('مقادیر با نوع تسک سازگار نیست');
+    expect(fieldMessage('entries[1]', 'empty_entry')).toBe('مقداری وارد نشده است');
+    expect(fieldMessage('from', 'after_to')).toBe('تاریخ شروع بعد از تاریخ پایان است');
+    expect(fieldMessage('to', 'range_too_large')).toBe('بازهٔ تاریخ بیش از حد بزرگ است');
+    expect(fieldMessage('pin', 'must_be_4_digits')).toBe('PIN باید ۴ رقم باشد');
+  });
+
   it('maps every documented reason and falls back for unknown ones', () => {
     const cases: Array<[string, string]> = [
       ['required', 'این فیلد الزامی است'],

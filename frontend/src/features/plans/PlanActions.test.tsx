@@ -42,7 +42,7 @@ describe('PlanActions — draft', () => {
     );
     await user.click(await screen.findByRole('button', { name: 'تأیید و فعال‌سازی' }));
     expect(await screen.findByText('فعال')).toBeInTheDocument();
-    expect(writes(api)).toEqual([{ method: 'POST', path: '/plans/5/approve', body: undefined }]);
+    expect(writes(api)).toEqual([{ method: 'POST', path: '/plans/5/approve', url: '/api/v1/plans/5/approve', body: undefined }]);
     expect(screen.getByRole('button', { name: 'بستن برنامه و ساخت تحلیل' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'افزودن تسک' })).not.toBeInTheDocument();
   });
@@ -67,8 +67,8 @@ describe('PlanActions — draft', () => {
     expect(await screen.findByText('فعال')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(writes(api)).toEqual([
-      { method: 'POST', path: '/plans/5/approve', body: undefined },
-      { method: 'POST', path: '/plans/5/approve', body: { replace_active: true } },
+      { method: 'POST', path: '/plans/5/approve', url: '/api/v1/plans/5/approve', body: undefined },
+      { method: 'POST', path: '/plans/5/approve', url: '/api/v1/plans/5/approve', body: { replace_active: true } },
     ]);
   });
 
@@ -109,7 +109,7 @@ describe('PlanActions — draft', () => {
     expect(writes(api)).toHaveLength(0);
     await user.click(within(dialog).getByRole('button', { name: 'تأیید لغو' }));
     expect(await screen.findByText('لغوشده')).toBeInTheDocument();
-    expect(writes(api)).toEqual([{ method: 'POST', path: '/plans/5/cancel', body: undefined }]);
+    expect(writes(api)).toEqual([{ method: 'POST', path: '/plans/5/cancel', url: '/api/v1/plans/5/cancel', body: undefined }]);
     for (const name of ['تأیید و فعال‌سازی', 'لغو برنامه', 'حذف پیش‌نویس', 'ویرایش تاریخ‌ها']) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
     }
@@ -130,7 +130,7 @@ describe('PlanActions — draft', () => {
     expect(await screen.findByText('پیش‌نویس حذف شد')).toBeInTheDocument();
     expect(location()).toBe('/students/4');
     expect(await screen.findByText('هنوز برنامه‌ای ساخته نشده است')).toBeInTheDocument();
-    expect(writes(api)).toEqual([{ method: 'DELETE', path: '/plans/5', body: undefined }]);
+    expect(writes(api)).toEqual([{ method: 'DELETE', path: '/plans/5', url: '/api/v1/plans/5', body: undefined }]);
     expect(api.calls.filter((c) => c.path === '/plans/5' && c.method === 'GET')).toHaveLength(1);
   });
 
@@ -182,7 +182,7 @@ describe('PlanActions — active', () => {
     gate.release();
     expect(await screen.findByText('برنامه بسته شد و تحلیل ذخیره شد')).toBeInTheDocument();
     expect(location()).toBe('/plans/5/analysis');
-    expect(writes(api)).toEqual([{ method: 'POST', path: '/plans/5/complete', body: undefined }]);
+    expect(writes(api)).toEqual([{ method: 'POST', path: '/plans/5/complete', url: '/api/v1/plans/5/complete', body: undefined }]);
   });
 
   it('shows 409 plan_not_started in the dialog', async () => {
@@ -216,7 +216,7 @@ describe('PlanActions — completed', () => {
     expect(location()).toBe('/plans/9');
     expect(await screen.findByRole('heading', { name: 'افزودن تسک' })).toBeInTheDocument();
     expect(writes(api)).toEqual([
-      { method: 'POST', path: '/plans/5/generate-next', body: undefined },
+      { method: 'POST', path: '/plans/5/generate-next', url: '/api/v1/plans/5/generate-next', body: undefined },
     ]);
   });
 

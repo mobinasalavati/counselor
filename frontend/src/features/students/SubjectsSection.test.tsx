@@ -148,6 +148,7 @@ describe('SubjectsSection', () => {
       {
         method: 'POST',
         path: '/students/4/subjects',
+        url: '/api/v1/students/4/subjects',
         body: [
           { name: 'فیزیک', baseline_level: 'weak', resource: 'کتاب سبز', note: null },
           { name: 'شیمی', baseline_level: 'medium', resource: null, note: null },
@@ -256,7 +257,7 @@ describe('SubjectsSection', () => {
 
     await screen.findByRole('button', { name: 'ویرایش ریاضی' });
     expect(writes(api)).toEqual([
-      { method: 'PATCH', path: '/subjects/9', body: { name: 'ریاضی ۲', note: null } },
+      { method: 'PATCH', path: '/subjects/9', url: '/api/v1/subjects/9', body: { name: 'ریاضی ۲', note: null } },
     ]);
   });
 
@@ -318,7 +319,7 @@ describe('SubjectsSection', () => {
     expect(await screen.findByText('هنوز درسی تعریف نشده است')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(writes(api)).toEqual([
-      { method: 'POST', path: '/subjects/9/archive', body: undefined },
+      { method: 'POST', path: '/subjects/9/archive', url: '/api/v1/subjects/9/archive', body: undefined },
     ]);
 
     await user.click(screen.getByRole('checkbox', { name: 'نمایش درس‌های بایگانی‌شده' }));

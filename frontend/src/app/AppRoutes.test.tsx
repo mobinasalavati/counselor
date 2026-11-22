@@ -131,7 +131,7 @@ describe('AppRoutes', () => {
     ).toBeInTheDocument();
     expect(locationParts().pathname).toBe('/login');
     expect(api.calls.filter((c) => c.method === 'POST')).toEqual([
-      { method: 'POST', path: '/auth/logout', body: undefined },
+      { method: 'POST', path: '/auth/logout', url: '/api/v1/auth/logout', body: undefined },
     ]);
   });
 

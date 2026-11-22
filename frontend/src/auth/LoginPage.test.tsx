@@ -61,6 +61,7 @@ describe('LoginPage', () => {
       {
         method: 'POST',
         path: '/auth/login',
+        url: '/api/v1/auth/login',
         body: { email: 'maryam@example.com', password: 'secret-pass' },
       },
     ]);
