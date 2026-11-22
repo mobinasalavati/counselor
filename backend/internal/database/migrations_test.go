@@ -3,9 +3,11 @@ package database_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"io/fs"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/pressly/goose/v3"
@@ -147,5 +149,64 @@ func TestMigrations_DownThenUpRoundTrip(t *testing.T) {
 	}
 	if got := publicTables(t, db); !slices.Equal(got, wantTables) {
 		t.Fatalf("after second up tables = %v", got)
+	}
+}
+
+// the operator's monthly cost query (Phase 9) filters ai_generations by created_at.
+func aiCreatedAtIndexDef(t *testing.T, db *sql.DB) (string, bool) {
+	t.Helper()
+	var def string
+	err := db.QueryRowContext(context.Background(),
+		`SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'ai_generations_created_at_idx'`).Scan(&def)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return def, true
+}
+
+func TestMigrations_AIGenerationsCreatedAtIndex(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("pgx", testdb.NewEmpty(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	migrations, err := fs.Sub(dbassets.Migrations, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	def, found := aiCreatedAtIndexDef(t, db)
+	if !found || !strings.Contains(def, "(created_at)") {
+		t.Fatalf("after up: index present = %v, def = %q", found, def)
+	}
+
+	// Migration 00010 alone: rolling back to 9 drops the index and keeps the table.
+	if _, err := provider.DownTo(ctx, 9); err != nil {
+		t.Fatalf("down to 9: %v", err)
+	}
+	if _, found := aiCreatedAtIndexDef(t, db); found {
+		t.Fatal("index still present after down to 9")
+	}
+	if got := publicTables(t, db); !slices.Equal(got, wantTables) {
+		t.Fatalf("tables after down to 9 = %v", got)
+	}
+
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("second up: %v", err)
+	}
+	if _, found := aiCreatedAtIndexDef(t, db); !found {
+		t.Fatal("index missing after the second up")
 	}
 }

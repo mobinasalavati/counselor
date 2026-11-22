@@ -227,3 +227,60 @@ func TestLoad_ProxyValidationMatchesGin(t *testing.T) {
 		t.Errorf("TrustedProxies = %v, want %v", cfg.TrustedProxies, want)
 	}
 }
+
+func TestLoad_AIBaseURLValidation(t *testing.T) {
+	for _, bad := range []string{"ftp://x", "http://", "https://h/v1?x=1", "https://u:p@h/v1", "https://h/v1#frag", "h/v1"} {
+		_, err := config.Load(env(map[string]string{"DATABASE_URL": "postgres://x", "AI_BASE_URL": bad}))
+		if err == nil || !strings.Contains(err.Error(), "AI_BASE_URL") {
+			t.Errorf("%q: want an error naming AI_BASE_URL, got %v", bad, err)
+		}
+		if err != nil && strings.Contains(err.Error(), "u:p") {
+			t.Errorf("%q: the error must not echo credentials: %v", bad, err)
+		}
+	}
+
+	cfg, err := config.Load(env(map[string]string{
+		"DATABASE_URL": "postgres://x",
+		"AI_BASE_URL":  "https://openrouter.example/api/v1/",
+	}))
+	if err != nil {
+		t.Fatalf("a base URL with a path must be accepted: %v", err)
+	}
+	if cfg.AIBaseURL != "https://openrouter.example/api/v1/" {
+		t.Errorf("AIBaseURL = %q", cfg.AIBaseURL)
+	}
+}
+
+func TestLoad_AIModelWhitespaceKeepsDefault(t *testing.T) {
+	cfg, err := config.Load(env(map[string]string{"DATABASE_URL": "postgres://x", "AI_MODEL": "   "}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AIModel != "gpt-4.1-mini" {
+		t.Errorf("AIModel = %q, want the default", cfg.AIModel)
+	}
+}
+
+func TestConfig_AIEnabled(t *testing.T) {
+	cfg, err := config.Load(env(map[string]string{"DATABASE_URL": "postgres://x"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AIEnabled() {
+		t.Error("AIEnabled must be false for an empty key")
+	}
+	cfg, err = config.Load(env(map[string]string{"DATABASE_URL": "postgres://x", "AI_API_KEY": "  "}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AIEnabled() {
+		t.Error("AIEnabled must be false for a whitespace-only key")
+	}
+	cfg, err = config.Load(env(map[string]string{"DATABASE_URL": "postgres://x", "AI_API_KEY": "k"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.AIEnabled() {
+		t.Error("AIEnabled must be true with a key")
+	}
+}

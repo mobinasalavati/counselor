@@ -2,7 +2,10 @@ package main
 
 import (
 	"net"
+	"net/url"
 	"time"
+
+	"konkoor/internal/config"
 )
 
 // sessionPurgeInterval is how often expired sessions are deleted. It must stay positive:
@@ -27,4 +30,22 @@ func proxyWarnings(trusted []string) []string {
 		}
 	}
 	return out
+}
+
+// aiWarnings returns startup warnings about the AI_* settings. They never contain the key or
+// the base URL and never stop the server (an empty key simply disables AI).
+func aiWarnings(cfg config.Config) []string {
+	if !cfg.AIEnabled() {
+		return []string{"AI_API_KEY is empty: AI is disabled. Quality notes are skipped, next plans copy the " +
+			"previous targets, the copy message uses the built-in template and regenerating notes answers 503"}
+	}
+	u, err := url.Parse(cfg.AIBaseURL)
+	if err != nil || u.Scheme != "http" {
+		return nil
+	}
+	if host := u.Hostname(); host == "localhost" || net.ParseIP(host).IsLoopback() {
+		return nil // a local model server or test double
+	}
+	return []string{"AI_BASE_URL uses unencrypted http to a non-local host: the API key and every prompt " +
+		"cross the network in clear text; use https"}
 }

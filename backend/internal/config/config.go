@@ -38,6 +38,9 @@ type Config struct {
 	AllowedOrigins      []string // extra browser origins allowed on mutating requests (same-host is always allowed)
 }
 
+// AIEnabled reports whether AI generation is configured: an empty AI_API_KEY disables it.
+func (c Config) AIEnabled() bool { return c.AIAPIKey != "" }
+
 // Load reads configuration through getenv (os.Getenv in production) and
 // reports every invalid value at once, not just the first.
 func Load(getenv func(string) string) (Config, error) {
@@ -120,6 +123,13 @@ func Load(getenv func(string) string) (Config, error) {
 			continue
 		}
 		cfg.AllowedOrigins = append(cfg.AllowedOrigins, strings.ToLower(u.Scheme+"://"+u.Host))
+	}
+
+	// The value is not echoed: it may carry credentials (https://user:pass@host).
+	if u, err := url.Parse(cfg.AIBaseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		errs = append(errs, errors.New("AI_BASE_URL must be an http(s) URL such as https://api.example.com/v1, "+
+			"without credentials, query or fragment"))
 	}
 
 	if cfg.DatabaseURL == "" {

@@ -69,6 +69,9 @@ func run(logger *slog.Logger) error {
 	for _, w := range proxyWarnings(cfg.TrustedProxies) {
 		logger.Warn(w)
 	}
+	for _, w := range aiWarnings(cfg) {
+		logger.Warn(w)
+	}
 
 	// Expired sessions are deleted hourly (indexes: migration 00007). The loop stops when ctx is
 	// cancelled (signal) or run returns; this defer is registered after pool.Close's, so it runs
