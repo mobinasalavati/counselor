@@ -1,0 +1,57 @@
+# TLS servers (docker-compose.tls.yml sets NGINX_ENVSUBST_TEMPLATE_DIR=/etc/nginx/templates-tls). The Docker
+# entrypoint renders this file with envsubst, which replaces only ${BACKEND_PORT} and ${SERVER_NAME}
+# (NGINX_ENVSUBST_FILTER in nginx/Dockerfile); every other $name is an nginx variable and is left untouched.
+#
+# The certificate pair is always /etc/nginx/tls/{fullchain,privkey}.pem (the read-only `tls` volume): a
+# placeholder from scripts/tls-init.sh, a Let's Encrypt copy from the certbot deploy hook, or a pair installed
+# with scripts/tls-install-cert.sh. nginx reads it at start and on every reload (90-reload-loop.sh: every 6 h).
+
+# Plain HTTP: only the ACME HTTP-01 challenge is answered here; everything else is redirected to HTTPS.
+server {
+    listen 80;
+    server_name _;
+    server_tokens off;
+
+    # No HSTS over plain HTTP: an empty value makes nginx omit the header.
+    set $hsts "";
+
+    # A redirected /s/<token> request would put the token in $uri: $edge_loggable keeps /s/ out of the log.
+    access_log /var/log/nginx/access.log json_edge if=$edge_loggable;
+
+    include /etc/nginx/snippets/security-headers.conf;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/acme;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${SERVER_NAME};
+    server_tokens off;
+
+    ssl_certificate /etc/nginx/tls/fullchain.pem;
+    ssl_certificate_key /etc/nginx/tls/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:SSL:10m;
+
+    # Resolve the backend through Docker's embedded DNS at request time (not once at startup),
+    # so recreating the backend container (new IP) does not leave nginx proxying to a dead address.
+    # With a variable in proxy_pass and no URI part, the original request URI is passed unchanged.
+    resolver 127.0.0.11 valid=5s ipv6=off;
+    set $backend_upstream http://backend:${BACKEND_PORT};
+
+    # HSTS on every HTTPS response (security-headers.conf sends $hsts, and every location that adds a header
+    # includes that file again). No includeSubDomains: the other subdomains of the deploy domain are unknown.
+    set $hsts "max-age=31536000";
+
+    access_log /var/log/nginx/access.log json_edge if=$edge_loggable;
+
+    include /etc/nginx/snippets/security-headers.conf;
+    include /etc/nginx/snippets/app-locations.conf;
+}

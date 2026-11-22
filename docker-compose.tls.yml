@@ -1,0 +1,64 @@
+# TLS overlay for a user-supplied domain. Production command (Task 8 writes it into COMPOSE_FILE in the deploy
+# host's .env):
+#   docker compose -f docker-compose.yml -f docker-compose.tls.yml ...
+# First boot: scripts/tls-init.sh (placeholder certificate, then Let's Encrypt unless --self-signed-only).
+# Bring your own certificate instead: scripts/tls-install-cert.sh <fullchain> <privkey> (certbot never runs).
+# Check: scripts/tls-check.sh https://<SERVER_NAME>
+# This file only adds to docker-compose.yml: the hardening of the base services stays as defined there.
+
+services:
+  nginx:
+    environment:
+      NGINX_ENVSUBST_TEMPLATE_DIR: /etc/nginx/templates-tls
+      SERVER_NAME: ${SERVER_NAME:?set SERVER_NAME (the public domain) in .env for the TLS overlay}
+    ports:
+      - "443:443"
+    volumes:
+      # fullchain.pem + privkey.pem, written by tls-init.sh, the certbot deploy hook or tls-install-cert.sh.
+      - tls:/etc/nginx/tls:ro
+      # HTTP-01 challenge files written by certbot.
+      - acme-webroot:/var/www/acme:ro
+    # Port 80 now redirects to HTTPS and busybox wget verifies certificates (a placeholder or a certificate for
+    # SERVER_NAME never matches 127.0.0.1), so the check goes to 443 directly; the other healthcheck settings
+    # stay as in docker-compose.yml.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- --no-check-certificate https://127.0.0.1/api/v1/healthz >/dev/null || exit 1"]
+
+  # Let's Encrypt renewal (only with `--profile letsencrypt` / COMPOSE_PROFILES=letsencrypt). Twice a day it runs
+  # `certbot renew`; a renewed pair is copied into the `tls` volume, where nginx's 6-hourly reload picks it up.
+  certbot:
+    image: certbot/certbot:v5.10.0
+    profiles: [letsencrypt]
+    restart: unless-stopped
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        trap exit TERM;
+        while :; do
+        certbot renew --webroot -w /var/www/acme
+        --deploy-hook 'cp -L "$$RENEWED_LINEAGE"/fullchain.pem "$$RENEWED_LINEAGE"/privkey.pem /tls/';
+        sleep 12h & wait $$!;
+        done
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+      - acme-webroot:/var/www/acme
+      - tls:/tls
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  tls:
+  letsencrypt:
+  acme-webroot:
