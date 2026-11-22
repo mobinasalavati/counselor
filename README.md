@@ -172,7 +172,7 @@ Every number is computed in Go from the raw reports and pinned by tests; no LLM 
 
 **Dashboard.** One card per **non-archived** student of the counselor, ordered by name then id; an archived student never appears, even with a plan still active. A card has `student_id`, `name`, `track`, `grade`, `target_rank`, `exam_date`, `days_to_exam` (`exam_date - today`, `null` without an exam date, negative once the exam has passed) and `active_plan`, which is `null` when the student has no active plan (for example right after it was completed). A non-null `active_plan` has `plan_id`, `start_date`, `end_date`, `plan_days`, `elapsed_days`, `days_to_end` (`max(end_date - today, 0)`), `ready_to_close` (`today > end_date`, spec §9 step 7), `reported_days`, `last_report_date` (the latest report date up to today, `null` without reports), `overall_completion_pct`, `expected_pct`, `adherence_pct` and `status_color`. A student with a running plan and no report at all has `overall_completion_pct: 0` and `adherence_pct: 0` (red), not `null`.
 
-**Analysis** (`GET /plans/:id/analysis`, and `analysis` in the completion answer): `plan_id`, `overall_completion_pct`, `adherence_pct`, `reported_days`, `plan_days`, `planned_end_date`, `status_color`, `ai_status`, `ai_summary`, `generated_at`, `regenerated_count`, `stored` and `subjects[]` (one per subject with a task in the plan, archived ones included, by subject id) with `subject_id`, `subject_name`, `baseline_level`, `completion_pct`, `score_pct`, `attempted_total`, `trend`, `priority` and `ai_notes`. It never contains the student's name. The analysis is stored once, at completion: a stored analysis has `"stored": true`, `ai_status: "skipped"` and a non-null `generated_at`; only the AI text (`ai_summary`, and `ai_notes` per subject) is `null` until Phase 9 fills it. A completed plan that has no stored analysis (it was closed by `replace_active` before Phase 6) is computed on the fly and returned with `"stored": false`, `ai_status: null` and `generated_at: null`. Such a plan also keeps its original `end_date` (the old `replace_active` did not truncate it), so its `plan_days` counts days that never ran and its `adherence_pct` is understated. A plan that is not completed answers `409 plan_not_completed` with `details.status`: live numbers of an active plan are on `GET /plans/:id` and the dashboard.
+**Analysis** (`GET /plans/:id/analysis`, and `analysis` in the completion answer): `plan_id`, `overall_completion_pct`, `adherence_pct`, `reported_days`, `plan_days`, `planned_end_date`, `status_color`, `ai_status`, `ai_summary`, `generated_at`, `regenerated_count`, `stored` and `subjects[]` (one per subject with a task in the plan, archived ones included, by subject id) with `subject_id`, `subject_name`, `baseline_level`, `completion_pct`, `score_pct`, `attempted_total`, `trend`, `priority` and `ai_notes`. It never contains the student's name. The analysis is stored once, at completion: a stored analysis has `"stored": true`, a non-null `generated_at` and an `ai_status` (`skipped` when AI is off, otherwise `ok`, `failed` or `pending`; see "AI (Phase 9)"); the AI text (`ai_summary`, and `ai_notes` per subject) is `null` until notes have been written (a failed regeneration keeps the previous text). A completed plan that has no stored analysis (it was closed by `replace_active` before Phase 6) is computed on the fly and returned with `"stored": false`, `ai_status: null` and `generated_at: null`. Such a plan also keeps its original `end_date` (the old `replace_active` did not truncate it), so its `plan_days` counts days that never ran and its `adherence_pct` is understated. A plan that is not completed answers `409 plan_not_completed` with `details.status`: live numbers of an active plan are on `GET /plans/:id` and the dashboard.
 
 **Subject history.** `points[]` has one point per completed plan of the student that has a task of the subject, oldest `end_date` first: `plan_id`, `start_date`, `end_date`, `completion_pct`, `score_pct`, `attempted_total`. An archived subject keeps its history; a subject of another student is `404`.
 
@@ -246,6 +246,56 @@ The student's side of the product: a Persian, right-to-left, mobile-first page f
 - Vite dev server (`frontend/vite.config.ts`): `/api/v1` and the two student endpoints `^/s/[^/]+/verify-pin$` and `^/s/logout$` are proxied to the backend; `GET /s/<token>` falls through to the SPA fallback exactly as in nginx. As for the counselor app, development login needs `ALLOWED_ORIGINS=http://localhost:5173`.
 
 **Checks.** `scripts/smoke.sh` steps 7-9 cover the nginx side: (7) `/s/<43-char token>` serves the RTL shell with `Referrer-Policy: no-referrer`, (8) `/me` serves the shell, (9) `POST /s/<token>/verify-pin` still reaches the backend (`invalid_credentials` for an unknown token). The `compose-smoke` CI job then runs `docker compose logs nginx | grep` for the smoke token and fails if it appears. To run the same check by hand: `docker compose logs nginx | grep -c "$(printf 'k%.0s' $(seq 43))"` must print `0`.
+
+## AI (Phase 9)
+
+The numbers are always computed in Go (see "Analytics and dashboard"); the model only words them, sizes a few targets inside clamps, and writes the intro and closing of the Copy Message. Every AI feature has a deterministic fallback, so the product works with the AI switched off.
+
+**Configuration** (`.env`, read by the backend only; the key never reaches the frontend):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `AI_API_KEY` | empty | Empty = AI disabled (the server starts with a warning and uses the fallbacks below). |
+| `AI_BASE_URL` | `https://api.openai.com/v1` | An OpenAI-compatible `/v1` base; the backend calls `POST <base>/chat/completions` with `response_format: json_schema` (`strict: true`) and reads `usage`. Must be an `http(s)` URL; plain `http` to a non-local host only logs a warning. |
+| `AI_MODEL` | `gpt-4.1-mini` | Model name sent to the provider and recorded in `ai_generations`. |
+| `AI_TIMEOUT_SECONDS` | `90` | One bound for a whole provider call, retry included (at most 3600). nginx allows 120 s on `/api/v1/plans/`. |
+
+**Flows and routes** (all counselor-only, `no-store`; another counselor's plan is `404`):
+
+| Route | What the AI does | Answers |
+|---|---|---|
+| `POST /plans/:id/complete` | After the completion commit, writes `ai_summary` and per-subject `ai_notes` of the stored analysis. | Always `200` `{plan, analysis}`: the numeric analysis is already stored, a provider problem never undoes the completion. `analysis.ai_status` is `pending` (stored, notes not finished), `ok`, `failed` or `skipped` (AI disabled, or the plan was closed by `replace_active`). |
+| `POST /plans/:id/analysis/regenerate-notes` | Rewrites the notes of a completed plan's stored analysis. | `200` with the analysis (`ai_status` `failed` keeps the old text); `404`; `409 plan_not_completed` (with `details.status`); `409 analysis_not_stored` (a plan closed before analyses were stored); `503 ai_not_configured`; `429` + `Retry-After`. |
+| `POST /plans/:id/generate-next` | Suggests targets for the copied tasks of the next draft (never adds a task, never approves). The draft is sized by the previous plan's planned length. | `201` new draft, or `200` with `already_existed: true` (no provider call). The new field `ai_status` is `ok`, `failed` or `skipped` (`null` when the draft already existed); a task sized by the AI has `source: "ai"`, the others keep their copied target and `source: "counselor"`. `409 plan_not_completed` / `plan_not_latest`; `429` + `Retry-After`. |
+| `GET /plans/:id/copy-message` | Writes the intro and closing; the task list is built in Go. | `200` `{plan_id, message, source}` with `source` `ai` or `template`; `409 plan_not_active` with `details.status`. Never `429` and never an AI error: a provider failure or a used-up budget gives the template. Built on every call, never stored. |
+
+**Limits** (in memory, per counselor, rolling hour; they reset when the backend restarts): `generate-next` 10/hour and `regenerate-notes` 10/hour, both answered `429 rate_limited` with `Retry-After`; Copy Message 30 provider attempts/hour, then the template. Generated text is length-bounded (`max_tokens` 400 notes, 2000 next-plan targets, 300 message) and an AI target is rounded and clamped between a per-unit floor and 1.5 times the previous target, never above a per-unit maximum.
+
+**Fallbacks**
+
+| Situation | Complete | Generate next | Copy Message | Regenerate notes |
+|---|---|---|---|---|
+| `AI_API_KEY` empty | analysis stored, `ai_status: "skipped"` | previous targets copied, `ai_status: "skipped"` | template, `source: "template"` | `503 ai_not_configured` |
+| Timeout, provider error or unusable/invalid output | numbers stored, `ai_status: "failed"` | previous targets copied, `ai_status: "failed"` | template | `200`, `ai_status: "failed"`, old notes kept |
+| Budget or rate limit used up | n/a | `429` | template | `429` |
+
+Each provider call is recorded in `ai_generations` (purpose, model, token counts, status `ok`/`failed`/`timeout`, a short error class). No database transaction is open while the provider is called. The graceful shutdown waits at most 10 s, so an in-flight LLM call can be cut by a restart (the numeric analysis is already stored; regenerate the notes).
+
+**Privacy.** Sent to the provider: track, grade, target rank, days to the exam, the per-subject numbers (subject name, baseline level, completion, score, attempted count, trend, priority, the previous targets), the student's report notes after name redaction (inside a delimited block the prompt treats as data) and, for the Copy Message only, the Jalali dates, the number of days and the task lines (subject, title after redaction, type, unit, target). Never sent: the student's name, the access token, the PIN, any id other than subject and task ids, and any counselor data. Redaction replaces every name part of three or more letters in the free text with «دانش‌آموز»; a short nickname that is not a part of the registered name is not caught, so counselors should know that notes written by a student reach the provider. Prompts, model replies and request bodies are never logged; the logs and `ai_generations.error` hold only a short class such as `timeout` or `invalid_output`.
+
+**Monthly cost** (run against the database, for example `docker compose exec postgres psql -U app konkoor`):
+
+```sql
+SELECT date_trunc('month', created_at) AS month, purpose, model, status,
+       count(*) AS calls, sum(prompt_tokens) AS prompt_tokens, sum(completion_tokens) AS completion_tokens
+FROM ai_generations GROUP BY 1, 2, 3, 4 ORDER BY 1 DESC, 2;
+```
+
+**Testing against a local fake.** The automated tests never call a real provider: `backend/internal/ai/aitest` is an in-process OpenAI-compatible server, and `TestE2E_FakeAIWorkflow` (`backend/cmd/server/e2e_ai_test.go`) drives complete, regenerate-notes, generate-next and Copy Message through the real router against it (`docker compose -f docker-compose.dev.yml run --rm backend go test ./cmd/server -run TestE2E_FakeAIWorkflow -count=1`). To try the UI by hand, run any server that answers `POST /v1/chat/completions` with a `choices[0].message.content` JSON string and a `usage` object, set `AI_API_KEY=anything` and `AI_BASE_URL=http://host:port/v1` in `.env` (from the backend container the host is `host.docker.internal`) and restart the backend; the non-local `http` warning at startup is expected for such a fake.
+
+**Phase 10 blocker: provider and VPS location.** The VPS location and the AI provider are still undecided (spec §8-8), and OpenAI is blocked from an Iranian VPS. Options: a VPS outside Iran, an OpenAI-compatible intermediary, or an egress proxy in front of `AI_BASE_URL`. Whatever is chosen must accept `response_format: json_schema` with `strict: true` and return `usage` (otherwise calls fail or the token counts in `ai_generations` stay empty and the cost query is blind). Until then production runs with an empty `AI_API_KEY`, which is a supported mode. The roadmap's Phase 10 milestone carries the same item.
+
+**Gateway errors.** If the backend is down or too slow, nginx itself answers `/api/v1/` with the JSON envelope (`502 backend_unavailable`, `504 gateway_timeout`) instead of its HTML page; the backend's own error responses (including `503 ai_not_configured`) pass through untouched. The `compose-smoke` CI job stops the backend and checks the `502` JSON on `/api/v1/healthz`.
 
 ## Production-like stack
 

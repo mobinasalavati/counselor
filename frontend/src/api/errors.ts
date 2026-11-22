@@ -36,6 +36,8 @@ const CODE_MESSAGES: Record<string, string> = {
   payload_too_large: 'حجم داده‌های ارسالی بیش از حد مجاز است.',
   origin_not_allowed: 'درخواست از مبدأ نامعتبر رد شد؛ صفحه را دوباره بارگذاری کنید.',
   internal_error: 'خطای داخلی سرور؛ کمی بعد دوباره تلاش کنید.',
+  backend_unavailable: 'سرور در دسترس نیست؛ کمی بعد دوباره تلاش کنید.',
+  gateway_timeout: 'پاسخ سرور بیش از حد طول کشید؛ دوباره تلاش کنید.',
   network_error: 'ارتباط با سرور برقرار نشد.',
   unexpected_response: 'پاسخ نامعتبر از سرور دریافت شد.',
 };

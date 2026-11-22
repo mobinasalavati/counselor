@@ -84,6 +84,20 @@ jobs:
           [ -n "$logs" ] || { echo "nginx logs empty"; exit 1; }
           tok=$(printf 'k%.0s' $(seq 43))
           if grep -q "$tok" <<<"$logs"; then echo "token leaked into nginx logs"; exit 1; fi
+      - name: nginx answers a dead backend with a JSON 502
+        run: |
+          # Runs last on purpose: it stops the backend. /api/v1/healthz is proxied by nginx to the backend.
+          base=http://localhost
+          docker compose stop backend
+          # nginx caches the backend address for 5 s (resolver valid=5s): wait it out so the lookup fails
+          # at once (502) instead of connecting to the vanished container's IP.
+          sleep 6
+          resp=$(curl -sS --max-time 60 -D - "$base/api/v1/healthz" | tr -d '\r') \
+            || { echo "curl failed"; exit 1; }
+          echo "$resp"
+          head -n 1 <<<"$resp" | grep -q ' 502 ' || { echo "expected HTTP 502"; exit 1; }
+          grep -iq '^content-type: application/json' <<<"$resp" || { echo "expected content-type: application/json"; exit 1; }
+          grep -q '"code":"backend_unavailable"' <<<"$resp" || { echo "expected code backend_unavailable"; exit 1; }
       - if: failure()
         run: docker compose logs --no-color --timestamps
       - if: always()

@@ -40,6 +40,8 @@ describe('errorMessage', () => {
     [0, 'network_error', 'ارتباط با سرور برقرار نشد.'],
     [502, 'unexpected_response', 'پاسخ نامعتبر از سرور دریافت شد.'],
     [503, 'ai_not_configured', 'سرویس هوش مصنوعی پیکربندی نشده است.'],
+    [502, 'backend_unavailable', 'سرور در دسترس نیست؛ کمی بعد دوباره تلاش کنید.'],
+    [504, 'gateway_timeout', 'پاسخ سرور بیش از حد طول کشید؛ دوباره تلاش کنید.'],
   ];
 
   it.each(others)('maps %i %s to its Persian text', (status, code, text) => {
