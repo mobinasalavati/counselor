@@ -313,4 +313,15 @@ bash scripts/smoke.sh
 
 On Windows, `bash scripts/smoke.sh` needs Git Bash or WSL with curl.
 
+**End-to-end smoke and log audit.** On a fresh stack run, in this order (the smoke uses up the login limiter):
+
+```bash
+bash scripts/e2e-run.sh --secret-file /tmp/e2e-secrets   # E2E OK
+bash scripts/check-logs.sh --secret-file /tmp/e2e-secrets # LOGS OK
+bash scripts/smoke.sh                                     # SMOKE OK
+rm -f /tmp/e2e-secrets
+```
+
+`e2e-run.sh` creates a throwaway counselor (`e2e-<time>@example.test`, random password never printed) and runs `scripts/e2e-smoke.sh` in a container on the compose network: login, `ai_enabled == false`, a student with two subjects, an approved plan, the student's link, PIN and daily report, the counselor's views, complete, analysis, generate-next and the 503 of regenerate-notes with AI off, then logout and archive. It needs the stack on `http://nginx` with `SESSION_COOKIE_SECURE=false` (plain http; the TLS overlay redirects). `check-logs.sh` fails unless every backend line is a JSON object (request lines with `request_id`, `method`, `route`, `status`, `duration_ms`), every nginx access line is JSON with no `/s/` uri, and neither the student's token nor PIN (the secret file written by `e2e-run.sh`) nor any `/s/<token>` or `pin` value is in any backend, nginx or backup log; `check-logs.sh --self-test` feeds it synthetic bad logs to prove each check can fail. With a compose env file other than `.env` pass `--env-file FILE` (or set `COMPOSE_ENV_FILES`); under Git Bash that must be a Windows path such as `C:\dir\prod.env`.
+
 TLS, backups, and the VPS deployment are covered in Phase 10.
