@@ -1,21 +1,25 @@
 #!/usr/bin/env bash
 # Structured-log audit of the running prod-like stack. Usage:
 #   scripts/check-logs.sh [docker compose args...] [--secret-file FILE]
-#   scripts/check-logs.sh --dir DIR [--secret-file FILE]     audit saved logs (backend.log nginx.out nginx.all backup.log)
+#   scripts/check-logs.sh --dir DIR [--secret-file FILE]     audit saved logs (backend.log backend.err nginx.out nginx.all backup.log)
 #   scripts/check-logs.sh --self-test                        prove that every check can fail (synthetic bad logs)
 # --secret-file is the file written by `scripts/e2e-run.sh --secret-file` (access token on line 1, PIN on line 2).
 # ENV_FILE (optional) is passed to docker compose as --env-file. See scripts/e2e-run.sh for Git Bash notes.
 # jq runs on the host when it is installed, otherwise inside a throwaway container (pinned alpine image).
 #
 # What is checked (every check prints PASS or FAIL[tag]; the exit status is non-zero if any failed):
-#   backend      every line is a JSON object with time, level and msg (backend-json, backend-fields); every
-#                "request" line has request_id, method, route, status and duration_ms (backend-fields); the log
-#                is not empty (backend-empty)
+#   backend      stdout (the slog JSON stream): every line is a JSON object with time, level and msg
+#                (backend-json, backend-fields); every "request" line has request_id, method, route, status and
+#                duration_ms (backend-fields); the log is not empty (backend-empty); it holds at least one
+#                "request" line (backend-norequest) and one for the route template /s/:access_token/verify-pin
+#                that the e2e run produces (backend-noverify), so the field check can never pass vacuously.
+#                stderr (Go panics, stdlib log, http.Server errors): normally empty; any line must be a
+#                structured JSON object too (backend-stderr)
 #   nginx        stdout holds the access log: every line that starts with { or carries "remote_addr" is a JSON
 #                object with time, remote_addr, method, uri, status and request_id (nginx-json, nginx-fields),
 #                none has a uri starting /s/ (nginx-uri), and there is at least one (nginx-empty). The other
 #                stdout lines are the image's entrypoint messages; stderr (the error log) is only searched
-#   all logs     (backend, nginx stdout and stderr, backup, if its container exists) hold no /s/ followed by
+#   all logs     (backend stdout and stderr, nginx stdout and stderr, backup, if its container exists) hold no /s/ followed by
 #                a 43-character token (token-path), no bare token-shaped string (token-bare), and no "pin"
 #                key or pin=/pin: with a digit value (pin-field)
 #   --secret-file  neither the token (secret-token) nor the PIN (secret-pin) appears in any of them. The PIN is a
@@ -68,22 +72,29 @@ NGINX_JQ='. as $l
     end
   else empty end'
 
-# jq_checks DIR: runs both programs; prints one "tag<TAB>message" line per violation.
+# The same structure rules for backend stderr, reported under one tag.
+BACKEND_ERR_JQ=${BACKEND_JQ//backend-json/backend-stderr}
+BACKEND_ERR_JQ=${BACKEND_ERR_JQ//backend-fields/backend-stderr}
+
+# jq_checks DIR: runs the programs; prints one "tag<TAB>message" line per violation.
 # With jq on the host it runs there; otherwise in one throwaway container with the directory mounted read-only.
 # The self test starts one long-lived container (JQ_CTR) so that its many audits do not each install jq.
 jq_checks() {
   local dir=$1
   if command -v jq >/dev/null 2>&1; then
     { [ ! -f "$dir/backend.log" ] || jq -R -r "$BACKEND_JQ" "$dir/backend.log"; } || return 4
+    { [ ! -f "$dir/backend.err" ] || jq -R -r "$BACKEND_ERR_JQ" "$dir/backend.err"; } || return 4
     { [ ! -f "$dir/nginx.out" ] || jq -R -r "$NGINX_JQ" "$dir/nginx.out"; } || return 4
   elif [ -n "${JQ_CTR:-}" ]; then
     { [ ! -f "$dir/backend.log" ] || MSYS_NO_PATHCONV=1 docker exec -i "$JQ_CTR" jq -R -r "$BACKEND_JQ" <"$dir/backend.log"; } || return 4
+    { [ ! -f "$dir/backend.err" ] || MSYS_NO_PATHCONV=1 docker exec -i "$JQ_CTR" jq -R -r "$BACKEND_ERR_JQ" <"$dir/backend.err"; } || return 4
     { [ ! -f "$dir/nginx.out" ] || MSYS_NO_PATHCONV=1 docker exec -i "$JQ_CTR" jq -R -r "$NGINX_JQ" <"$dir/nginx.out"; } || return 4
   else
     MSYS_NO_PATHCONV=1 docker run --rm -v "$(win_path "$dir"):/d:ro" "$E2E_IMAGE" sh -c '
       apk add --no-cache jq >/dev/null 2>&1 || exit 3
       [ ! -f /d/backend.log ] || jq -R -r "$0" /d/backend.log || exit 4
-      [ ! -f /d/nginx.out ] || jq -R -r "$1" /d/nginx.out || exit 4' "$BACKEND_JQ" "$NGINX_JQ"
+      [ ! -f /d/backend.err ] || jq -R -r "$2" /d/backend.err || exit 4
+      [ ! -f /d/nginx.out ] || jq -R -r "$1" /d/nginx.out || exit 4' "$BACKEND_JQ" "$NGINX_JQ" "$BACKEND_ERR_JQ"
   fi
 }
 
@@ -101,9 +112,16 @@ leak_check() {
 audit() {
   local dir=$1 secrets=${2:-} out rc tag n access
   failed=0
-  local all=("$dir/backend.log" "$dir/nginx.out" "$dir/nginx.all" "$dir/backup.log")
+  local all=("$dir/backend.log" "$dir/backend.err" "$dir/nginx.out" "$dir/nginx.all" "$dir/backup.log")
 
   if [ -s "$dir/backend.log" ]; then pass "backend log is not empty"; else fail backend-empty "backend log is empty"; fi
+  # Without request lines the per-request field check below would pass vacuously.
+  n=0
+  [ ! -f "$dir/backend.log" ] || n=$(grep -c '"msg":"request"' "$dir/backend.log" || true)
+  if [ "$n" -gt 0 ]; then pass "backend log has $n request lines"; else fail backend-norequest "the backend log has no request line (the request middleware logged nothing)"; fi
+  n=0
+  [ ! -f "$dir/backend.log" ] || n=$(grep -c '"route":"/s/:access_token/verify-pin"' "$dir/backend.log" || true)
+  if [ "$n" -gt 0 ]; then pass "backend log has the /s/:access_token/verify-pin route"; else fail backend-noverify "the backend log has no request line for the route /s/:access_token/verify-pin"; fi
   access=0
   [ ! -f "$dir/nginx.out" ] || access=$(grep -c '"remote_addr"' "$dir/nginx.out" || true)
   if [ "$access" -gt 0 ]; then pass "nginx access log has $access lines"; else fail nginx-empty "nginx access log has no lines"; fi
@@ -113,7 +131,7 @@ audit() {
   if [ "$rc" -ne 0 ]; then
     fail tool "jq stage failed with status $rc: $(mask <<<"$out" | head -n 3)"
   else
-    for tag in backend-json backend-fields nginx-json nginx-fields nginx-uri; do
+    for tag in backend-json backend-fields backend-stderr nginx-json nginx-fields nginx-uri; do
       n=$(grep -c "^$tag"$'\t' <<<"$out" || true)
       if [ "$n" -gt 0 ]; then
         fail "$tag" "$n line(s); first: $(grep "^$tag"$'\t' <<<"$out" | head -n 1 | cut -f2 | mask)"
@@ -150,8 +168,11 @@ audit() {
 collect() {
   local dir=$1 id
   local compose=(docker compose "${COMPOSE_ARGS[@]}" --profile backup)
-  MSYS_NO_PATHCONV=1 "${compose[@]}" logs --no-color --no-log-prefix backend >"$dir/backend.log" 2>"$dir/backend.err" \
-    || { echo "cannot read the backend logs (is the stack up?)" >&2; cat "$dir/backend.err" >&2; return 1; }
+  # docker logs keeps the streams apart (`compose logs` would send the container's stderr to its own stderr):
+  # the backend's stdout is the slog JSON stream, its stderr (panics, stdlib log) must be empty or structured.
+  id=$(MSYS_NO_PATHCONV=1 "${compose[@]}" ps -aq backend) || return 1
+  [ -n "$id" ] || { echo "no backend container (is the stack up?)" >&2; return 1; }
+  docker logs "$id" >"$dir/backend.log" 2>"$dir/backend.err" || { echo "cannot read the backend logs" >&2; return 1; }
   id=$(MSYS_NO_PATHCONV=1 "${compose[@]}" ps -aq nginx) || return 1
   [ -n "$id" ] || { echo "no nginx container" >&2; return 1; }
   # docker logs keeps the streams apart: stdout is the JSON access log, stderr the nginx error log.
@@ -176,6 +197,7 @@ write_good() { # DIR
 {"time":"2026-11-23T00:06:57.949172765Z","level":"INFO","msg":"listening","addr":":8080","timezone":"Asia/Tehran"}
 {"time":"2026-11-23T00:07:02.888077866Z","level":"INFO","msg":"request","request_id":"32b50eb9503bee9e","method":"POST","route":"/s/:access_token/verify-pin","status":204,"duration_ms":0.4821}
 EOF
+  : >"$d/backend.err"
   cat >"$d/nginx.out" <<'EOF'
 /docker-entrypoint.sh: Configuration complete; ready for start up
 {"time":"2026-11-23T00:07:08+00:00","remote_addr":"127.0.0.1","method":"GET","uri":"/api/v1/healthz","status":200,"bytes":4821,"request_time":0.482,"upstream_status":"200","request_id":"6f7a5c4ab6bf964b"}
@@ -206,7 +228,15 @@ expect_fail() {
   local label=$1 tag=$2 file=$3 line=$4 d out
   d=$(mktemp -d "$SELF_DIR/case.XXXXXX")
   write_good "$d"
-  if [ "$file" = empty-backend ]; then : >"$d/backend.log"; elif [ "$file" = empty-nginx ]; then : >"$d/nginx.out"; else printf '%s\n' "$line" >>"$d/$file"; fi
+  case "$file" in
+    empty-backend) : >"$d/backend.log" ;;
+    empty-nginx) : >"$d/nginx.out" ;;
+    # only the two startup lines
+    startup-only-backend) sed -n 1,2p "$d/backend.log" >"$d/backend.tmp" && mv "$d/backend.tmp" "$d/backend.log" ;;
+    # the verify-pin request line replaced by LINE
+    no-verify-backend) { grep -v verify-pin "$d/backend.log"; printf '%s\n' "$line"; } >"$d/backend.tmp"; mv "$d/backend.tmp" "$d/backend.log" ;;
+    *) printf '%s\n' "$line" >>"$d/$file" ;;
+  esac
   if out=$(audit "$d" "$d/secrets" 2>&1); then
     echo "SELFTEST BROKEN: '$label' did not fail"
     SELF_PASS=1
@@ -231,11 +261,24 @@ self_test() {
   tok="$(printf 'T%.0s' $(seq 42))A"
   write_good "$SELF_DIR/good"
   expect_clean "$SELF_DIR/good"
+  # structured output on stderr is allowed
+  write_good "$SELF_DIR/good-stderr"
+  echo '{"time":"2026-11-23T00:07:02Z","level":"ERROR","msg":"fatal","error":"listen tcp :8080: bind: address already in use"}' >"$SELF_DIR/good-stderr/backend.err"
+  expect_clean "$SELF_DIR/good-stderr"
   expect_fail "a backend line that is not JSON" backend-json backend.log 'panic: runtime error: index out of range'
   expect_fail "a JSON value that is not an object" backend-json backend.log '12345'
   expect_fail "a request line without duration_ms" backend-fields backend.log '{"time":"2026-11-23T00:07:02Z","level":"INFO","msg":"request","request_id":"32b50eb9503bee9e","method":"GET","route":"/x","status":200}'
   expect_fail "a line without time" backend-fields backend.log '{"level":"INFO","msg":"listening"}'
   expect_fail "an empty backend log" backend-empty empty-backend ''
+  expect_fail "a backend log with startup lines only" backend-norequest startup-only-backend ''
+  expect_fail "requests but none for /s/:access_token/verify-pin" backend-noverify no-verify-backend '{"time":"2026-11-23T00:07:02Z","level":"INFO","msg":"request","request_id":"32b50eb9503bee9e","method":"GET","route":"/api/v1/healthz","status":200,"duration_ms":0.3}'
+  expect_fail "a Go panic on backend stderr only" backend-stderr backend.err 'panic: runtime error: invalid memory address or nil pointer dereference'
+  expect_fail "a stdlib log line on backend stderr only" backend-stderr backend.err '2026/11/23 00:07:02 http: TLS handshake error from 10.0.0.1:1234: EOF'
+  expect_fail "a structured stderr line without level" backend-stderr backend.err '{"time":"2026-11-23T00:07:02Z","msg":"x"}'
+  expect_fail "/s/<token> on backend stderr only (valid JSON)" token-path backend.err "{\"time\":\"2026-11-23T00:07:02Z\",\"level\":\"ERROR\",\"msg\":\"x\",\"path\":\"/s/$tok/verify-pin\"}"
+  expect_fail "the secret token on backend stderr only" secret-token backend.err "{\"time\":\"2026-11-23T00:07:02Z\",\"level\":\"ERROR\",\"msg\":\"t=$tok\"}"
+  expect_fail "the secret PIN on backend stderr only" secret-pin backend.err '{"time":"2026-11-23T00:07:02Z","level":"ERROR","msg":"x","code":"4821"}'
+  expect_fail "a pin field on backend stderr only" pin-field backend.err '{"time":"2026-11-23T00:07:02Z","level":"ERROR","msg":"x","pin":"9137"}'
   expect_fail "/s/<token> in a backend line" token-path backend.log "{\"time\":\"2026-11-23T00:07:02Z\",\"level\":\"INFO\",\"msg\":\"x\",\"path\":\"/s/$tok/verify-pin\"}"
   expect_fail "a bare token in a backend line" token-bare backend.log "{\"time\":\"2026-11-23T00:07:02Z\",\"level\":\"INFO\",\"msg\":\"x\",\"t\":\"$tok\"}"
   expect_fail "a pin field in a backend line" pin-field backend.log '{"time":"2026-11-23T00:07:02Z","level":"INFO","msg":"x","pin":"9137"}'
