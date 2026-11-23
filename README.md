@@ -474,6 +474,8 @@ Only the services whose image or configuration changed are recreated; database m
 
 ### Restoring into the live database
 
+> **Warning: a live restore discards everything written after the chosen snapshot.** The live objects are dropped and replaced by the snapshot, so every change since then is lost, including student reports of up to a day with the nightly backup. If the live database is still readable, take a fresh backup first (`docker compose --profile backup run --rm backup backup`). If you are not sure a snapshot is the right one, restore it into a scratch database and inspect that first (`docker compose --profile backup run --rm backup restore --target-db <scratch_name> <snapshot_id>`, or `... backup restore-check <snapshot_id>` for a quick comparison with the live counts), and drop the scratch database afterwards.
+
 ```bash
 docker compose --profile backup run --rm backup snapshots                    # pick a snapshot ID, or use latest
 docker compose stop backend                                                  # nobody may write meanwhile
