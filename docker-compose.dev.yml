@@ -25,6 +25,10 @@ services:
     env_file: .env
     ports:
       - "127.0.0.1:8080:8080"
+    # Linux Docker Engine has no host.docker.internal by default (Docker Desktop does): this line lets the backend
+    # reach a fake AI server running on the host (README, "AI (Phase 9)").
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./backend:/app
       - gomod_cache:/go/pkg/mod

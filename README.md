@@ -70,12 +70,12 @@ The full data model (spec §5-1) lives in `backend/db/migrations/00002`..`00009`
   ```bash
   printf '%s\n' 'a-long-password' | docker compose -f docker-compose.dev.yml run --rm -T backend \
     go run ./cmd/server create-counselor you@example.com "Your Name"
-  # prod-like stack: ... docker compose exec -T backend /server create-counselor you@example.com "Your Name"
+  # production stack: ... docker compose exec -T backend /server create-counselor you@example.com "Your Name" (see "Production deployment")
   ```
 
 - **Sessions:** opaque 32-byte tokens in `HttpOnly; SameSite=Lax; Path=/` cookies (`cs_session` counselor, `st_session` student, 30 days; `Secure` follows `SESSION_COOKIE_SECURE`). Only the SHA-256 of a token is stored; logout deletes the row. Expired rows are purged hourly.
 - **CSRF:** every request other than GET/HEAD/OPTIONS must carry an `Origin` header that matches the request host or `ALLOWED_ORIGINS`; a missing or `null` Origin is rejected with `403 origin_not_allowed`. Browsers do this automatically; scripts using curl must add `-H 'Origin: http://localhost:8080'`.
-- **Client IP and `TRUSTED_PROXIES`:** the backend trusts `X-Forwarded-For` only from the IPs/CIDRs in `TRUSTED_PROXIES` (empty = trust nobody, and the server logs a warning at startup). Behind nginx you must list the nginx container's network. Two misconfigurations are dangerous: leaving it empty behind a proxy makes every client share the proxy's address, so the per-client limits (login 5/min, verify-pin 60/min) turn into a global lockout; listing `0.0.0.0/0` or `::/0` (also warned about at startup) lets any client spoof `X-Forwarded-For` and bypass them. The `.env.example` value covers the private Docker ranges for development; in production narrow it to the nginx subnet.
+- **Client IP and `TRUSTED_PROXIES`:** the backend trusts `X-Forwarded-For` only from the IPs/CIDRs in `TRUSTED_PROXIES` (empty = trust nobody, and the server logs a warning at startup). Behind nginx you must list the nginx container's network. Two misconfigurations are dangerous: leaving it empty behind a proxy makes every client share the proxy's address, so the per-client limits (login 5/min, verify-pin 60/min) turn into a global lockout; listing `0.0.0.0/0` or `::/0` (also warned about at startup) lets any client spoof `X-Forwarded-For` and bypass them. The default in the development part of `.env.example` covers the private Docker ranges; the production block sets exactly the nginx container (`172.31.250.10`, fixed in `docker-compose.yml`). With the real client address hidden by Docker's userland proxy the same lockout happens, see "Production deployment".
 - **Student PIN:** 5 failed attempts lock a student for 15 minutes (stored in `students.failed_pin_attempts` / `pin_locked_until`, so it survives restarts). A counselor unlocks the student immediately by setting a new PIN (`POST /api/v1/students/:id/pin`) or by regenerating the link (`POST /api/v1/students/:id/regenerate-token`); both reset the counter and the lock and revoke the student's sessions. `verify-pin` is additionally limited to 10 requests/minute per access token regardless of IP, and 60 requests/minute per client address across all tokens.
 - **The access token never reaches nginx logs or `Referer` headers:** the token is part of the URL path (`/s/<token>`), so every `/s/` location in `nginx/snippets/app-locations.conf` sets `access_log off` and `error_log ... crit` (nginx logs upstream and rate-limit errors above `crit` together with the request line, i.e. the token; at `crit` they are not printed), the server-level access log skips every `/s/` URI (`map $uri $edge_loggable` in `nginx/snippets/edge-limits.conf`, covering the error pages those locations hand off to), and the server sends `Referrer-Policy: no-referrer`. The backend logs only the route template. CI greps the nginx logs for a smoke token to prove it (see "Student web app").
 - **Rate limits** (spec §7-5): login 5/minute per client and 10/hour per email (a successful login clears the email counter), `verify-pin` as above, 120/minute per authenticated session. They are held in memory, so they reset when the backend restarts (the PIN lockout does not).
@@ -182,7 +182,7 @@ Every number is computed in Go from the raw reports and pinned by tests; no LLM 
 
 A Persian, right-to-left single-page app (React, TypeScript, Vite, TanStack Query, React Router) in `frontend/`. It is the counselor's side of the product; the student's side is described in "Student web app".
 
-**Opening it.** Development: http://localhost:5173 (Vite proxies `/api/v1` to the backend). In development, login requires `ALLOWED_ORIGINS=http://localhost:5173` in `.env` (see `.env.example`): the Vite proxy rewrites the `Host` header but keeps `Origin`, so without it login fails with `403 origin_not_allowed`; when upgrading an older `.env`, copy the "Security (Phase 3)" block from `.env.example` into it. Production-like stack: http://localhost (nginx serves the built app and proxies `/api`). Log in with the account created by `create-counselor` (see "Authentication and access security"); there is no signup. Any URL below can be opened directly or reloaded: nginx falls back to the SPA shell (`scripts/smoke.sh` step 6 checks `/plans/1`). An unauthenticated visit lands on `/login` and returns to the requested page after signing in; the logout button in the header ends the session.
+**Opening it.** Development: http://localhost:5173 (Vite proxies `/api/v1` to the backend). In development, login requires `ALLOWED_ORIGINS=http://localhost:5173` in `.env` (see `.env.example`): the Vite proxy rewrites the `Host` header but keeps `Origin`, so without it login fails with `403 origin_not_allowed`; when upgrading an older `.env`, copy the "Security (Phase 3)" block from `.env.example` into it. Production-like stack: http://localhost, or `https://<your domain>` with the TLS overlay (nginx serves the built app and proxies `/api`; see "Production deployment"). Log in with the account created by `create-counselor` (see "Authentication and access security"); there is no signup. Any URL below can be opened directly or reloaded: nginx falls back to the SPA shell (`scripts/smoke.sh` step 6 checks `/plans/1`). An unauthenticated visit lands on `/login` and returns to the requested page after signing in; the logout button in the header ends the session.
 
 **Screens and routes**
 
@@ -220,7 +220,7 @@ A Persian, right-to-left single-page app (React, TypeScript, Vite, TanStack Quer
 
 The student's side of the product: a Persian, right-to-left, mobile-first page for logging in with the PIN and filing the daily report. It lives in the same bundle as the counselor app (`frontend/src/student/`) and talks to the student API (see "Student daily reporting (student API)").
 
-**The link.** The counselor copies the student's link from the student page ("Access" section, «کپی پیوند») and sends it; it looks like `http://<host>/s/<token>` (43 characters of base64url). Opening it shows the PIN page. The SPA shows an "invalid link" message for a malformed token only in the Vite dev server; behind nginx, only exactly 43 base64url characters are served the SPA, so any other `/s/<x>` (for example a link cut short by a messenger) is proxied to the backend and the student sees its raw JSON 404. A friendlier fallback for truncated links is planned for Phase 10 (nginx).
+**The link.** The counselor copies the student's link from the student page ("Access" section, «کپی پیوند») and sends it; it looks like `http://<host>/s/<token>` (43 characters of base64url). Opening it shows the PIN page. Behind nginx any single path segment of up to 128 URL-safe characters under `/s/` serves the SPA, so a mistyped or truncated link (for example one cut short by a messenger) shows the app's own invalid-link state instead of a raw JSON 404 (see "Path scheme and why"); `POST /s/logout` and `POST /s/<token>/verify-pin` still reach the backend.
 
 **PIN and lock.** The student types the 4-digit PIN (Latin, Persian or Arabic-Indic digits are accepted; the field is cleared after every attempt). After 5 wrong PINs the backend locks the student for 15 minutes: the page shows the lock message with a countdown (from the server's `retry_after_seconds`) and the button stays disabled until it ends. The lock is the server's and survives a reload (the countdown is not remembered, the next attempt is answered `429` again). The counselor lifts a lock at once by setting a new PIN or creating a new link on the student page (the dashboard and the student page show a «PIN قفل است» badge while a lock is active). If the browser already holds a student session, the PIN page offers «ادامه» to `/me` above the form instead of forwarding automatically (a shared phone may hold another student's session).
 
@@ -245,7 +245,7 @@ The student's side of the product: a Persian, right-to-left, mobile-first page f
 - `src/RootSwitch.tsx` (`src/App.tsx` only wraps it in the `BrowserRouter`) loads either the counselor or the student app (both `React.lazy`) from one `index.html`, so the plan editor never loads on a student's phone and the student code never loads for the counselor.
 - Vite dev server (`frontend/vite.config.ts`): `/api/v1` and the two student endpoints `^/s/[^/]+/verify-pin$` and `^/s/logout$` are proxied to the backend; `GET /s/<token>` falls through to the SPA fallback exactly as in nginx. As for the counselor app, development login needs `ALLOWED_ORIGINS=http://localhost:5173`.
 
-**Checks.** `scripts/smoke.sh` steps 7-9 cover the nginx side: (7) `/s/<43-char token>` serves the RTL shell with `Referrer-Policy: no-referrer`, (8) `/me` serves the shell, (9) `POST /s/<token>/verify-pin` still reaches the backend (`invalid_credentials` for an unknown token). The `compose-smoke` CI job then runs `docker compose logs nginx | grep` for the smoke token and fails if it appears. To run the same check by hand: `docker compose logs nginx | grep -c "$(printf 'k%.0s' $(seq 43))"` must print `0`.
+**Checks.** `scripts/smoke.sh` steps 7-9 and 12 cover the nginx side of the student app: (7) `/s/<43-char token>` serves the RTL shell with `Referrer-Policy: no-referrer`, (8) `/me` serves the shell, (9) `POST /s/<token>/verify-pin` still reaches the backend (`invalid_credentials` for an unknown token), (12) a mistyped `/s/abc` serves the shell while `POST /s/logout` is answered by the backend (204). The `compose-smoke` CI job runs, in this order, `scripts/e2e-run.sh`, `scripts/check-logs.sh --self-test`, `scripts/check-logs.sh --secret-file`, `scripts/smoke.sh` and `scripts/backup-drill.sh`, and then greps the **nginx and backend** logs (`docker compose logs nginx`, `docker compose logs backend`) for the smoke's tokens, failing if one appears. `scripts/check-logs.sh` is the full audit: it checks the backend (stdout and stderr), nginx and backup logs for the real student token and PIN of the end-to-end run, for any `/s/<token>`-shaped string and for `pin` values, and that every line is structured JSON (see "End-to-end smoke and log audit"). To run the token check by hand: `docker compose logs nginx backend | grep -c "$(printf 'k%.0s' $(seq 43))"` must print `0`.
 
 ## AI (Phase 9)
 
@@ -279,7 +279,7 @@ The numbers are always computed in Go (see "Analytics and dashboard"); the model
 | Timeout, provider error or unusable/invalid output | numbers stored, `ai_status: "failed"` | previous targets copied, `ai_status: "failed"` | template | `200`, `ai_status: "failed"`, old notes kept |
 | Budget or rate limit used up | n/a | `429` | template | `429` |
 
-Each provider call is recorded in `ai_generations` (purpose, model, token counts, status `ok`/`failed`/`timeout`, a short error class). No database transaction is open while the provider is called. The graceful shutdown waits at most 10 s, so an in-flight LLM call can be cut by a restart (the numeric analysis is already stored; regenerate the notes).
+Each provider call is recorded in `ai_generations` (purpose, model, token counts, status `ok`/`failed`/`timeout`, a short error class). No database transaction is open while the provider is called. The graceful shutdown drains in-flight requests for `min(AI_TIMEOUT_SECONDS + 10 s, 115 s)` (never less than 10 s; the `shutting down` log line carries the value as `drain`, in nanoseconds), and the production compose file gives the backend and nginx `stop_grace_period: 120s`, so a redeploy or `docker compose restart backend` lets a running LLM call finish. Only a stop that exceeds the grace period (or a crash) can cut a call; the numeric analysis is already stored then, so regenerate the notes.
 
 **Privacy.** Sent to the provider: track, grade, target rank, days to the exam, the per-subject numbers (subject name, baseline level, completion, score, attempted count, trend, priority, the previous targets), the student's report notes after name redaction (inside a delimited block the prompt treats as data) and, for the Copy Message only, the Jalali dates, the number of days and the task lines (subject, title after redaction, type, unit, target). Never sent: the student's name, the access token, the PIN, any id other than subject and task ids, and any counselor data. Redaction replaces every name part of three or more letters in the free text with «دانش‌آموز»; a short nickname that is not a part of the registered name is not caught, so counselors should know that notes written by a student reach the provider. Prompts, model replies and request bodies are never logged; the logs and `ai_generations.error` hold only a short class such as `timeout` or `invalid_output`.
 
@@ -291,29 +291,230 @@ SELECT date_trunc('month', created_at) AS month, purpose, model, status,
 FROM ai_generations GROUP BY 1, 2, 3, 4 ORDER BY 1 DESC, 2;
 ```
 
-**Testing against a local fake.** The automated tests never call a real provider: `backend/internal/ai/aitest` is an in-process OpenAI-compatible server, and `TestE2E_FakeAIWorkflow` (`backend/cmd/server/e2e_ai_test.go`) drives complete, regenerate-notes, generate-next and Copy Message through the real router against it (`docker compose -f docker-compose.dev.yml run --rm backend go test ./cmd/server -run TestE2E_FakeAIWorkflow -count=1`). To try the UI by hand, run any server that answers `POST /v1/chat/completions` with a `choices[0].message.content` JSON string and a `usage` object, set `AI_API_KEY=anything` and `AI_BASE_URL=http://host:port/v1` in `.env` (from the backend container the host is `host.docker.internal`) and restart the backend; the non-local `http` warning at startup is expected for such a fake.
+**Testing against a local fake.** The automated tests never call a real provider: `backend/internal/ai/aitest` is an in-process OpenAI-compatible server, and `TestE2E_FakeAIWorkflow` (`backend/cmd/server/e2e_ai_test.go`) drives complete, regenerate-notes, generate-next and Copy Message through the real router against it (`docker compose -f docker-compose.dev.yml run --rm backend go test ./cmd/server -run TestE2E_FakeAIWorkflow -count=1`). To try the UI by hand, run any server that answers `POST /v1/chat/completions` with a `choices[0].message.content` JSON string and a `usage` object, set `AI_API_KEY=anything` and `AI_BASE_URL=http://host:port/v1` in `.env` (from the backend container the host is `host.docker.internal`)<sup>1</sup> and restart the backend; the non-local `http` warning at startup is expected for such a fake.
 
-**Phase 10 blocker: provider and VPS location.** The VPS location and the AI provider are still undecided (spec §8-8), and OpenAI is blocked from an Iranian VPS. Options: a VPS outside Iran, an OpenAI-compatible intermediary, or an egress proxy in front of `AI_BASE_URL`. Whatever is chosen must accept `response_format: json_schema` with `strict: true` and return `usage` (otherwise calls fail or the token counts in `ai_generations` stay empty and the cost query is blind). Until then production runs with an empty `AI_API_KEY`, which is a supported mode. The roadmap's Phase 10 milestone carries the same item.
+<sup>1</sup> Docker Desktop (Windows, macOS) resolves `host.docker.internal` by itself. On Linux Docker Engine it needs `extra_hosts: ["host.docker.internal:host-gateway"]` on the backend service; `docker-compose.dev.yml` carries that line.
+
+**Phase 10 blocker: provider and VPS location.** The VPS location and the AI provider are still undecided (spec §8-8), and OpenAI is blocked from an Iranian VPS. Options: a VPS outside Iran, an OpenAI-compatible intermediary, or an egress proxy in front of `AI_BASE_URL`. Whatever is chosen must accept `response_format: json_schema` with `strict: true` and return `usage` (otherwise calls fail or the token counts in `ai_generations` stay empty and the cost query is blind). Until then production runs with an empty `AI_API_KEY`, which is a supported mode: `GET /auth/me` answers `ai_enabled: false` and the UI hides the AI controls (see "Counselor web app"). The roadmap's Phase 10 milestone carries the same item.
 
 **Gateway errors.** If the backend is down or too slow, nginx itself answers `/api/v1/` with the JSON envelope (`502 backend_unavailable`, `504 gateway_timeout`) instead of its HTML page; the backend's own error responses (including `503 ai_not_configured`) pass through untouched. The `compose-smoke` CI job stops the backend and checks the `502` JSON on `/api/v1/healthz`.
 
-## Production-like stack
+## Production deployment
 
-On the deployment host, create a production `.env` (never reuse the dev one; both compose files read `./.env`, so do not run the prod-like stack from a checkout whose `.env` you use for development). Starting from `.env.example`, change:
+The production stack is `docker-compose.yml` (compose project `konkoor-prod`) plus the TLS overlay `docker-compose.tls.yml`:
 
-- a strong `POSTGRES_PASSWORD`, and the same password inside `DATABASE_URL`
-- remove `TEST_DATABASE_URL`
-- `SESSION_COOKIE_SECURE=true` once TLS is in place (Phase 10)
-- `TRUSTED_PROXIES` narrowed to the nginx subnet, and `ALLOWED_ORIGINS` without `http://localhost:5173` (see "Authentication and access security")
+| Service | What it is |
+|---|---|
+| `nginx` | The only public service: ports 80 and 443. Serves the built frontend, proxies `/api/v1/` and `/s/` to the backend, terminates TLS, adds the security headers and the edge rate limits. Fixed address `172.31.250.10` on the network `konkoor-prod_edge` (`172.31.250.0/24`). |
+| `backend` | The Go API. Publishes nothing; reachable only from nginx. Read-only filesystem, no capabilities, no `env_file`: only the variables listed in `docker-compose.yml` reach it. |
+| `postgres` | PostgreSQL 16, data in the `pgdata` volume. Publishes nothing. |
+| `backup` | Opt-in (profile `backup`): nightly `pg_dump` into a restic repository off the host, with a freshness healthcheck. |
+| `certbot` | Opt-in (profile `letsencrypt`): Let's Encrypt renewal. |
+
+Volumes: `pgdata` (the database), `backup_state` (backup success markers), `tls` (the certificate pair nginx serves), `letsencrypt` (the Let's Encrypt account and certificates), `acme-webroot` (HTTP-01 challenge files).
+
+> **Never run `docker compose down -v`** (or `docker volume rm`/`docker volume prune` on these volumes). `-v` deletes `pgdata`, the whole database, together with the certificates and the backup markers. `docker compose down` (without `-v`) and `docker compose stop` keep every volume.
+
+What has **not** been exercised yet: a real Let's Encrypt issuance (it needs a real domain; the first one happens at the launch itself), a backup to a real off-site repository, rclone-based repositories under the container's read-only filesystem, and a run on a real VPS. Everything else below was run against a local copy of this stack (see "Trying the production stack locally").
+
+### 1. Requirements
+
+- A Linux VPS with Docker Engine 25 or newer (the backup healthcheck uses `start_interval`) and the Compose v2 plugin, plus `git`, `curl`, `bash` and `openssl`. 2 GB RAM. The provider does not matter.
+- Open inbound ports 22 (SSH), 80 and 443; keep everything else closed. Port 80 stays open even with TLS: it answers the Let's Encrypt challenge and redirects everything else to HTTPS. The stack publishes only 80 and 443.
+- A DNS A record (and an AAAA record only if the VPS really answers on that IPv6 address) pointing the domain at the VPS, **before** you request a certificate.
+- Storage for the off-site backup (an S3-compatible bucket, B2, or an rclone remote such as an SFTP server) and its credentials.
+
+### 2. Get the code and create `.env`
 
 ```bash
-docker compose up -d --build --wait
-bash scripts/smoke.sh
+git clone <repository-url> konkoor && cd konkoor
+# the production block of .env.example is a complete .env; its lines start with "#prod: "
+sed -n 's/^#prod: \{0,1\}//p' .env.example > .env
+chmod 600 .env
+sed -i "s/CHANGE_ME_DB_PASSWORD/$(openssl rand -hex 24)/g" .env       # POSTGRES_PASSWORD and DATABASE_URL
+sed -i "s/CHANGE_ME_RESTIC_PASSWORD/$(openssl rand -hex 24)/" .env    # encrypts the backups
+grep '^RESTIC_PASSWORD=' .env                                         # copy it to a password manager now
+mkdir -p backup/secrets                                                  # see the rclone note below
 ```
 
-On Windows, `bash scripts/smoke.sh` needs Git Bash or WSL with curl.
+Keep a copy of `RESTIC_PASSWORD` off the VPS: without it no backup can be restored. Then edit `.env` (`nano .env`):
 
-**End-to-end smoke and log audit.** On a fresh stack run, in this order (the smoke uses up the login limiter):
+| Variable | Set it to |
+|---|---|
+| `SERVER_NAME` | your domain, e.g. `app.example.com` |
+| `ACME_EMAIL` | the Let's Encrypt account address, e.g. `you@example.com` (not needed with your own certificate) |
+| `RESTIC_REPOSITORY` | your backup repository: `s3:https://s3.example.com/bucket/konkoor`, `b2:bucket:konkoor` or `rclone:remote:konkoor`. Exactly one line. |
+| `AWS_*` or `B2_*` | the storage credentials; leave the unused group empty |
+| `COMPOSE_PROFILES` | `backup,letsencrypt`; drop `letsencrypt` when you bring your own certificate (never run both: the certbot renewal would overwrite your certificate) |
+
+The other values are already the production ones: `COMPOSE_FILE=docker-compose.yml:docker-compose.tls.yml` (so every `docker compose` command below includes the TLS overlay without `-f`), `SESSION_COOKIE_SECURE=true`, `TRUSTED_PROXIES=172.31.250.10` (the nginx container), empty `ALLOWED_ORIGINS`, `BACKEND_PORT=8080` and an empty `AI_API_KEY` (AI off, a supported mode). `HTTP_ADDR` and `TEST_DATABASE_URL` are ignored by the production stack. Check the result:
+
+```bash
+grep -n 'CHANGE_ME\|example' .env     # should list only values you left on purpose
+docker compose config -q && echo config ok
+```
+
+SFTP and other targets go through rclone: put an `rclone.conf` with the remote (and any keys) in `backup/secrets/` (git-ignored, mounted read-only at `/secrets`) and use `RESTIC_REPOSITORY=rclone:<remote>:<path>`. The image has no `ssh` client, so restic's own `sftp:` backend is not available. Create `backup/secrets/` yourself first: otherwise Docker creates it owned by root. The backup container runs as root without the capability to read other users' files, so make the files root-owned: `sudo chown -R root:root backup/secrets && sudo chmod 700 backup/secrets && sudo chmod 600 backup/secrets/*` (a `600` file owned by your own user would be unreadable inside the container). rclone-based repositories have not been tried under the container's read-only filesystem.
+
+### 3. Pre-flight on plain HTTP (recommended, optional)
+
+`scripts/e2e-run.sh` and `scripts/check-logs.sh` talk to `http://nginx` inside the compose network and need `SESSION_COOKIE_SECURE=false`, so they cannot run against the final TLS stack (a known limitation: an `E2E_BASE_URL`/`-k` option is planned together with the launch). Run them once before TLS, against the same database, in a subshell so the overrides do not leak into your session:
+
+```bash
+(
+  export COMPOSE_FILE=docker-compose.yml SESSION_COOKIE_SECURE=false COMPOSE_PROFILES=
+  docker compose up -d --build --wait
+  bash scripts/e2e-run.sh --secret-file /tmp/e2e-secrets    # ends with: E2E OK
+  bash scripts/check-logs.sh --secret-file /tmp/e2e-secrets # ends with: LOGS OK
+  rm -f /tmp/e2e-secrets
+)
+```
+
+Order matters: `check-logs.sh` needs the request lines of the e2e run. Every e2e run leaves one throwaway counselor (`e2e-<unix time>@example.test`, random 36-character password nobody knows) and one **archived** student with a plan in the database. That is not a security hole: the password is discarded, and archiving revokes the student's sessions and makes `verify-pin` refuse the link. Remove them before real use:
+
+```bash
+docker compose exec -T postgres psql -U app konkoor -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+DELETE FROM study_plans WHERE student_id IN
+  (SELECT s.id FROM students s JOIN counselors c ON c.id = s.counselor_id WHERE c.email LIKE 'e2e-%@example.test');
+DELETE FROM subjects WHERE student_id IN
+  (SELECT s.id FROM students s JOIN counselors c ON c.id = s.counselor_id WHERE c.email LIKE 'e2e-%@example.test');
+DELETE FROM students WHERE counselor_id IN (SELECT id FROM counselors WHERE email LIKE 'e2e-%@example.test');
+DELETE FROM counselors WHERE email LIKE 'e2e-%@example.test';
+COMMIT;
+SQL
+```
+
+(The plans go first; their tasks, reports and analyses are removed with them.) Skipping this step is fine: run `smoke.sh` and the rest, and clean up later.
+
+### 4. Initialise the backup repository
+
+Before the `backup` service starts for the first time (it takes a backup when it starts, and that fails on a repository that does not exist yet):
+
+```bash
+docker compose --profile backup run --rm backup init     # logs: "repository initialised"
+```
+
+`run` starts the database it depends on. `init` is a no-op on an existing repository. A wrong `RESTIC_PASSWORD` is reported as `wrong_repository_password`; an unreachable repository is only reported after restic's own retries, about 15 minutes. If you started the stack before `init`, run `init` and then `docker compose restart backup` (the start-up backup runs again).
+
+### 5. TLS and start
+
+The TLS overlay's nginx cannot start without a certificate, so a plain `docker compose up` on a fresh host leaves nginx unhealthy (`cannot load certificate`). Install a certificate first, with one of the two scripts, then bring up the rest.
+
+**Let's Encrypt** (`COMPOSE_PROFILES` contains `letsencrypt`, DNS resolves to this VPS):
+
+```bash
+bash scripts/tls-init.sh
+docker compose up -d --build --wait
+```
+
+`tls-init.sh` writes a 1-day self-signed placeholder into the `tls` volume (so nginx always boots), starts nginx, requests the certificate with certbot over the HTTP-01 challenge (running it means you accept the Let's Encrypt Subscriber Agreement), copies it into the `tls` volume, reloads nginx and starts the `certbot` renewal service. Certbot renews twice a day when due; nginx reloads every 6 hours, so a renewed certificate is live within 6 hours without a restart. If issuance fails (typically because DNS does not resolve to this VPS yet) nginx keeps serving the placeholder and browsers show a certificate warning; fix the cause and run `bash scripts/tls-init.sh` again (an existing certificate is kept). Let's Encrypt limits repeated failed requests, so check DNS before retrying.
+
+**Your own certificate** (`letsencrypt` is not in `COMPOSE_PROFILES`):
+
+```bash
+bash scripts/tls-install-cert.sh /path/to/fullchain.pem /path/to/privkey.pem
+docker compose up -d --build --wait
+```
+
+The script checks that the key matches the certificate, that it has not expired and that the key is unencrypted PEM, installs the pair and reloads nginx. To renew, run it again with the new files. If you used Let's Encrypt before, remove certbot first (`docker compose --profile letsencrypt rm -sf certbot`) and drop `letsencrypt` from `COMPOSE_PROFILES`, otherwise its next renewal overwrites your certificate.
+
+The first start builds the images (several minutes). Afterwards `docker compose ps` should show every service `healthy` (`certbot` has no healthcheck).
+
+### 6. Create the counselor account
+
+There is no signup form. The password (10-72 bytes) travels on stdin only:
+
+```bash
+read -rs -p 'Password: ' pw; echo
+printf '%s\n' "$pw" | docker compose exec -T backend /server create-counselor you@example.com "Your Name"
+unset pw
+```
+
+### 7. Verify the deployment
+
+```bash
+bash scripts/smoke.sh https://app.example.com        # about 75 s, ends with: SMOKE OK
+bash scripts/tls-check.sh https://app.example.com    # ends with: TLS CHECK OK
+bash scripts/backup-drill.sh                         # ends with: backup drill passed
+```
+
+- `smoke.sh` has 16 steps: the API, the SPA shell and its deep links, the security headers, the cache rules, a mistyped `/s/` link, and the rate limits (a login with a wrong password is 401 and not 403; 20 `verify-pin` calls from one address are never answered by the edge `429`; the 6th login in a minute is `429` even when every `X-Forwarded-For` differs; 100 rapid `POST /s/logout` meet the edge limiter's JSON `429`). It spends the address's login budget: for about a minute afterwards logins from the machine that ran it are limited (and `/s/` requests for a few seconds). It sends only a made-up token and wrong PINs; it creates no data.
+- `tls-check.sh` checks HTTPS, HSTS (`max-age=31536000`, no `includeSubDomains`) and the other security headers, the HTTP to HTTPS redirect and that `/.well-known/acme-challenge/` stays reachable on port 80.
+- `backup-drill.sh` runs a complete backup and restore into a throwaway repository inside a one-off container, then the failure case (a wrong database password must exit non-zero, log a JSON error and leave the markers alone), and a log-redaction check. It never touches the production repository or the production freshness marker, so it is safe on a live stack.
+
+**A real off-site restore check.** The drill proves the scripts; this proves your repository, credentials and password:
+
+```bash
+docker compose --profile backup run --rm backup snapshots             # at least one snapshot, tag nightly
+docker compose --profile backup run --rm backup restore-check latest  # JSON line "restore-check ok"
+```
+
+`restore-check` restores the latest snapshot into a scratch database (`konkoor_restore_check`), requires the same goose migration version as the live database and at least one table, prints the row counts of both sides and drops the scratch database. The live counts can be higher than the restored ones (data written since the snapshot); it fails on a missing repository, a wrong password, a failed restore or a version mismatch. If there is no snapshot yet: `docker compose --profile backup run --rm backup backup`.
+
+**The real client address.** Rate limits and lockouts are per client IP, so nginx must see the visitor's public address, not Docker's gateway. Open the site once from a phone on mobile data (or any other machine), then:
+
+```bash
+docker compose logs --no-log-prefix --tail 30 nginx | grep '"remote_addr"'
+```
+
+`remote_addr` of that request must be your phone's public address (the `127.0.0.1` lines are nginx's own healthcheck). If it shows `172.31.250.1`, Docker's userland proxy is hiding the client: set `{"userland-proxy": false}` in `/etc/docker/daemon.json`, restart Docker (`sudo systemctl restart docker`) and check again, over IPv6 as well if the domain has an AAAA record. Left as it is, every client shares one address, which turns the per-client limits (login 5 per minute, `verify-pin` 60 per minute) into a global lockout. (This behaviour shows on Docker Desktop; on a Linux host it has not been exercised yet.)
+
+### Updating
+
+```bash
+cd konkoor
+docker compose --profile backup run --rm backup backup   # a fresh restore point first
+git pull
+docker compose up -d --build --wait
+bash scripts/smoke.sh https://app.example.com
+```
+
+Only the services whose image or configuration changed are recreated; database migrations run when the backend starts. Stopping is graceful: nginx and the backend get `stop_grace_period: 120s`, and the backend drains in-flight requests for `min(AI_TIMEOUT_SECONDS + 10 s, 115 s)`, so a counselor waiting on a slow AI call is not cut off and an update can take up to about two minutes. The rate limiters are in memory and start empty after a backend restart. Migrations are not undone by checking out older code; to go back across one, restore the backup taken above (next section).
+
+### Restoring into the live database
+
+```bash
+docker compose --profile backup run --rm backup snapshots                    # pick a snapshot ID, or use latest
+docker compose stop backend                                                  # nobody may write meanwhile
+docker compose --profile backup run --rm backup restore --target-db konkoor --replace-live latest
+docker compose up -d --wait                                                  # starts the backend again
+bash scripts/smoke.sh https://app.example.com
+```
+
+`konkoor` is `POSTGRES_DB`. The restore replaces the live objects in one transaction (all or nothing) and is refused without `--replace-live`; nginx answers the JSON `502` for `/api/v1/` while the backend is stopped. Without `--replace-live`, `--target-db <new_name>` restores a copy into another database for inspection (drop it afterwards with `docker compose exec -T postgres psql -U app konkoor -c "DROP DATABASE <new_name>"`). Retention is 14 daily and 3 monthly snapshots; a repository belongs to one deployment (snapshots are tagged with the fixed host name `konkoor`). To rebuild on a new host, repeat steps 2 to 6 with the same `RESTIC_*` settings, then restore as above (a complete disaster drill on a second host has not been run).
+
+### Monitoring
+
+```bash
+docker compose ps                                                   # health of every service
+docker compose logs --no-log-prefix --since 1h backend | jq .       # structured JSON; jq is optional
+docker compose logs --no-log-prefix --since 1h nginx                # access log, one JSON object per request
+docker compose logs --no-log-prefix backup | grep '"level":"ERROR"' # failed backups
+```
+
+- `docker compose ps` is the health overview. The `backup` container turns `unhealthy` when the last successful backup is more than 26 hours old (a backup runs when the container starts and nightly at 03:00 Asia/Tehran; before its first success it is healthy for 10 minutes only). Nothing sends alerts: look at it regularly, or point an uptime monitor at `https://app.example.com/api/v1/healthz`.
+- Every log line is JSON; the request lines of the backend carry `request_id`, `method`, `route`, `status` and `duration_ms`, and nginx's `request_id` is the backend's. The student's access link never appears in any log by design: nginx does not log `/s/` requests and the backend logs only the route template. Each service keeps at most three 10 MB log files.
+- Certificate: `echo | openssl s_client -connect app.example.com:443 -servername app.example.com 2>/dev/null | openssl x509 -noout -enddate`.
+- AI cost (empty while the AI is off): the query in "AI (Phase 9)", run with `docker compose exec -T postgres psql -U app konkoor`.
+- Edge limits to know about: nginx allows 30 requests per minute (burst 10) per address on `/api/v1/auth/`, which counts login, `/auth/me` and logout together, so a counselor office behind one NAT address can hit it; `/s/` allows 120 per minute (burst 60) per address. Both answer a JSON `429 rate_limited` with `Retry-After: 60`.
+- A request without a `Host` header (HTTP/1.0) is answered `400` by the backend because nginx forwards `Host $http_host`.
+
+### TLS terminated in front of nginx
+
+The stack terminates TLS in nginx itself. If another proxy or load balancer sits in front and nginx would otherwise see only that proxy's address, tell nginx to take the client address from `X-Forwarded-For`. In `nginx/templates/tls/default.conf.template` add, inside the `server { listen 443 ssl; ... }` block (and, for correct addresses in its log, the port-80 block too):
+
+```nginx
+set_real_ip_from 10.0.0.0/8;     # the proxy's address or CIDR as nginx sees it
+real_ip_header X-Forwarded-For;
+real_ip_recursive on;
+```
+
+then `docker compose up -d --build --wait nginx` and check `remote_addr` in `docker compose logs nginx` as above. Keep `TRUSTED_PROXIES` at the nginx address (`172.31.250.10`): the backend trusts only nginx, and `nginx/proxy.conf` overwrites `X-Forwarded-For` with the address nginx resolved. List only the front proxy's own address in `set_real_ip_from`, never `0.0.0.0/0`: every address listed there can choose the client address that nginx logs, rate-limits and passes on. This was exercised only by making Docker's own gateway the trusted source and sending a request with a made-up `X-Forwarded-For` (nginx logged that address); a real second proxy was not run.
+
+### End-to-end smoke and log audit
+
+`scripts/e2e-run.sh` creates a throwaway counselor (`e2e-<time>@example.test`, random password never printed) and runs `scripts/e2e-smoke.sh` in a container on the compose network: login, `ai_enabled == false`, a student with two subjects, an approved plan, the student's link, PIN and daily report, the counselor's views, complete, analysis, generate-next and the 503 of regenerate-notes with AI off, then logout and archive. It needs the stack on `http://nginx` with `SESSION_COOKIE_SECURE=false` (plain http; the TLS overlay redirects); `E2E_NETWORK` names another compose network (default `konkoor-prod_edge`). `scripts/check-logs.sh` fails unless every backend line is a JSON object (request lines with `request_id`, `method`, `route`, `status`, `duration_ms`, at least one for `/s/:access_token/verify-pin`), every nginx access line is JSON with no `/s/` uri, and neither the student's token nor PIN (the secret file written by `e2e-run.sh --secret-file`) nor any `/s/<token>` or `pin` value is in any backend, nginx or backup log; `check-logs.sh --self-test` feeds it synthetic bad logs to prove each check can fail. Run them in this order on a fresh stack (the smoke uses up the login limiter):
 
 ```bash
 bash scripts/e2e-run.sh --secret-file /tmp/e2e-secrets   # E2E OK
@@ -322,6 +523,31 @@ bash scripts/smoke.sh                                     # SMOKE OK
 rm -f /tmp/e2e-secrets
 ```
 
-`e2e-run.sh` creates a throwaway counselor (`e2e-<time>@example.test`, random password never printed) and runs `scripts/e2e-smoke.sh` in a container on the compose network: login, `ai_enabled == false`, a student with two subjects, an approved plan, the student's link, PIN and daily report, the counselor's views, complete, analysis, generate-next and the 503 of regenerate-notes with AI off, then logout and archive. It needs the stack on `http://nginx` with `SESSION_COOKIE_SECURE=false` (plain http; the TLS overlay redirects). `check-logs.sh` fails unless every backend line is a JSON object (request lines with `request_id`, `method`, `route`, `status`, `duration_ms`), every nginx access line is JSON with no `/s/` uri, and neither the student's token nor PIN (the secret file written by `e2e-run.sh`) nor any `/s/<token>` or `pin` value is in any backend, nginx or backup log; `check-logs.sh --self-test` feeds it synthetic bad logs to prove each check can fail. With a compose env file other than `.env` pass `--env-file FILE` (or set `COMPOSE_ENV_FILES`); under Git Bash that must be a Windows path such as `C:\dir\prod.env`.
+### Trying the production stack locally
 
-TLS, backups, and the VPS deployment are covered in Phase 10.
+On a development machine (on Windows the scripts need Git Bash or WSL with curl), build a production-like `.env` outside the repository and point compose at it:
+
+```bash
+sed -n 's/^#prod: \{0,1\}//p' .env.example > ../prod-local.env
+# edit it: SESSION_COOKIE_SECURE=false, SERVER_NAME=localhost, replace the CHANGE_ME_* passwords,
+# RESTIC_REPOSITORY=/state/local-repo (a local repository inside the backup state volume, for drills only),
+# COMPOSE_PROFILES=backup
+docker compose --env-file ../prod-local.env up -d --build --wait
+ENV_FILE=../prod-local.env bash scripts/tls-init.sh --self-signed-only   # self-signed placeholder, no Let's Encrypt
+ENV_FILE=../prod-local.env bash scripts/tls-check.sh https://localhost --cacert placeholder.pem
+```
+
+(Every script accepts `ENV_FILE`; `placeholder.pem` is a copy of `fullchain.pem` from the `tls` volume.) Under Git Bash on Windows: set `MSYS_NO_PATHCONV=1` for the compose commands and for every script **except** `scripts/smoke.sh`, which must run without it; give `ENV_FILE`/`--env-file` as a Windows path (`C:\dir\prod-local.env`); and `COMPOSE_FILE` needs `COMPOSE_PATH_SEPARATOR=:` (Windows separates files with `;`). For `smoke.sh` over HTTPS curl must trust the self-signed certificate; a `.curlrc` with `cacert = "<path>"` (and `ssl-no-revoke` for Schannel) in a directory named by `CURL_HOME` does it. The CI job `compose-smoke` uses the plain-HTTP stack instead: `cp .env.example .env` (development values) and the base compose file only.
+
+### Scripts
+
+| Script | Purpose |
+|---|---|
+| `scripts/tls-init.sh [--self-signed-only]` | First TLS boot: placeholder certificate, nginx, then a Let's Encrypt certificate and the certbot renewal service. |
+| `scripts/tls-install-cert.sh <fullchain> <privkey>` | Install (or renew) your own certificate. |
+| `scripts/tls-check.sh <https_base> [--cacert FILE]` | HTTPS, HSTS, headers, redirect and ACME path checks. |
+| `scripts/smoke.sh [base_url]` | 16-step smoke through nginx, including the rate limits. |
+| `scripts/e2e-run.sh`, `scripts/check-logs.sh` | End-to-end flow and structured-log audit (plain-HTTP stack only). |
+| `scripts/backup-drill.sh` | Backup and restore round trip into a throwaway repository, plus the failure case. |
+| `scripts/wait-for.sh <seconds> <command...>` | Bounded retry used by CI. |
+| `docker compose --profile backup run --rm backup <cmd>` | `init`, `backup`, `snapshots`, `restore-check [SNAP\|latest]`, `restore --target-db NAME [--replace-live] [SNAP\|latest]`, `drill`; the service's default command is `cron`. |
