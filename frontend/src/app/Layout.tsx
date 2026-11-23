@@ -20,7 +20,10 @@ export function Layout() {
         پرش به محتوای اصلی
       </a>
       <header className="app-header">
-        <span className="brand"><span className="brand-mark"><AppIcon name="book" /></span>{APP_NAME}</span>
+        <span className="brand">
+          <span className="brand-mark"><AppIcon name="book" /></span>
+          <span className="counselor-brand-text"><span>{APP_NAME}</span><small>پنل مشاور</small></span>
+        </span>
         <nav aria-label="ناوبری اصلی" className="app-nav">
           <NavLink to="/" end>
             <AppIcon name="home" />داشبورد

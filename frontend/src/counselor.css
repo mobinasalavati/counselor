@@ -1,0 +1,102 @@
+/* Counselor detail pass: intentionally scoped away from the student app. */
+.layout { background: radial-gradient(ellipse at 5% 0, #edf2fa 0, transparent 38rem), var(--page); }
+.layout .app-header { gap: 1.75rem; }
+.counselor-brand-text { display: flex; flex-direction: column; gap: 0.1rem; line-height: 1.5; }
+.counselor-brand-text small { font-size: 0.7rem; font-weight: 400; color: var(--ink-muted); }
+.layout .app-nav { padding-inline-start: 1.5rem; border-inline-start: 1px solid var(--border); }
+.layout .app-main { padding-block-start: 1.75rem; }
+.counselor-welcome { display: grid; grid-template-columns: 1fr 17rem; align-items: center; gap: 1.5rem; border: 1px solid #264f77; border-radius: 1.5rem; padding: 2rem 2.25rem; background: #24476b; color: white; margin-block-end: 2rem; box-shadow: 0 8px 24px rgb(36 71 107 / 8%); }
+.counselor-welcome .eyebrow { color: #d4e7fb; font-size: 0.8rem; }
+.counselor-welcome h1 { font-size: 1.9rem; margin: 0.4rem 0; }
+.counselor-welcome-copy > p { margin-block: 0.4rem; }
+.counselor-welcome-copy > .counselor-welcome-hint { color: #dce7f3; font-size: 0.9rem; max-inline-size: 34rem; }
+.counselor-welcome-art { padding: 0.8rem; background: #faf7f2; border-radius: 1.2rem 1.2rem 1.2rem 0.25rem; transform: rotate(-3deg); }
+.counselor-welcome-art .study-artwork { inline-size: 100%; }
+.counselor-welcome-action { margin-block-start: 0.9rem; color: #24476b; background: #fff2ec; border-color: #fff2ec; font-size: 0.85rem; }
+.counselor-welcome-action:hover:not(:disabled) { background: #ffe1d4; border-color: #ffe1d4; }
+.counselor-welcome-action:focus-visible { outline-color: #fff2ec; }
+.dashboard-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; margin-block-end: 1rem; }
+.dashboard-section-head h2 { display: flex; align-items: center; gap: 0.55rem; margin: 0; font-size: 1.15rem; }
+.dashboard-section-head h2 .app-icon { color: var(--primary); }
+.dashboard-section-head .dash-today { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin: 0; font-size: 0.85rem; font-weight: 400; color: var(--ink-muted); }
+.layout .dash-grid { align-items: start; }
+.layout .dash-card { padding: 1.3rem; border-block-start-width: 3px; }
+.layout .dash-card[data-status='green'] { border-block-start-color: #79a88d; }
+.layout .dash-card[data-status='yellow'] { border-block-start-color: #d2ae59; }
+.layout .dash-card[data-status='red'] { border-block-start-color: #cd7e77; }
+.dash-student-heading { display: flex; align-items: center; gap: 0.8rem; padding-block-end: 0.8rem; border-block-end: 1px solid #edf1f6; }
+.dash-student-heading > div { min-inline-size: 0; }
+.dash-avatar { display: grid; place-items: center; inline-size: 2.9rem; block-size: 2.9rem; flex: 0 0 auto; background: #eaf1fa; color: #24476b; border: 1px solid #d4e0ee; border-radius: 1rem; font-size: 1.3rem; font-weight: 700; }
+.dash-student-heading .dash-name { font-size: 1.08rem; margin: 0; overflow-wrap: anywhere; }
+.dash-student-heading .dash-name a { text-decoration: none; }
+.dash-student-heading .dash-name a:hover { text-decoration: underline; }
+.dash-student-heading .dash-meta { font-size: 0.78rem; margin: 0.3rem 0 0; overflow-wrap: anywhere; }
+.layout .dash-flags { gap: 0.35rem; padding-block: 0.35rem; }
+.layout .dash-flags .badge { font-size: 0.75rem; }
+.layout .dash-day, .layout .dash-deadline { display: flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; }
+.layout .dash-day .app-icon, .layout .dash-deadline .app-icon { inline-size: 1rem; block-size: 1rem; }
+.layout .dash-progress { padding: 0.8rem 0.9rem; background: #f2f6fb; border-radius: 0.75rem; margin-block: 0.8rem; }
+.layout .dash-progress .dash-line { font-size: 0.85rem; }
+.layout .dash-bar { margin-block: 0.75rem 0.2rem; }
+.layout .dash-adherence { padding-block: 0.3rem; font-size: 0.85rem; }
+.layout .dash-status { margin-block: 0.75rem; }
+.layout .dash-status .badge, .layout .dash-status .chip { font-size: 0.75rem; }
+.layout .dash-status .dash-ready-action { min-block-size: 2.75rem; padding-inline: 0.9rem; }
+.layout .dash-note { font-size: 0.78rem; line-height: 1.8; }
+.layout .dash-card-action { margin: 1rem 0 0; padding-block-start: 0.75rem; border-block-start: 1px solid #edf1f6; }
+.dash-card-action .btn { inline-size: 100%; justify-content: space-between; font-size: 0.85rem; background: #f8fafd; }
+.dash-no-plan { text-align: center; padding-block: 1rem 0.25rem; }
+.dash-no-plan-icon { display: grid; place-items: center; inline-size: 3.5rem; block-size: 3.5rem; margin: 0 auto 0.75rem; background: #f1f5fa; color: #6884a2; border-radius: 50%; }
+.dash-no-plan-icon .app-icon { inline-size: 1.7rem; block-size: 1.7rem; transform: rotate(-8deg); }
+.dash-no-plan p { font-size: 0.85rem; }
+.dash-no-plan .btn { inline-size: 100%; justify-content: space-between; font-size: 0.85rem; }
+.dashboard-guide { display: flex; align-items: flex-start; gap: 0.85rem; padding: 1.1rem 1.25rem; margin-block-start: 1.5rem; border: 1px solid var(--border); border-radius: 1rem; background: #fff; }
+.dashboard-guide-icon { color: #456e98; margin-block-start: 0.1rem; flex: 0 0 auto; }
+.dashboard-guide h2 { font-size: 0.9rem; margin: 0 0 0.4rem; }
+.dashboard-guide .dash-legend { margin: 0; max-inline-size: none; font-size: 0.8rem; }
+.counselor-list-title { display: flex; align-items: center; gap: 1rem; min-inline-size: 0; }
+.counselor-list-title .intro-icon { inline-size: 3.5rem; block-size: 3.5rem; }
+.counselor-list-title .muted { font-size: 0.85rem; margin: 0.25rem 0 0; }
+.counselor-login { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); max-inline-size: 68rem; min-block-size: 38rem; margin: 3rem auto; border: 1px solid var(--border); border-radius: 1.75rem; overflow: hidden; background: #fff; box-shadow: 0 12px 40px rgb(36 52 73 / 6%); }
+.counselor-login-aside { display: flex; flex-direction: column; justify-content: space-between; background: #24476b; color: #fff; min-inline-size: 0; }
+.counselor-login-story { padding: 2.5rem; }
+.counselor-login-story .brand-mark { color: #fff; background: #365d83; margin-block-end: 1.5rem; }
+.counselor-login-story .eyebrow { color: #d4e7fb; font-size: 0.8rem; }
+.counselor-login-story .counselor-login-title { font-size: 1.8rem; line-height: 1.6; font-weight: 700; margin: 1rem 0; }
+.counselor-login-story > p:last-child { color: #dce7f3; font-size: 0.9rem; margin: 0; }
+.counselor-login-aside > .study-artwork-photo { inline-size: 100%; block-size: 15rem; object-fit: cover; }
+.counselor-login .login { inline-size: 100%; max-inline-size: 28rem; padding: 2rem; align-self: center; }
+.counselor-login-form > .study-artwork { inline-size: 9rem; margin-block-end: 1rem; }
+.counselor-login-form > h1 { font-size: 1.8rem; margin-block-end: 0.5rem; }
+.counselor-login-form > .muted { font-size: 0.85rem; margin-block-end: 1.5rem; }
+.counselor-login-form .form { padding: 0; border: 0; box-shadow: none; border-radius: 0; gap: 1.1rem; }
+.counselor-login-form .field label { font-size: 0.85rem; }
+.counselor-login-note { display: flex; justify-content: center; align-items: center; gap: 0.4rem; color: var(--ink-muted); font-size: 0.75rem; margin: 1.5rem 0 0; }
+@media (max-width: 72rem) {
+  .counselor-login { margin: 2rem 1.5rem; }
+}
+@media (max-width: 48rem) {
+  .layout .app-header { gap: 0.8rem; }
+  .layout .app-nav { padding-inline-start: 0; border-inline-start: 0; }
+  .counselor-welcome { grid-template-columns: 1fr 9rem; gap: 1rem; padding: 1.5rem; }
+  .counselor-welcome h1 { font-size: 1.6rem; }
+  .counselor-welcome-copy > .counselor-welcome-hint { font-size: 0.8rem; }
+  .counselor-welcome-art { padding: 0.4rem; border-radius: 0.8rem; }
+  .counselor-login { grid-template-columns: 1fr; margin: 1.25rem; min-block-size: 0; }
+  .counselor-login-aside { display: none; }
+  .counselor-login .login { padding: 2rem 1.5rem; }
+  .counselor-list-title { gap: 0.75rem; }
+}
+@media (max-width: 30rem) {
+  .counselor-welcome { grid-template-columns: 1fr; padding: 1.4rem; position: relative; overflow: hidden; }
+  .counselor-welcome-copy { position: relative; z-index: 1; }
+  .counselor-welcome-art { display: none; }
+  .counselor-welcome-action { inline-size: 100%; }
+  .dashboard-section-head { align-items: flex-start; flex-direction: column; }
+  .dashboard-section-head .dash-today { font-size: 0.78rem; }
+  .counselor-list-title { align-items: flex-start; }
+  .counselor-list-title .intro-icon { inline-size: 2.75rem; block-size: 2.75rem; border-radius: 0.8rem; }
+  .counselor-list-title .muted { font-size: 0.8rem; }
+  .dashboard-guide { padding: 1rem; gap: 0.6rem; }
+  .counselor-login .login { padding: 1.5rem 1.2rem; }
+}

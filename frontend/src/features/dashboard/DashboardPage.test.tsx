@@ -223,6 +223,8 @@ describe('DashboardPage', () => {
       '/students/new',
     );
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('link').filter((link) => link.getAttribute('href') === '/students/new'))
+      .toHaveLength(1);
   });
 
   it('shows an alert with a working retry when the dashboard fails', async () => {

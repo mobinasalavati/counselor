@@ -45,47 +45,59 @@ export function LoginPage() {
   }
 
   return (
-    <main className="login" id="main">
-      <StudyArtwork />
-      <p className="eyebrow"><AppIcon name="book" /> همراه مسیر یادگیری</p>
-      <h1>ورود</h1>
-      <p className="muted">برای ادامه با حساب مشاور وارد شوید.</p>
-      <form className="card form" onSubmit={onSubmit}>
-        {error !== null && (
-          <p className="alert" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="field">
-          <label htmlFor="login-email">ایمیل</label>
-          <input
-            id="login-email"
-            type="email"
-            name="email"
-            autoComplete="username"
-            dir="ltr"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
+    <main className="counselor-login" id="main">
+      <aside className="counselor-login-aside" aria-label="همراه مسیر یادگیری">
+        <div className="counselor-login-story">
+          <span className="brand-mark"><AppIcon name="book" /></span>
+          <p className="eyebrow">دستیار مشاور کنکور</p>
+          <p className="counselor-login-title">هر مسیر روشن،<br />با همراهی شروع می‌شود.</p>
+          <p>برای برنامه‌ریزی دقیق‌تر و همراهی نزدیک‌تر با دانش‌آموزانتان.</p>
         </div>
-        <div className="field">
-          <label htmlFor="login-password">رمز عبور</label>
-          <input
-            id="login-password"
-            type="password"
-            name="password"
-            autoComplete="current-password"
-            dir="ltr"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </div>
-        <button type="submit" className="btn btn-primary" disabled={pending}>
-          <AppIcon name="lock" />{pending ? 'در حال ورود…' : 'ورود'}
-        </button>
-      </form>
+        <StudyArtwork variant="photo" />
+      </aside>
+      <div className="login counselor-login-form">
+        <StudyArtwork />
+        <p className="eyebrow"><AppIcon name="book" /> همراه مسیر یادگیری</p>
+        <h1>ورود</h1>
+        <p className="muted">برای ادامه با حساب مشاور وارد شوید.</p>
+        <form className="card form" onSubmit={onSubmit}>
+          {error !== null && (
+            <p className="alert" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="field">
+            <label htmlFor="login-email">ایمیل</label>
+            <input
+              id="login-email"
+              type="email"
+              name="email"
+              autoComplete="username"
+              dir="ltr"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="login-password">رمز عبور</label>
+            <input
+              id="login-password"
+              type="password"
+              name="password"
+              autoComplete="current-password"
+              dir="ltr"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </div>
+          <button type="submit" className="btn btn-primary" disabled={pending}>
+            <AppIcon name="lock" />{pending ? 'در حال ورود…' : 'ورود'}
+          </button>
+        </form>
+        <p className="counselor-login-note"><AppIcon name="leaf" /> فضایی برای برنامه‌ریزی، پیگیری و رشد.</p>
+      </div>
     </main>
   );
 }

@@ -4,6 +4,7 @@ import type { ActivePlanStatus, DashboardCard as CardData } from '../../api/type
 import { JalaliDate } from '../../components/JalaliDate';
 import { Pct } from '../../components/Num';
 import { StatusChip } from '../../components/StatusChip';
+import { AppIcon } from '../../components/AppIcon';
 import { formatCount } from '../../lib/format';
 import { type CardView, describeActivePlan } from './cardView';
 
@@ -36,7 +37,7 @@ function RunningBody({
   return (
     <>
       <p className="dash-day muted">
-        {`روز ${formatCount(view.day)} از ${formatCount(view.planDays)}`}
+        <AppIcon name="calendar" />{`روز ${formatCount(view.day)} از ${formatCount(view.planDays)}`}
       </p>
       <div className="dash-progress">
         <p className="dash-line">
@@ -56,7 +57,7 @@ function RunningBody({
           />
         </div>
       </div>
-      <p className="dash-line">
+      <p className="dash-line dash-adherence">
         <span>پایبندی: </span>
         <Pct value={plan.adherence_pct} />
         <span className="muted"> — </span>
@@ -75,9 +76,9 @@ function RunningBody({
       {recolorNote ? (
         <p className="muted dash-note">رنگ پس از ثبت گزارش امروز دوباره محاسبه می‌شود</p>
       ) : null}
-      <p className="muted">{daysToEndText(plan.days_to_end)}</p>
-      <p>
-        <Link to={`/plans/${plan.plan_id}`}>مشاهدهٔ برنامه</Link>
+      <p className="muted dash-deadline"><AppIcon name="calendar" />{daysToEndText(plan.days_to_end)}</p>
+      <p className="dash-card-action">
+        <Link className="btn btn-quiet" to={`/plans/${plan.plan_id}`}>مشاهدهٔ برنامه<AppIcon name="arrow" /></Link>
       </p>
     </>
   );
@@ -99,10 +100,11 @@ export function DashboardCard({
   let body: ReactNode;
   if (plan === null || view.kind === 'no_plan') {
     body = (
-      <p>
-        <span className="muted">برنامهٔ فعالی ندارد</span>{' '}
-        <Link to={`/students/${card.student_id}`}>ساخت برنامه</Link>
-      </p>
+      <div className="dash-no-plan">
+        <span className="dash-no-plan-icon"><AppIcon name="book" /></span>
+        <p className="muted">برنامهٔ فعالی ندارد</p>
+        <Link className="btn btn-quiet" to={`/students/${card.student_id}`}>ساخت برنامه<AppIcon name="arrow" /></Link>
+      </div>
     );
   } else if (view.kind === 'not_started') {
     body = (
@@ -113,8 +115,8 @@ export function DashboardCard({
         <p className="muted">
           آغاز: <JalaliDate iso={view.startsOn} />
         </p>
-        <p>
-          <Link to={`/plans/${plan.plan_id}`}>مشاهدهٔ برنامه</Link>
+        <p className="dash-card-action">
+          <Link className="btn btn-quiet" to={`/plans/${plan.plan_id}`}>مشاهدهٔ برنامه<AppIcon name="arrow" /></Link>
         </p>
       </>
     );
@@ -122,7 +124,7 @@ export function DashboardCard({
     body = (
       <>
         <p className="dash-status">
-          <Link className="badge badge-ready" to={`/plans/${plan.plan_id}`}>
+          <Link className="badge badge-ready dash-ready-action" to={`/plans/${plan.plan_id}`}>
             آمادهٔ بستن
           </Link>
           {plan.status_color === null ? null : <StatusChip color={plan.status_color} />}
@@ -137,14 +139,19 @@ export function DashboardCard({
   }
 
   return (
-    <li className="card dash-card">
-      <h2 className="dash-name">
-        <Link to={`/students/${card.student_id}`}>{card.name}</Link>
-      </h2>
-      <p className="muted dash-meta">
-        {[card.track, card.grade].filter(Boolean).join(' · ')}
-        {card.target_rank === null ? '' : ` · رتبهٔ هدف ${formatCount(card.target_rank)}`}
-      </p>
+    <li className="card dash-card" data-status={plan?.status_color ?? 'none'}>
+      <div className="dash-student-heading">
+        <span className="dash-avatar" aria-hidden="true">{card.name.trim().slice(0, 1)}</span>
+        <div>
+          <h3 className="dash-name">
+            <Link to={`/students/${card.student_id}`}>{card.name}</Link>
+          </h3>
+          <p className="muted dash-meta">
+            {[card.track, card.grade].filter(Boolean).join(' · ')}
+            {card.target_rank === null ? '' : ` · رتبهٔ هدف ${formatCount(card.target_rank)}`}
+          </p>
+        </div>
+      </div>
       {exam === null && !pinLocked ? null : (
         <p className="dash-flags">
           {exam === null ? null : <span className="badge">{exam}</span>}

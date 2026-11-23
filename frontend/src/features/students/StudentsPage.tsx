@@ -5,6 +5,7 @@ import { listStudents } from '../../api/students';
 import { useDocumentTitle } from '../../app/useDocumentTitle';
 import { JalaliDate } from '../../components/JalaliDate';
 import { QueryState } from '../../components/QueryState';
+import { AppIcon } from '../../components/AppIcon';
 import { isPinLocked } from './studentUtils';
 
 export function StudentsPage() {
@@ -23,9 +24,12 @@ export function StudentsPage() {
   return (
     <>
       <div className="page-head">
-        <h1>دانش‌آموزان</h1>
+        <div className="counselor-list-title">
+          <span className="intro-icon"><AppIcon name="users" /></span>
+          <div><h1>دانش‌آموزان</h1><p className="muted">همراهان شما در مسیر یادگیری؛ اطلاعات و برنامهٔ هر نفر در یک نگاه.</p></div>
+        </div>
         <Link className="btn btn-primary" to="/students/new">
-          دانش‌آموز جدید
+          <AppIcon name="users" />دانش‌آموز جدید
         </Link>
       </div>
       <div className="toggle-group">
