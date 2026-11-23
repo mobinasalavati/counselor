@@ -6,7 +6,8 @@
 #   snapshots                     list the snapshots
 #   restore-check [SNAP|latest]   restore into a scratch database, compare with the live one, drop it
 #   restore --target-db NAME [--replace-live] [SNAP|latest]
-#   drill                         init (if needed) + backup + restore-check latest, ending "drill ok"
+#   drill                         init (if needed) + backup + restore-check latest, ending "drill ok"; its backup
+#                                 writes /state/drill-last-success, never the healthcheck's /state/last-success
 set -uo pipefail
 # shellcheck source=log.sh
 . /usr/local/bin/log.sh
@@ -53,7 +54,8 @@ case "$cmd" in
   restore) exec /usr/local/bin/restore.sh restore "$@" ;;
   drill)
     init_repo || exit 1
-    /usr/local/bin/backup.sh || exit 1
+    # own marker: a drill (usually into a throwaway repository) must not refresh the production freshness marker
+    BACKUP_MARKER=/state/drill-last-success /usr/local/bin/backup.sh || exit 1
     /usr/local/bin/restore.sh check latest || exit 1
     log INFO "drill ok"
     ;;

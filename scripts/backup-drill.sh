@@ -4,11 +4,14 @@
 # ENV_FILE (optional) is passed to docker compose as --env-file (default: the repo's .env).
 #
 # 1. success: `backup drill` into a throwaway repository inside the container (init + backup + restore-check
-#    of the live database) exits 0 and ends with a JSON "drill ok" line; the success marker is then set.
-# 2. failure: the same drill with a wrong PGPASSWORD exits non-zero, prints a JSON ERROR line and leaves
-#    /state/last-success unchanged.
-# The drill's repository lives in the one-off container's /tmp and disappears with it. Run it in CI or
-# staging: on a production host the success case would refresh the real freshness marker.
+#    of the live database) exits 0 and ends with a JSON "drill ok" line; the drill's own marker
+#    /state/drill-last-success is then set.
+# 2. failure: the same drill with a wrong PGPASSWORD exits non-zero, prints a JSON ERROR line and leaves the
+#    drill marker unchanged.
+# 3. the production freshness marker /state/last-success (read by the healthcheck) is unchanged by the whole
+#    drill. If it does not exist, a sentinel is written first and removed again at the end.
+# 4. log redaction: a credential that straddles the 600-character cut of an error field leaves no fragment.
+# The drill's repository lives in the one-off container's /tmp and disappears with it.
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
@@ -21,7 +24,18 @@ failed=0
 pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1"; failed=1; }
 
-read_marker() { "${compose[@]}" run --rm --no-deps -T --entrypoint cat backup /state/last-success 2>/dev/null; }
+in_backup() { "${compose[@]}" run --rm --no-deps -T --entrypoint sh backup -c "$1" 2>/dev/null; }
+read_file() { in_backup "cat $1"; }
+
+# --- production marker: remember it (or plant a sentinel) so the drill can be shown not to touch it
+prod_before=$(read_file /state/last-success)
+planted=false
+if [ -z "$prod_before" ]; then
+  prod_before=1000000001
+  in_backup "echo $prod_before > /state/last-success" || { echo "cannot write the sentinel marker"; exit 1; }
+  planted=true
+  trap 'in_backup "rm -f /state/last-success"' EXIT
+fi
 
 echo "== drill (success case)"
 out=$("${compose[@]}" run --rm -T "${drill_env[@]}" backup drill 2>&1)
@@ -33,12 +47,12 @@ if grep -q '"msg":"drill ok"' <<<"$last"; then pass "last JSON line is drill ok"
 if grep -Eq '"level":"ERROR"' <<<"$out"; then fail "success case logged an ERROR line"; else pass "no ERROR line"; fi
 if grep -q 'drill-only' <<<"$out"; then fail "repository password appears in the output"; else pass "password not logged"; fi
 
-before=$(read_marker)
+before=$(read_file /state/drill-last-success)
 now=$(date +%s)
 if [[ "$before" =~ ^[0-9]+$ ]] && [ $((now - before)) -lt 600 ]; then
-  pass "marker set by the successful drill ($before)"
+  pass "drill marker set by the successful drill ($before)"
 else
-  fail "marker missing or stale after the successful drill: '$before'"
+  fail "drill marker missing or stale after the successful drill: '$before'"
 fi
 
 echo "== drill (failure case: wrong PGPASSWORD)"
@@ -51,8 +65,51 @@ echo "$out"
 if grep '^{' <<<"$out" | grep -q '"level":"ERROR"'; then pass "JSON ERROR line logged"; else fail "no JSON ERROR line"; fi
 if grep -q '"msg":"drill ok"' <<<"$out"; then fail "failing drill printed drill ok"; else pass "no drill ok"; fi
 if grep -q 'drill-only' <<<"$out"; then fail "repository password appears in the output"; else pass "password not logged"; fi
-after=$(read_marker)
-[ "$after" = "$before" ] && pass "marker unchanged ($after)" || fail "marker changed: '$before' -> '$after'"
+after=$(read_file /state/drill-last-success)
+[ "$after" = "$before" ] && pass "drill marker unchanged ($after)" || fail "drill marker changed: '$before' -> '$after'"
 
+prod_after=$(read_file /state/last-success)
+if [ "$prod_after" = "$prod_before" ]; then
+  pass "production marker /state/last-success untouched by the drill ($prod_after)"
+else
+  fail "production marker changed by the drill: '$prod_before' -> '$prod_after'"
+fi
+
+echo "== redaction across the 600-character cut of an error field"
+# Each secret is placed so that the last 600 characters of the error text start in its middle. The error
+# field must contain no 5-character fragment of it.
+url_pw=UrlPwAbCdEfGhIjKlMn
+repo_pw=RepoPwQrStUvWxYz0123
+other_pw=OthPwZyXwVuTsRqPoNm
+# shellcheck disable=SC2016 # expanded inside the container
+redact_out=$("${compose[@]}" run --rm --no-deps -T \
+  -e "RESTIC_REPOSITORY=rest:https://drilluser:$url_pw@repo.invalid/r" -e "RESTIC_PASSWORD=$repo_pw" \
+  -e "T_URL_PW=$url_pw" -e "T_OTHER_PW=$other_pw" \
+  --entrypoint bash backup -c '
+    . /usr/local/bin/log.sh
+    f=$(mktemp)
+    # one line PREFIX SECRET SUFFIX PADDING whose last 600 characters begin 10 characters before the
+    # end of SECRET, i.e. the cut falls inside it
+    straddle() {
+      local pad=$((600 - 10 - ${#3}))
+      printf "%s%s%s%0${pad}d\n" "$1" "$2" "$3" 0 >"$f"
+      log ERROR "redaction check" case "$4" error "$(last_lines "$f")"
+    }
+    straddle "retry: Head rest:https://drilluser:" "$T_URL_PW" "@repo.invalid/r/config: refused " repository_url
+    straddle "wrong password " "$RESTIC_PASSWORD" " " restic_password
+    straddle "dial http://someone:" "$T_OTHER_PW" "@other.invalid/x " other_url
+  ' 2>&1)
+echo "$redact_out" | cut -c1-160
+[ "$(grep -c '"msg":"redaction check"' <<<"$redact_out")" -eq 3 ] && pass "three redaction lines" || fail "redaction lines missing"
+for pw in "$url_pw" "$repo_pw" "$other_pw"; do
+  leaked=""
+  for ((i = 0; i + 5 <= ${#pw}; i++)); do
+    frag=${pw:i:5}
+    if grep -qF "$frag" <<<"$redact_out"; then leaked="$frag"; break; fi
+  done
+  [ -z "$leaked" ] && pass "no fragment of ${pw:0:5}... in the log" || fail "fragment '$leaked' of ${pw:0:5}... leaked"
+done
+
+if [ "$planted" = true ]; then in_backup "rm -f /state/last-success" && trap - EXIT; fi
 if [ "$failed" -ne 0 ]; then echo "backup drill FAILED"; exit 1; fi
 echo "backup drill passed"

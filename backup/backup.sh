@@ -6,7 +6,9 @@ set -uo pipefail
 # shellcheck source=log.sh
 . /usr/local/bin/log.sh
 
-MARKER=/state/last-success
+# The healthcheck reads /state/last-success; the drill points this elsewhere so a backup into its throwaway
+# repository never counts as a production success.
+MARKER="${BACKUP_MARKER:-/state/last-success}"
 err=$(mktemp)
 out=$(mktemp)
 trap 'rm -f "$err" "$out"' EXIT
