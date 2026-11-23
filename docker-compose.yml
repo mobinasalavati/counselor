@@ -191,6 +191,9 @@ networks:
     ipam:
       config:
         - subnet: 172.31.250.0/24
+          # Dynamic addresses (every service but nginx, and the one-off `run` containers of the scripts) come
+          # from the upper half only, so none can ever take nginx's fixed 172.31.250.10 (the only TRUSTED_PROXIES).
+          ip_range: 172.31.250.128/25
 
 volumes:
   pgdata:

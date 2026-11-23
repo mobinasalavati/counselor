@@ -43,12 +43,13 @@ log() {
   printf '%s}\n' "$line"
 }
 
-# last_lines FILE -> the last 5 lines of FILE joined by " | ", redacted, then cut to the last 600 characters
-# (the final error; restic's retry messages come first) for error fields
+# last_lines FILE -> the last 5 lines of FILE, redacted, joined by " | ", then cut to the last 600 characters
+# (the final error; restic's retry messages come first) for error fields. Redaction runs on the raw lines,
+# before the join, so a secret that itself contains '|' is still matched verbatim.
 last_lines() {
   local s
-  s=$(tail -n 5 "$1" 2>/dev/null | tr '\n' '|' | sed 's/|$//; s/|/ | /g')
-  s=$(redact "$s")
+  s=$(redact "$(tail -n 5 "$1" 2>/dev/null)")
+  s="${s//$'\n'/ | }"
   [ "${#s}" -le 600 ] || s="...${s: -600}"
   printf '%s' "$s"
 }

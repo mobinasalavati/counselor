@@ -9,8 +9,10 @@
 # 2. failure: the same drill with a wrong PGPASSWORD exits non-zero, prints a JSON ERROR line and leaves the
 #    drill marker unchanged.
 # 3. the production freshness marker /state/last-success (read by the healthcheck) is unchanged by the whole
-#    drill. If it does not exist, a sentinel is written first and removed again at the end.
-# 4. log redaction: a credential that straddles the 600-character cut of an error field leaves no fragment.
+#    drill. If it does not exist, a sentinel is written first and removed again at the end (only while the
+#    marker still holds the sentinel). On a live stack run the drill after the backup service logged `backup ok`.
+# 4. log redaction: a credential that straddles the 600-character cut of an error field, or that contains '|'
+#    (the separator of the joined error lines), leaves no fragment.
 # The drill's repository lives in the one-off container's /tmp and disappears with it.
 set -uo pipefail
 
@@ -30,11 +32,16 @@ read_file() { in_backup "cat $1"; }
 # --- production marker: remember it (or plant a sentinel) so the drill can be shown not to touch it
 prod_before=$(read_file /state/last-success)
 planted=false
+# Removes the sentinel only while the marker still holds it: a real marker written meanwhile by the running
+# backup container (its start-up backup to a slow off-site repository) is never deleted.
+remove_sentinel() {
+  in_backup "if [ \"\$(cat /state/last-success 2>/dev/null)\" = $prod_before ]; then rm -f /state/last-success; fi"
+}
 if [ -z "$prod_before" ]; then
   prod_before=1000000001
   in_backup "echo $prod_before > /state/last-success" || { echo "cannot write the sentinel marker"; exit 1; }
   planted=true
-  trap 'in_backup "rm -f /state/last-success"' EXIT
+  trap remove_sentinel EXIT
 fi
 
 echo "== drill (success case)"
@@ -81,10 +88,11 @@ echo "== redaction across the 600-character cut of an error field"
 url_pw=UrlPwAbCdEfGhIjKlMn
 repo_pw=RepoPwQrStUvWxYz0123
 other_pw=OthPwZyXwVuTsRqPoNm
+pipe_pw='PgPw|GhJkLmNbVcXz'
 # shellcheck disable=SC2016 # expanded inside the container
 redact_out=$("${compose[@]}" run --rm --no-deps -T \
   -e "RESTIC_REPOSITORY=rest:https://drilluser:$url_pw@repo.invalid/r" -e "RESTIC_PASSWORD=$repo_pw" \
-  -e "T_URL_PW=$url_pw" -e "T_OTHER_PW=$other_pw" \
+  -e "PGPASSWORD=$pipe_pw" -e "T_URL_PW=$url_pw" -e "T_OTHER_PW=$other_pw" \
   --entrypoint bash backup -c '
     . /usr/local/bin/log.sh
     f=$(mktemp)
@@ -98,10 +106,11 @@ redact_out=$("${compose[@]}" run --rm --no-deps -T \
     straddle "retry: Head rest:https://drilluser:" "$T_URL_PW" "@repo.invalid/r/config: refused " repository_url
     straddle "wrong password " "$RESTIC_PASSWORD" " " restic_password
     straddle "dial http://someone:" "$T_OTHER_PW" "@other.invalid/x " other_url
+    straddle "password authentication failed: " "$PGPASSWORD" " " pg_password_with_pipe
   ' 2>&1)
 echo "$redact_out" | cut -c1-160
-[ "$(grep -c '"msg":"redaction check"' <<<"$redact_out")" -eq 3 ] && pass "three redaction lines" || fail "redaction lines missing"
-for pw in "$url_pw" "$repo_pw" "$other_pw"; do
+[ "$(grep -c '"msg":"redaction check"' <<<"$redact_out")" -eq 4 ] && pass "four redaction lines" || fail "redaction lines missing"
+for pw in "$url_pw" "$repo_pw" "$other_pw" "$pipe_pw"; do
   leaked=""
   for ((i = 0; i + 5 <= ${#pw}; i++)); do
     frag=${pw:i:5}
@@ -110,6 +119,6 @@ for pw in "$url_pw" "$repo_pw" "$other_pw"; do
   [ -z "$leaked" ] && pass "no fragment of ${pw:0:5}... in the log" || fail "fragment '$leaked' of ${pw:0:5}... leaked"
 done
 
-if [ "$planted" = true ]; then in_backup "rm -f /state/last-success" && trap - EXIT; fi
+if [ "$planted" = true ]; then remove_sentinel && trap - EXIT; fi
 if [ "$failed" -ne 0 ]; then echo "backup drill FAILED"; exit 1; fi
 echo "backup drill passed"

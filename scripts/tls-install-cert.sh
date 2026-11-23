@@ -29,7 +29,8 @@ fi
 echo "==> validating and installing the certificate into $tls_vol"
 # The pair travels on stdin (never as a bind mount or an environment variable): key, a separator, the chain.
 # MSYS_NO_PATHCONV keeps Git Bash on Windows from rewriting the container paths.
-{ cat "$privkey"; echo "-----KONKOOR-TLS-SPLIT-----"; cat "$fullchain"; } |
+# The echo before the separator ends a key file that lacks a final newline (a blank line is harmless in PEM).
+{ cat "$privkey"; echo; echo "-----KONKOOR-TLS-SPLIT-----"; cat "$fullchain"; } |
 MSYS_NO_PATHCONV=1 docker run --rm -i -v "$tls_vol:/tls" alpine:3.24.4 sh -euc '
   apk add --no-cache --quiet openssl
   umask 077
@@ -63,4 +64,21 @@ if [ -n "$("${compose[@]}" ps -q --status running nginx 2>/dev/null)" ]; then
   "${compose[@]}" exec -T nginx nginx -s reload
 else
   echo "nginx is not running; it will use the installed certificate when it starts"
+fi
+
+# A Let's Encrypt lineage from scripts/tls-init.sh (or a running certbot) would overwrite this pair at its next
+# renewal through the deploy hook. Warn only: the operator may be switching over on purpose.
+le_lineage=false
+le_vol="${project}_letsencrypt"
+if docker volume inspect "$le_vol" >/dev/null 2>&1 &&
+  MSYS_NO_PATHCONV=1 docker run --rm -v "$le_vol:/le:ro" alpine:3.24.4 test -e /le/renewal/konkoor.conf; then
+  le_lineage=true
+fi
+certbot_running=$(docker ps -q --filter "label=com.docker.compose.project=$project" \
+  --filter "label=com.docker.compose.service=certbot")
+if [ "$le_lineage" = true ] || [ -n "$certbot_running" ]; then
+  echo "WARNING: a Let's Encrypt certificate (lineage 'konkoor') exists or certbot is running for this stack." >&2
+  echo "  Whenever certbot runs, its renewal deploy hook overwrites the certificate you just installed. To stop it:" >&2
+  echo "    docker compose --profile letsencrypt rm -sf certbot" >&2
+  echo "  and remove letsencrypt from COMPOSE_PROFILES in .env (keep backup in it)." >&2
 fi

@@ -86,4 +86,5 @@ echo "==> reloading nginx with the new certificate"
 
 echo "==> starting the certbot renewal service"
 "${compose[@]}" --profile letsencrypt up -d
-echo "Done. Add COMPOSE_PROFILES=letsencrypt to the deploy host's .env so later 'docker compose up -d' keeps certbot running."
+echo "Done. Make sure COMPOSE_PROFILES in the deploy host's .env contains letsencrypt (e.g. COMPOSE_PROFILES=backup,letsencrypt;"
+echo "keep backup in it) so later 'docker compose up -d' keeps certbot running."

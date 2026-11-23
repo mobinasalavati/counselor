@@ -4,7 +4,8 @@
 #   (goose version equal, at least one table restored), prints the row counts and drops the scratch database.
 # restore.sh restore --target-db NAME [--replace-live] [SNAPSHOT|latest]
 #   Restores the dump into NAME (created if missing). NAME equal to $PGDATABASE is refused unless
-#   --replace-live (then existing objects are dropped first; stop the backend before doing this).
+#   --replace-live (then the whole public schema is dropped and rebuilt from the dump, including objects a
+#   newer migration added; stop the backend before doing this).
 # Both run in a single transaction and exit non-zero with one JSON ERROR line on any failure.
 set -uo pipefail
 # shellcheck source=log.sh
@@ -34,12 +35,32 @@ snapshot_args() { # snapshot_args SNAPSHOT -> restic dump arguments
   if [ "$1" = latest ]; then echo "--tag nightly latest"; else echo "$1"; fi
 }
 
-restore_into() { # restore_into DB SNAPSHOT [pg_restore options...]
+restore_into() { # restore_into DB SNAPSHOT
   local db="$1" snap="$2"
-  shift 2
   # shellcheck disable=SC2046 # snapshot_args is two words for latest
   restic dump --quiet $(snapshot_args "$snap") konkoor.dump 2>>"$err" \
-    | pg_restore --no-owner --exit-on-error --single-transaction "$@" -d "$db" 2>>"$err"
+    | pg_restore --no-owner --exit-on-error --single-transaction -d "$db" 2>>"$err"
+}
+
+# replace_live DB SNAPSHOT: empties the public schema and restores the snapshot into it, in one transaction.
+# Dropping the whole schema (not pg_restore --clean, which drops only the objects in the archive) also removes
+# tables and indexes created by a newer migration, so going back across a migration leaves no object that the
+# next forward deploy would try to create again, and a newer table with a foreign key to a restored one cannot
+# block the drop. The schema is recreated as PostgreSQL ships it (owner pg_database_owner, USAGE for PUBLIC);
+# the extension btree_gist (dropped with the schema) is recreated by the archive's own CREATE EXTENSION entry.
+# COMMIT is sent only when restic and pg_restore both succeeded: if either fails, psql reaches the end of its
+# input inside the open transaction and the server rolls everything back (nothing changes).
+replace_live() {
+  local db="$1" snap="$2"
+  {
+    printf '%s\n' 'SET client_min_messages = warning;' 'BEGIN;' 'DROP SCHEMA public CASCADE;' \
+      'CREATE SCHEMA public AUTHORIZATION pg_database_owner;' 'GRANT USAGE ON SCHEMA public TO PUBLIC;' \
+      "COMMENT ON SCHEMA public IS 'standard public schema';"
+    # shellcheck disable=SC2046 # snapshot_args is two words for latest
+    restic dump --quiet $(snapshot_args "$snap") konkoor.dump 2>>"$err" \
+      | pg_restore --no-owner -f - 2>>"$err" \
+      && printf '%s\n' 'COMMIT;'
+  } | psql -X -q -v ON_ERROR_STOP=1 -d "$db" >/dev/null 2>>"$err"
 }
 
 cmd="${1:-}"
@@ -81,14 +102,15 @@ case "$cmd" in
     done
     valid_name "$target" || fail usage "--target-db NAME is required (letters, digits, underscore)"
     valid_snap "$snap" || fail usage "invalid snapshot: $snap"
-    opts=()
     if [ "$target" = "$PGDATABASE" ]; then
       [ "$replace_live" = true ] || fail refused "target is the live database $PGDATABASE; add --replace-live (stop the backend first)"
-      opts=(--clean --if-exists)
-    elif ! db_exists "$target"; then
-      sql -d "$PGDATABASE" -c "CREATE DATABASE $target" 2>>"$err" || fail target_db ""
+      replace_live "$target" "$snap" || fail restore_failed ""
+    else
+      if ! db_exists "$target"; then
+        sql -d "$PGDATABASE" -c "CREATE DATABASE $target" 2>>"$err" || fail target_db ""
+      fi
+      restore_into "$target" "$snap" || fail restore_failed ""
     fi
-    restore_into "$target" "$snap" "${opts[@]}" || fail restore_failed ""
     log INFO "restore ok" snapshot "$snap" target_db "$target"
     ;;
 
