@@ -27,6 +27,29 @@ afterEach(() => {
 });
 
 describe('TodayPage', () => {
+  it('offers a clear current-day action using the server date', async () => {
+    mockToday();
+    renderStudentApp('/me');
+    const action = await screen.findByRole('region', { name: 'گزارش امروز' });
+    expect(within(action).getByRole('link', { name: 'ثبت گزارش امروز' }))
+      .toHaveAttribute('href', '/me/report/2026-10-08');
+  });
+
+  it('offers editing in the current-day action when today is already reported', async () => {
+    mockToday(aStudentPlan({ today: '2026-10-07' }));
+    renderStudentApp('/me');
+    const action = await screen.findByRole('region', { name: 'گزارش امروز' });
+    expect(within(action).getByRole('link', { name: 'ویرایش گزارش امروز' }))
+      .toHaveAttribute('href', '/me/report/2026-10-07');
+  });
+
+  it('does not offer a current-day action before a plan starts', async () => {
+    mockToday(aStudentPlan({ today: '2026-09-30', earliest_report_date: null, latest_report_date: null }));
+    renderStudentApp('/me');
+    await screen.findByText(/^برنامهٔ شما از/);
+    expect(screen.queryByRole('region', { name: 'گزارش امروز' })).not.toBeInTheDocument();
+  });
+
   it('shows the heading, the range and the server date', async () => {
     mockToday();
     renderStudentApp('/me');
@@ -60,7 +83,7 @@ describe('TodayPage', () => {
     expect(within(today).getByText('ثبت نشده')).toBeInTheDocument();
     const add = within(today).getByRole('link', { name: 'ثبت گزارش' });
     expect(add).toHaveAttribute('href', '/me/report/2026-10-08');
-    expect(add).toHaveClass('btn-primary');
+    expect(add).not.toHaveClass('btn-primary');
 
     expect(within(yesterday).getByText('دیروز')).toBeInTheDocument();
     expect(within(yesterday).getByText('ثبت شده')).toBeInTheDocument();
@@ -115,6 +138,7 @@ describe('TodayPage', () => {
     expect(await screen.findByText('هنوز برنامهٔ فعالی برای شما ثبت نشده است.')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'برنامهٔ من' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'گزارش امروز' })).not.toBeInTheDocument();
   });
 
   it('drops a cached plan for the empty state when the plan closes while the page is open, with no counselor text', async () => {

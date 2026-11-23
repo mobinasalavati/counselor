@@ -7,6 +7,7 @@ import type { StudentListItem } from '../../api/types';
 import { useDocumentTitle } from '../../app/useDocumentTitle';
 import { JalaliDate } from '../../components/JalaliDate';
 import { QueryState } from '../../components/QueryState';
+import { AppIcon } from '../../components/AppIcon';
 import { DashboardCard } from './DashboardCard';
 
 /** Ids of students whose PIN is locked right now (`Date.now()`, never a calendar-date parse). */
@@ -37,7 +38,7 @@ export function DashboardPage() {
 
   return (
     <>
-      <h1>داشبورد</h1>
+      <div className="counselor-page-intro"><span className="intro-icon"><AppIcon name="chart" /></span><div><p className="eyebrow">یک نگاه، برای همراهی بهتر</p><h1>داشبورد</h1><p className="muted">وضعیت دانش‌آموزان و قدم بعدی هر برنامه را مرور کنید.</p></div></div>
       <QueryState query={dashboard}>
         {(data) =>
           data.students.length === 0 ? (

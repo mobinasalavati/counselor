@@ -4,6 +4,8 @@ import { errorMessage } from '../api/errors';
 import { useDocumentTitle } from '../app/useDocumentTitle';
 import { useAuth } from './AuthProvider';
 import { safeNext } from './safeNext';
+import { StudyArtwork } from '../components/StudyArtwork';
+import { AppIcon } from '../components/AppIcon';
 
 export function LoginPage() {
   useDocumentTitle('ورود');
@@ -44,6 +46,8 @@ export function LoginPage() {
 
   return (
     <main className="login" id="main">
+      <StudyArtwork />
+      <p className="eyebrow"><AppIcon name="book" /> همراه مسیر یادگیری</p>
       <h1>ورود</h1>
       <p className="muted">برای ادامه با حساب مشاور وارد شوید.</p>
       <form className="card form" onSubmit={onSubmit}>
@@ -79,7 +83,7 @@ export function LoginPage() {
           />
         </div>
         <button type="submit" className="btn btn-primary" disabled={pending}>
-          {pending ? 'در حال ورود…' : 'ورود'}
+          <AppIcon name="lock" />{pending ? 'در حال ورود…' : 'ورود'}
         </button>
       </form>
     </main>

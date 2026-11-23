@@ -1,5 +1,6 @@
 import type { StudentPlanTask } from '../api/types';
 import { FieldMessage, fieldProps } from '../components/FieldMessage';
+import { AppIcon } from '../components/AppIcon';
 import { formatNumber } from '../lib/format';
 import { UNIT_LABEL } from '../lib/labels';
 import { type FieldValues, fieldKey } from './reportForm';
@@ -56,7 +57,7 @@ export function ReportTaskFields({
       className="student-report-task"
       aria-describedby={entryError ? `${entryId}-error` : undefined}
     >
-      <legend>{`${task.subject_name} — ${task.title}`}</legend>
+      <legend><span className="subject-icon"><AppIcon name={task.task_type === 'test' ? 'edit' : 'book'} /></span>{`${task.subject_name} — ${task.title}`}</legend>
       <p className="muted student-hint">
         {`هدف: ${formatNumber(task.target_value)} ${unit} · تا امروز: ${formatNumber(task.done_so_far)}`}
       </p>

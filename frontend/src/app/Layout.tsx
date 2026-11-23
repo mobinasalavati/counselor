@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
 import { APP_NAME } from './useDocumentTitle';
+import { AppIcon } from '../components/AppIcon';
 
 export function Layout() {
   const { counselor, signOut } = useAuth();
@@ -19,12 +20,12 @@ export function Layout() {
         پرش به محتوای اصلی
       </a>
       <header className="app-header">
-        <span className="brand">{APP_NAME}</span>
+        <span className="brand"><span className="brand-mark"><AppIcon name="book" /></span>{APP_NAME}</span>
         <nav aria-label="ناوبری اصلی" className="app-nav">
           <NavLink to="/" end>
-            داشبورد
+            <AppIcon name="home" />داشبورد
           </NavLink>
-          <NavLink to="/students">دانش‌آموزان</NavLink>
+          <NavLink to="/students"><AppIcon name="users" />دانش‌آموزان</NavLink>
         </nav>
         <div className="app-user">
           <span className="counselor-name">{counselor?.name}</span>
@@ -34,7 +35,7 @@ export function Layout() {
             onClick={onSignOut}
             disabled={leaving}
           >
-            خروج
+            <AppIcon name="logout" />خروج
           </button>
         </div>
       </header>

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Outlet } from 'react-router';
+import { AppIcon } from '../components/AppIcon';
 import { RouteNotice } from '../components/RouteNotice';
 import { useStudentSession } from './StudentSession';
 
@@ -19,7 +20,7 @@ export function StudentLayout() {
         پرش به محتوای اصلی
       </a>
       <header className="student-header">
-        <span className="student-brand">برنامهٔ مطالعهٔ من</span>
+        <span className="student-brand"><span className="brand-mark"><AppIcon name="book" /></span>برنامهٔ مطالعهٔ من</span>
         <span className="student-name">{profile?.name}</span>
         <button
           type="button"
@@ -27,12 +28,13 @@ export function StudentLayout() {
           onClick={onSignOut}
           disabled={leaving}
         >
-          خروج
+          <AppIcon name="logout" /> خروج
         </button>
       </header>
       <main id="main" tabIndex={-1} className="student-main">
-        <RouteNotice />
+        <RouteNotice showSuccessIcon />
         <Outlet />
+        <footer className="student-footer"><AppIcon name="leaf" /> قدم‌های کوچک هم بخشی از مسیرند.</footer>
       </main>
     </div>
   );

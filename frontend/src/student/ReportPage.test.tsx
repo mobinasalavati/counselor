@@ -354,6 +354,9 @@ describe('ReportPage', () => {
     });
     renderStudentApp('/me/report/2026-10-08');
 
+    expect(await screen.findByRole('link', { name: 'برنامهٔ من' }))
+      .toHaveAttribute('href', '/me');
+
     expect(await screen.findByText('هنوز برنامهٔ فعالی برای شما ثبت نشده است.')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'ثبت گزارش' })).not.toBeInTheDocument();

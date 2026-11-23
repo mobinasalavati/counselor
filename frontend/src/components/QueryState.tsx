@@ -1,6 +1,7 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
+import { AppIcon } from './AppIcon';
 import { isApiError, errorMessage } from '../api/errors';
 
 const NOT_FOUND =
@@ -33,6 +34,7 @@ export function QueryState<T>({
   if (query.isPending) {
     return (
       <div className="page-status" role="status">
+        <AppIcon name="book" className="state-icon" />
         در حال بارگذاری…
       </div>
     );
@@ -42,6 +44,7 @@ export function QueryState<T>({
     if (isApiError(err) && err.status === 404) {
       return (
         <div className="page-status">
+          <AppIcon name="book" className="state-icon" />
           <p>{NOT_FOUND}</p>
           <Link to={home.to}>{home.label}</Link>
         </div>

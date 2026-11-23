@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { STUDENT_APP_NAME, useDocumentTitle } from '../app/useDocumentTitle';
 import { FieldMessage, fieldProps } from '../components/FieldMessage';
 import { RouteNotice } from '../components/RouteNotice';
+import { StudyArtwork } from '../components/StudyArtwork';
+import { AppIcon } from '../components/AppIcon';
 import { toLatinDigits } from '../lib/digits';
 import { formatDuration } from '../lib/format';
 import { STUDENT_HOME, isAccessToken } from './paths';
@@ -48,7 +50,8 @@ export function PinPage() {
 
   if (!validToken) {
     return (
-      <main className="student-main student-narrow" id="main">
+      <main className="student-main student-narrow student-entry" id="main">
+        <StudyArtwork />
         <h1>ورود به برنامهٔ مطالعه</h1>
         <p className="alert">این لینک معتبر نیست؛ لینک را دوباره از مشاورتان بگیرید.</p>
       </main>
@@ -89,8 +92,11 @@ export function PinPage() {
   }
 
   return (
-    <main className="student-main student-narrow" id="main">
+    <main className="student-main student-narrow student-entry" id="main">
+      <StudyArtwork />
+      <p className="eyebrow"><AppIcon name="book" /> یک جای آرام برای برنامه‌های تو</p>
       <h1>ورود به برنامهٔ مطالعه</h1>
+      <p className="muted">خوش اومدی؛ برای دیدن برنامه‌ات وارد شو.</p>
       <RouteNotice />
       {status === 'authenticated' && profile !== null && (
         <div className="student-resume">
@@ -131,7 +137,7 @@ export function PinPage() {
           </p>
         )}
         <button type="submit" className="btn btn-primary" disabled={pending || locked}>
-          {pending ? 'در حال بررسی…' : 'ورود'}
+          <AppIcon name="lock" />{pending ? 'در حال بررسی…' : 'ورود'}
         </button>
       </form>
     </main>

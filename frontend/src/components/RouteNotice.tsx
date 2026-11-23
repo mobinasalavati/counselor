@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
+import { AppIcon } from './AppIcon';
 
 /**
  * Shows the one-shot `notice` that a redirect left in the router state (`navigate(..., { state:
@@ -7,7 +8,7 @@ import { useLocation, useNavigate } from 'react-router';
  * The notice belongs to the location it arrived on: a later navigation hides it, or replaces it when
  * that navigation carries a new notice.
  */
-export function RouteNotice() {
+export function RouteNotice({ showSuccessIcon = false }: { showSuccessIcon?: boolean }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [shown, setShown] = useState<{ text: string; at: string } | null>(null);
@@ -28,6 +29,7 @@ export function RouteNotice() {
   if (shown === null || shown.at !== at) return null;
   return (
     <p className="notice" role="status">
+      {showSuccessIcon ? <AppIcon name="check" /> : null}
       {shown.text}
     </p>
   );

@@ -1,5 +1,6 @@
 import type { StudentPlanTask } from '../api/types';
 import { Pct } from '../components/Num';
+import { AppIcon } from '../components/AppIcon';
 import { formatNumber } from '../lib/format';
 import { TASK_TYPE_LABEL, UNIT_LABEL } from '../lib/labels';
 
@@ -9,7 +10,7 @@ export function TaskProgressList({ tasks }: { tasks: StudentPlanTask[] }) {
     <ul className="student-tasks" aria-label="پیشرفت تسک‌ها">
       {tasks.map((t) => (
         <li key={t.id} className="card student-task">
-          <h3 className="student-task-title">{`${t.subject_name} — ${t.title}`}</h3>
+          <h3 className="student-task-title"><span className="subject-icon"><AppIcon name={t.task_type === 'test' ? 'edit' : 'book'} /></span>{`${t.subject_name} — ${t.title}`}</h3>
           <p className="muted student-task-type">{TASK_TYPE_LABEL[t.task_type]}</p>
           <div className="student-task-bar">
             <progress max={100} value={t.progress_pct} aria-label={`پیشرفت ${t.title}`} />

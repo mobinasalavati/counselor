@@ -6,6 +6,8 @@ import { getMyPlan, listMyReports, putMyReport, sqk } from '../api/student';
 import type { Report, ReportInput, StudentPlan } from '../api/types';
 import { STUDENT_APP_NAME, useDocumentTitle } from '../app/useDocumentTitle';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { AppIcon } from '../components/AppIcon';
+import { StudyArtwork } from '../components/StudyArtwork';
 import { FieldMessage, fieldProps } from '../components/FieldMessage';
 import { QueryState } from '../components/QueryState';
 import { formatJalali } from '../lib/jalali';
@@ -57,7 +59,17 @@ export function ReportPage() {
 
   return (
     <>
-      <h1>{title}</h1>
+      <Link className="back-link" to={STUDENT_HOME}>
+        <AppIcon name="arrow" />برنامهٔ من
+      </Link>
+      <div className="report-intro">
+        <div>
+          <p className="eyebrow"><AppIcon name="leaf" /> یک قدم برای شناخت مسیرت</p>
+          <h1>{title}</h1>
+          <p className="muted">این روز را مرور کن؛ همین قدم‌های کوچک ارزشمندند.</p>
+        </div>
+        <StudyArtwork />
+      </div>
       {noPlan ? (
         <div className="page-status">
           {failureAlert}
@@ -207,8 +219,8 @@ function ReportForm({
             onChange={change}
           />
         ))}
-        <div className="field">
-          <label htmlFor="report-note">یادداشت (اختیاری)</label>
+        <div className="field card report-note-card">
+          <label htmlFor="report-note"><AppIcon name="edit" /> یادداشت (اختیاری)</label>
           <textarea
             {...fieldProps('report-note', errors.note)}
             rows={3}
@@ -223,9 +235,13 @@ function ReportForm({
             {formError}
           </p>
         ) : null}
-        <button type="submit" className="btn btn-primary" disabled={pending}>
-          {pending ? 'در حال ثبت…' : 'ثبت گزارش'}
-        </button>
+        <div className="report-submit">
+          <p><AppIcon name="leaf" /> این گزارش کمک می‌کنه مشاورت بهتر همراهت باشه.</p>
+          <button type="submit" className="btn btn-primary" disabled={pending}>
+            <AppIcon name={pending ? 'edit' : 'check'} />
+            {pending ? 'در حال ثبت…' : 'ثبت گزارش'}
+          </button>
+        </div>
       </form>
       <ConfirmDialog
         open={confirming !== null}
