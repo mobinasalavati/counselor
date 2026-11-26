@@ -45,23 +45,34 @@ describe('DailyMinutesChart', () => {
     day('2026-10-06', 'future', null),
   ];
 
-  it('summarises only the given numbers in the accessible name', () => {
-    render(<DailyMinutesChart days={days} />);
+  // Server-sourced totals that deliberately differ from the sum of `days` (90 minutes, 1 day).
+  const server = { totalMinutes: 200, timedDays: 2 };
+
+  it('summarises the server total, never a sum of the days, in the accessible name', () => {
+    render(<DailyMinutesChart days={days} {...server} />);
     expect(screen.getByRole('img')).toHaveAttribute(
       'aria-label',
-      'ساعت مطالعهٔ روزانه: جمع ۱ ساعت و ۳۰ دقیقه در ۱ روز با زمان ثبت‌شده',
+      'ساعت مطالعهٔ روزانه: جمع ۳ ساعت و ۲۰ دقیقه در ۲ روز با زمان ثبت‌شده',
     );
   });
 
+  it('says «ثبت نشده» for an unknown total and never a zero', () => {
+    render(<DailyMinutesChart days={days} totalMinutes={null} timedDays={0} />);
+    const label = screen.getByRole('img').getAttribute('aria-label');
+    expect(label).toContain('ثبت نشده');
+    expect(label).not.toContain('۰ دقیقه');
+    expect(label).not.toContain('۰ روز');
+  });
+
   it('draws one bar for the known-time day and leaves a gap for an unknown one', () => {
-    const { container } = render(<DailyMinutesChart days={days} />);
+    const { container } = render(<DailyMinutesChart days={days} {...server} />);
     const bars = container.querySelectorAll('rect.chart-bar');
     expect(bars).toHaveLength(1);
     expect(bars[0]).toHaveAttribute('data-date', '2026-10-03');
   });
 
   it('says in the table why a day has no time', () => {
-    render(<DailyMinutesChart days={days} />);
+    render(<DailyMinutesChart days={days} {...server} />);
     expect(screen.getByRole('table', { name: 'ساعت مطالعهٔ هر روز' })).toBeInTheDocument();
     expect(rowOf('۱۲ مهر')).toHaveTextContent('ثبت نشده');
     expect(rowOf('۱۳ مهر')).toHaveTextContent('گزارش نداده');
@@ -73,6 +84,7 @@ describe('DailyMinutesChart', () => {
     const { container } = render(
       <DailyMinutesChart
         days={[day('2026-10-03', 'recorded', 60), day('2026-10-04', 'recorded', 60)]}
+        {...server}
       />,
     );
     const [first, second] = Array.from(container.querySelectorAll('rect.chart-bar'));
@@ -81,16 +93,8 @@ describe('DailyMinutesChart', () => {
   });
 
   it('never shows a zero for a day without known time', () => {
-    render(<DailyMinutesChart days={days} />);
+    render(<DailyMinutesChart days={days} {...server} />);
     expect(rowOf('۱۲ مهر')).not.toHaveTextContent('۰ دقیقه');
-  });
-
-  it('uses the server total for the summary when it is given', () => {
-    render(<DailyMinutesChart days={days} totalMinutes={200} timedDays={2} />);
-    expect(screen.getByRole('img')).toHaveAttribute(
-      'aria-label',
-      'ساعت مطالعهٔ روزانه: جمع ۳ ساعت و ۲۰ دقیقه در ۲ روز با زمان ثبت‌شده',
-    );
   });
 });
 

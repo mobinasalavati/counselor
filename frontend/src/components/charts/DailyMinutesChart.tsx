@@ -31,13 +31,10 @@ function minutesCell(day: StatsDay): string {
   }
 }
 
-function summary(days: StatsDay[], totalMinutes?: number | null, timedDays?: number): string {
-  if (totalMinutes === null) return 'ساعت مطالعهٔ روزانه: زمانی ثبت نشده است';
-  // Without the server's own total, the days given are all there is to summarise.
-  const known = days.flatMap((d) => (d.minutes === null ? [] : [d.minutes]));
-  const total = totalMinutes ?? known.reduce((a, b) => a + b, 0);
-  const count = timedDays ?? known.length;
-  return `ساعت مطالعهٔ روزانه: جمع ${formatMinutes(total)} در ${formatCount(count)} روز با زمان ثبت‌شده`;
+/** The server's own total, never a sum of the days; an unknown total is «ثبت نشده», not zero. */
+function summary(totalMinutes: number | null, timedDays: number): string {
+  if (totalMinutes === null) return `ساعت مطالعهٔ روزانه: جمع ${formatMinutes(null)}`;
+  return `ساعت مطالعهٔ روزانه: جمع ${formatMinutes(totalMinutes)} در ${formatCount(timedDays)} روز با زمان ثبت‌شده`;
 }
 
 /**
@@ -45,7 +42,7 @@ function summary(days: StatsDay[], totalMinutes?: number | null, timedDays?: num
  * API's own; this only maps them to coordinates. The first day is at the right. A day without a known
  * time (not recorded, a missed report, a legacy report) has no bar, never a zero-height one; the table
  * under the chart says which of these it is. `totalMinutes` and `timedDays` are the payload's own
- * totals for the summary; without them the summary covers the days given.
+ * totals for the accessible summary; the chart never sums the days itself.
  */
 export function DailyMinutesChart({
   days,
@@ -53,8 +50,8 @@ export function DailyMinutesChart({
   timedDays,
 }: {
   days: StatsDay[];
-  totalMinutes?: number | null;
-  timedDays?: number;
+  totalMinutes: number | null;
+  timedDays: number;
 }) {
   const known = days.flatMap((d) => (d.minutes === null ? [] : [d.minutes]));
   const maxHours = Math.max(1, Math.ceil(Math.max(0, ...known) / 60));
@@ -69,7 +66,7 @@ export function DailyMinutesChart({
           className="chart-svg"
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
           role="img"
-          aria-label={summary(days, totalMinutes, timedDays)}
+          aria-label={summary(totalMinutes, timedDays)}
           focusable="false"
         >
           {ticks.map((hours) => (
