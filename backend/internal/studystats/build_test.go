@@ -187,8 +187,8 @@ func TestBuildStats_UnknownTimeDayIsAGap(t *testing.T) {
 	for _, sub := range s.Subjects {
 		got[sub.SubjectID] = sub
 	}
-	if got[mathID].Minutes != 60 || got[physicsID].Minutes != 30 {
-		t.Errorf("subject minutes = math %d physics %d, want 60 30", got[mathID].Minutes, got[physicsID].Minutes)
+	if !eqPtr(got[mathID].Minutes, ptr(60)) || !eqPtr(got[physicsID].Minutes, ptr(30)) {
+		t.Errorf("subject minutes = math %v physics %v, want 60 30", show(got[mathID].Minutes), show(got[physicsID].Minutes))
 	}
 	if !eqPtr(got[mathID].SharePct, ptr(66.67)) || !eqPtr(got[physicsID].SharePct, ptr(33.33)) {
 		t.Errorf("shares = %v %v, want 66.67 33.33", show(got[mathID].SharePct), show(got[physicsID].SharePct))
@@ -211,10 +211,71 @@ func TestBuildStats_NoTimedDayMeansNilTotals(t *testing.T) {
 		t.Fatalf("subjects = %+v, want 2", s.Subjects)
 	}
 	for _, sub := range s.Subjects {
-		if sub.SharePct != nil || sub.Minutes != 0 {
-			t.Errorf("subject %d minutes %d share %v, want 0 nil", sub.SubjectID, sub.Minutes, show(sub.SharePct))
+		if sub.SharePct != nil || sub.Minutes != nil {
+			t.Errorf("subject %d minutes %v share %v, want nil nil", sub.SubjectID, show(sub.Minutes), show(sub.SharePct))
 		}
 	}
+}
+
+func subjectsByID(s studystats.Stats) map[int64]studystats.SubjectTime {
+	out := map[int64]studystats.SubjectTime{}
+	for _, sub := range s.Subjects {
+		out[sub.SubjectID] = sub
+	}
+	return out
+}
+
+// A subject seen only on unknown-time days has unknown time: null minutes and share, never 0 (spec §6-1),
+// even when another subject of the range has known time.
+func TestBuildStats_SubjectOnlyOnUnknownTimeDaysHasNilMinutes(t *testing.T) {
+	s := build(studystats.ScaleWeek, []studystats.PlanSpan{fixturePlan},
+		rep("2026-11-21", study(ptr[int32](60), 5)),
+		rep("2026-11-23", test(nil, 3, 3, 4)))
+	got := subjectsByID(s)
+	if !eqPtr(got[mathID].Minutes, ptr(60)) || !eqPtr(got[mathID].SharePct, ptr(100.0)) {
+		t.Errorf("math minutes %v share %v, want 60 100", show(got[mathID].Minutes), show(got[mathID].SharePct))
+	}
+	phys, ok := got[physicsID]
+	if !ok || phys.Minutes != nil || phys.SharePct != nil {
+		t.Errorf("physics = %+v (minutes %v share %v), want nil nil", phys, show(phys.Minutes), show(phys.SharePct))
+	}
+	if phys.Questions != 10 || !eqPtr(phys.ScorePct, analytics.ScorePct(3, 3, 10)) {
+		t.Errorf("physics questions %d score %v, want 10 and the raw-count score", phys.Questions, show(phys.ScorePct))
+	}
+	if s.Subjects[0].SubjectID != mathID || s.Subjects[1].SubjectID != physicsID {
+		t.Errorf("order = %+v, want known time first", s.Subjects)
+	}
+	if !eqPtr(s.TotalMinutes, ptr(60)) {
+		t.Errorf("total = %v, want 60", show(s.TotalMinutes))
+	}
+}
+
+// A subject with a known and an unknown day sums its known days only, and its minutes are not null.
+func TestBuildStats_SubjectMinutesSumKnownDaysOnly(t *testing.T) {
+	s := build(studystats.ScaleWeek, []studystats.PlanSpan{fixturePlan},
+		rep("2026-11-21", study(ptr[int32](45), 5), test(ptr[int32](15), 1, 0, 0)),
+		rep("2026-11-22", study(ptr[int32](30), 4), test(nil, 1, 0, 0)),
+		rep("2026-11-23", study(ptr[int32](0), 2)))
+	got := subjectsByID(s)
+	// Sat and Mon are known (45 + 0); Sun is unknown because of the physics row, so its 30 is not counted.
+	if !eqPtr(got[mathID].Minutes, ptr(45)) || !eqPtr(got[physicsID].Minutes, ptr(15)) {
+		t.Errorf("minutes = math %v physics %v, want 45 15", show(got[mathID].Minutes), show(got[physicsID].Minutes))
+	}
+	if !eqPtr(got[mathID].SharePct, ptr(75.0)) || !eqPtr(got[physicsID].SharePct, ptr(25.0)) {
+		t.Errorf("shares = %v %v, want 75 25", show(got[mathID].SharePct), show(got[physicsID].SharePct))
+	}
+	if !eqPtr(s.TotalMinutes, ptr(60)) || s.TimedDays != 2 {
+		t.Errorf("total %v timed %d, want 60 2", show(s.TotalMinutes), s.TimedDays)
+	}
+
+	t.Run("a subject with known zero minutes is 0, not null", func(t *testing.T) {
+		s := build(studystats.ScaleWeek, []studystats.PlanSpan{fixturePlan},
+			rep("2026-11-21", study(ptr[int32](0), 5), test(ptr[int32](20), 1, 0, 0)))
+		got := subjectsByID(s)
+		if !eqPtr(got[mathID].Minutes, ptr(0)) || !eqPtr(got[mathID].SharePct, ptr(0.0)) {
+			t.Errorf("math minutes %v share %v, want 0 0", show(got[mathID].Minutes), show(got[mathID].SharePct))
+		}
+	})
 }
 
 func TestBuildStats_ScoreIsNullWithoutTests(t *testing.T) {
@@ -265,10 +326,10 @@ func TestBuildStats_SubjectsShareAndOrder(t *testing.T) {
 		t.Fatalf("subjects = %+v", s.Subjects)
 	}
 	first, second := s.Subjects[0], s.Subjects[1]
-	if first.SubjectID != 30 || first.SubjectName != "ریاضی" || first.Minutes != 90 || !eqPtr(first.SharePct, ptr(75.0)) {
+	if first.SubjectID != 30 || first.SubjectName != "ریاضی" || !eqPtr(first.Minutes, ptr(90)) || !eqPtr(first.SharePct, ptr(75.0)) {
 		t.Errorf("first = %+v share %v, want ریاضی 90 75", first, show(first.SharePct))
 	}
-	if second.SubjectID != physicsID || second.Minutes != 30 || !eqPtr(second.SharePct, ptr(25.0)) {
+	if second.SubjectID != physicsID || !eqPtr(second.Minutes, ptr(30)) || !eqPtr(second.SharePct, ptr(25.0)) {
 		t.Errorf("second = %+v share %v, want فیزیک 30 25", second, show(second.SharePct))
 	}
 	if first.ScorePct != nil || first.Questions != 0 {

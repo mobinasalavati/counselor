@@ -48,7 +48,7 @@ func TestForStudent_AcrossPlansAndIgnoresCancelled(t *testing.T) {
 	if want := []studystats.UnitAmount{{Unit: "page", Amount: 10}}; !reflect.DeepEqual(s.Amounts, want) {
 		t.Errorf("amounts = %+v, want %+v (the cancelled plan's pages excluded)", s.Amounts, want)
 	}
-	if len(s.Subjects) != 1 || s.Subjects[0].SubjectName != "ریاضی" || s.Subjects[0].Minutes != 75 {
+	if len(s.Subjects) != 1 || s.Subjects[0].SubjectName != "ریاضی" || !eqPtr(s.Subjects[0].Minutes, ptr(75)) {
 		t.Errorf("subjects = %+v", s.Subjects)
 	}
 

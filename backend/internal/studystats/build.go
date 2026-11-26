@@ -83,12 +83,14 @@ type Day struct {
 	ScorePct  *float64 `json:"score_pct"`
 }
 
-// SubjectTime is one subject's share of the range. Minutes come from known-time days only; SharePct is nil
-// when the range has no known time (or it is all zero).
+// SubjectTime is one subject's share of the range. Minutes is the sum over known-time days only, and nil
+// when none of the subject's entries is on a known-time day (its time is unknown, never 0, spec §6-1).
+// SharePct is nil when Minutes is nil or the range's known total is 0. Questions, ScorePct and Amounts
+// count every recorded day.
 type SubjectTime struct {
 	SubjectID   int64        `json:"subject_id"`
 	SubjectName string       `json:"subject_name"`
-	Minutes     int          `json:"minutes"`
+	Minutes     *int         `json:"minutes"`
 	SharePct    *float64     `json:"share_pct"`
 	Questions   int64        `json:"questions"`
 	ScorePct    *float64     `json:"score_pct"`
@@ -163,6 +165,7 @@ type subjectAcc struct {
 	id      int64
 	name    string
 	minutes int
+	timed   bool // at least one entry on a known-time day
 	counts
 }
 
@@ -242,7 +245,9 @@ func BuildStats(scale string, from, to, today time.Time, plans []PlanSpan, repor
 			out.TimedDays++
 			totalMinutes += minutes
 			for _, e := range entries {
-				subjects[e.SubjectID].minutes += int(*e.Minutes)
+				s := subjects[e.SubjectID]
+				s.minutes += int(*e.Minutes)
+				s.timed = true
 			}
 		}
 		day.Questions = dc.attempted()
@@ -261,19 +266,30 @@ func BuildStats(scale string, from, to, today time.Time, plans []PlanSpan, repor
 
 	for _, s := range subjects {
 		st := SubjectTime{
-			SubjectID: s.id, SubjectName: s.name, Minutes: s.minutes,
+			SubjectID: s.id, SubjectName: s.name,
 			Questions: s.attempted(), ScorePct: s.score(), Amounts: s.unitAmounts(),
 		}
-		if out.TotalMinutes != nil && totalMinutes > 0 {
-			share := analytics.Round2(float64(s.minutes) / float64(totalMinutes) * 100)
-			st.SharePct = &share
+		if s.timed {
+			m := s.minutes
+			st.Minutes = &m
+			if totalMinutes > 0 {
+				share := analytics.Round2(float64(m) / float64(totalMinutes) * 100)
+				st.SharePct = &share
+			}
 		}
 		out.Subjects = append(out.Subjects, st)
 	}
+	// Most known minutes first; a subject with unknown time (nil) after every known one; then subject id.
+	sortKey := func(m *int) int {
+		if m == nil {
+			return -1
+		}
+		return *m
+	}
 	sort.Slice(out.Subjects, func(i, j int) bool {
 		a, b := out.Subjects[i], out.Subjects[j]
-		if a.Minutes != b.Minutes {
-			return a.Minutes > b.Minutes
+		if ka, kb := sortKey(a.Minutes), sortKey(b.Minutes); ka != kb {
+			return ka > kb
 		}
 		return a.SubjectID < b.SubjectID
 	})
