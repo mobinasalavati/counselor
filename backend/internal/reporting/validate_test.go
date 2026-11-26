@@ -131,8 +131,9 @@ func TestCleanInput_BlankNoteIsNull(t *testing.T) {
 func TestNew_PanicsOnBadOptions(t *testing.T) {
 	tehranLoc := tehran(t)
 	for name, o := range map[string]Options{
-		"nil location":  {BackfillDays: 7},
-		"zero backfill": {Location: tehranLoc, BackfillDays: 0},
+		"nil location":    {CutoffHour: 10},
+		"negative cutoff": {Location: tehranLoc, CutoffHour: -1},
+		"cutoff 24":       {Location: tehranLoc, CutoffHour: 24},
 	} {
 		t.Run(name, func(t *testing.T) {
 			defer func() {
@@ -146,7 +147,7 @@ func TestNew_PanicsOnBadOptions(t *testing.T) {
 }
 
 func TestNew_DefaultsClock(t *testing.T) {
-	s := New(nil, Options{Location: tehran(t), BackfillDays: 7})
+	s := New(nil, Options{Location: tehran(t), CutoffHour: 10})
 	if s.now == nil {
 		t.Fatal("now must default to time.Now")
 	}

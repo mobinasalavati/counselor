@@ -72,7 +72,7 @@ func (e *env) analysisRows(planID int64) (plan, subjects int) {
 
 // reportingSvc is a reporting service on the same database and clock as the plan service.
 func (e *env) reportingSvc() *reporting.Service {
-	return reporting.New(e.pool, reporting.Options{Location: tehran, BackfillDays: 7, Now: func() time.Time { return *e.now.Load() }})
+	return reporting.New(e.pool, reporting.Options{Location: tehran, CutoffHour: 10, Now: func() time.Time { return *e.now.Load() }})
 }
 
 func strOf(p *string) string {
@@ -334,7 +334,7 @@ func TestComplete_ThenReportsAreRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := e.reportingSvc().Upsert(ctx, sid, "2026-10-05", reporting.UpsertInput{
+	_, err := e.reportingSvc().Upsert(ctx, sid, "2026-10-08", reporting.UpsertInput{
 		Entries: []reporting.EntryInput{{TaskID: task, Correct: ptr(1), Wrong: ptr(0), Blank: ptr(0), Minutes: ptr(0)}},
 	})
 	if !errors.Is(err, reporting.ErrPlanNotActive) {

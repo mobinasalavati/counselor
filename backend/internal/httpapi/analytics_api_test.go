@@ -43,10 +43,12 @@ func planURL(id int64, suffix string) string { return "/api/v1/plans/" + itoa(id
 // 3 wrong and 1 blank (12 attempted, score 58.33).
 func (w *studentWorld) reportBoth(date string) {
 	w.e.t.Helper()
-	rec := w.s.put(date, w.bothEntries(50, 8, 3, 1))
-	if rec.Code != http.StatusOK {
-		w.e.t.Fatalf("report %s = %d %s", date, rec.Code, rec.Body.String())
-	}
+	w.e.clock.onDay(w.e.t, date, func() {
+		rec := w.s.put(date, w.bothEntries(50, 8, 3, 1))
+		if rec.Code != http.StatusOK {
+			w.e.t.Fatalf("report %s = %d %s", date, rec.Code, rec.Body.String())
+		}
+	})
 }
 
 func (w *studentWorld) complete() completionBody {

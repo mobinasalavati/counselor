@@ -40,7 +40,7 @@ type env struct {
 }
 
 // newEnv starts with the clock at 2026-10-08T09:00:00Z, i.e. today is 2026-10-08 in Tehran, and a
-// backfill window of 7 days.
+// cutoff of 10:00 (12:30 Tehran, so only 2026-10-08 is writable by default).
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	pool := testdb.New(t)
@@ -48,9 +48,9 @@ func newEnv(t *testing.T) *env {
 	e := &env{t: t, pool: pool, now: now}
 	e.setNow("2026-10-08T09:00:00Z")
 	e.svc = reporting.New(pool, reporting.Options{
-		Location:     tehran,
-		BackfillDays: 7,
-		Now:          func() time.Time { return *now.Load() },
+		Location:   tehran,
+		CutoffHour: 10,
+		Now:        func() time.Time { return *now.Load() },
 	})
 	return e
 }

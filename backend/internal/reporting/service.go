@@ -20,35 +20,38 @@ import (
 type Options struct {
 	// Location decides which calendar date "today" is (Asia/Tehran in production). Required.
 	Location *time.Location
-	// BackfillDays is how many days before today a report may still be written. Must be >= 1.
-	BackfillDays int
+	// CutoffHour (0..23) is the Tehran hour at which yesterday's report closes; 0 means only today.
+	CutoffHour int
 	// Now is the clock; nil means time.Now. Tests inject a fixed one.
 	Now func() time.Time
 }
 
 type Service struct {
-	pool     *pgxpool.Pool
-	q        *store.Queries
-	loc      *time.Location
-	backfill int
-	now      func() time.Time
+	pool   *pgxpool.Pool
+	q      *store.Queries
+	loc    *time.Location
+	cutoff int
+	now    func() time.Time
 }
 
-// New panics on a nil Location or BackfillDays < 1: both are programmer/config errors that must not
+// New panics on a nil Location or a CutoffHour outside 0..23: both are programmer/config errors that must not
 // start a server with a silently wrong reporting window.
 func New(pool *pgxpool.Pool, o Options) *Service {
 	if o.Location == nil {
 		panic("reporting: Options.Location is required")
 	}
-	if o.BackfillDays < 1 {
-		panic("reporting: Options.BackfillDays must be at least 1")
+	if o.CutoffHour < 0 || o.CutoffHour > 23 {
+		panic("reporting: Options.CutoffHour must be between 0 and 23")
 	}
 	now := o.Now
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{pool: pool, q: store.New(pool), loc: o.Location, backfill: o.BackfillDays, now: now}
+	return &Service{pool: pool, q: store.New(pool), loc: o.Location, cutoff: o.CutoffHour, now: now}
 }
 
 // today is the current calendar date in the service's location as a UTC-midnight time.
 func (s *Service) today() time.Time { return tehranToday(s.now(), s.loc) }
+
+// earliest is the oldest date a report may be written for right now (see earliestWritable).
+func (s *Service) earliest() time.Time { return earliestWritable(s.now(), s.loc, s.cutoff) }

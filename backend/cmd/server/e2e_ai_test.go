@@ -125,7 +125,7 @@ func newE2E(t *testing.T, provider *aitest.Server) *e2e {
 		t.Fatal(err)
 	}
 	cfg := config.Config{
-		Location: loc, ReportBackfillDays: 7, TrendMinAttempted: 20, TrendDeltaThreshold: 10,
+		Location: loc, ReportCutoffHour: 10, TrendMinAttempted: 20, TrendDeltaThreshold: 10,
 		AIBaseURL: provider.URL, AIAPIKey: e2eAPIKey, AIModel: "e2e-model", AITimeout: 5 * time.Second,
 	}
 	e := &e2e{t: t, pool: pool, engine: buildRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), cfg, pool, authSvc)}
@@ -199,17 +199,47 @@ func newE2E(t *testing.T, provider *aitest.Server) *e2e {
 		t.Fatal("verify-pin set no student cookie")
 	}
 
+	// The router reads the real clock, and a report can only be written for today (and for yesterday until the
+	// cutoff hour), so the two earlier days are seeded straight into the tables; only today goes through the
+	// student route.
+	last := len(e.dates) - 1
 	for i, date := range e.dates {
+		if i < last {
+			var note *string
+			if i == 1 {
+				n := e2eInjectedNote
+				note = &n
+			}
+			e.seedReport(date, note)
+			continue
+		}
 		body := map[string]any{"entries": []map[string]any{
 			{"task_id": e.studyID, "amount": 5, "minutes": 0},
 			{"task_id": e.testID, "correct": 6, "wrong": 2, "blank": 2, "minutes": 0},
 		}}
-		if i == 1 {
-			body["note"] = e2eInjectedNote
-		}
 		e.expect(e.asStudent(http.MethodPut, "/api/v1/s/me/reports/"+date, body), http.StatusOK, "put report "+date, nil)
 	}
 	return e
+}
+
+// seedReport inserts the same report the student route would store (5 pages, 6/2/2 test answers, 0 minutes)
+// for a day the route no longer accepts.
+func (e *e2e) seedReport(date string, note *string) {
+	e.t.Helper()
+	ctx := context.Background()
+	var rid int64
+	if err := e.pool.QueryRow(ctx, `INSERT INTO daily_reports (plan_id, student_id, report_date, note)
+	                                VALUES ($1, $2, $3, $4) RETURNING id`, e.planID, e.studentI, date, note).Scan(&rid); err != nil {
+		e.t.Fatalf("seed report %s: %v", date, err)
+	}
+	if _, err := e.pool.Exec(ctx, `INSERT INTO task_progress (plan_id, task_id, daily_report_id, amount, minutes)
+	                               VALUES ($1, $2, $3, 5, 0)`, e.planID, e.studyID, rid); err != nil {
+		e.t.Fatalf("seed study progress %s: %v", date, err)
+	}
+	if _, err := e.pool.Exec(ctx, `INSERT INTO task_progress (plan_id, task_id, daily_report_id, correct_count, wrong_count, blank_count, minutes)
+	                               VALUES ($1, $2, $3, 6, 2, 2, 0)`, e.planID, e.testID, rid); err != nil {
+		e.t.Fatalf("seed test progress %s: %v", date, err)
+	}
 }
 
 // schemaName and userMessage read what the fake provider needs out of a chat-completions request.

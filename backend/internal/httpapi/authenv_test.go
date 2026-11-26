@@ -38,6 +38,27 @@ func (c *fakeClock) Now() time.Time {
 	return c.t
 }
 
+func (c *fakeClock) set(t time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = t
+}
+
+// onDay runs fn with the clock at 12:30 Tehran on the given ISO date and then puts the clock back. A
+// report can only be written for today and, until the cutoff, yesterday, so a test that files a report
+// for an earlier day does it from that day instead of widening the rule.
+func (c *fakeClock) onDay(t *testing.T, date string, fn func()) {
+	t.Helper()
+	at, err := time.Parse(time.RFC3339, date+"T09:00:00Z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := c.Now()
+	c.set(at)
+	defer c.set(saved)
+	fn()
+}
+
 func (c *fakeClock) Advance(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -76,7 +97,7 @@ func newAuthEnvWith(t *testing.T, tweak func(d *httpapi.Deps, clock *fakeClock))
 		Auth:         svc,
 		Students:     students.New(pool, svc),
 		Plans:        plans.New(pool, plans.Options{Location: tehran, Now: clock.Now}),
-		Reporting:    reporting.New(pool, reporting.Options{Location: tehran, BackfillDays: 7, Now: clock.Now}),
+		Reporting:    reporting.New(pool, reporting.Options{Location: tehran, CutoffHour: 10, Now: clock.Now}),
 		Analytics:    analytics.New(pool, analytics.Options{Location: tehran, Now: clock.Now}),
 		CookieSecure: true,
 		Limits:       httpapi.NewLimits(ratelimit.WithClock(clock.Now)),

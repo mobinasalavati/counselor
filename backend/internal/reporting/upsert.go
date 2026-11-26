@@ -45,12 +45,14 @@ type Report struct {
 // and the entries against the plan's tasks. The plan lock is taken before the date is compared with the
 // range so a concurrent date edit or cancel is either waited for or waits for this report.
 func (s *Service) Upsert(ctx context.Context, studentID int64, date string, in UpsertInput) (Report, error) {
-	today := s.today()
+	now := s.now()
+	today := tehranToday(now, s.loc)
+	earliest := earliestWritable(now, s.loc, s.cutoff)
 	fe := domain.FieldErrors{}
 	d, ok := domain.ParseDate(date)
 	if !ok {
 		fe.Add("date", "invalid_date")
-	} else if code := dateProblem(d, today, s.backfill); code != "" {
+	} else if code := dateProblem(d, today, earliest); code != "" {
 		fe.Add("date", code)
 	}
 	clean := cleanInput(in, fe)
@@ -91,7 +93,7 @@ func (s *Service) Upsert(ctx context.Context, studentID int64, date string, in U
 			StudentID:  studentID,
 			ReportDate: domain.PgDate(d),
 			Note:       clean.note,
-			Earliest:   domain.PgDate(today.AddDate(0, 0, -s.backfill)),
+			Earliest:   domain.PgDate(earliest),
 			Today:      domain.PgDate(today),
 		})
 		if errors.Is(err, pgx.ErrNoRows) {

@@ -38,19 +38,44 @@ func TestTehranToday(t *testing.T) {
 	}
 }
 
+func TestEarliestWritable(t *testing.T) {
+	loc := tehran(t)
+	cases := []struct {
+		name   string
+		now    time.Time
+		cutoff int
+		want   time.Time
+	}{
+		{"09:59:59 Tehran keeps yesterday", time.Date(2026, 10, 9, 6, 29, 59, 0, time.UTC), 10, day(2026, 10, 8)},
+		{"10:00:00 Tehran closes yesterday", time.Date(2026, 10, 9, 6, 30, 0, 0, time.UTC), 10, day(2026, 10, 9)},
+		{"Tehran midnight keeps yesterday", time.Date(2026, 10, 8, 20, 30, 0, 0, time.UTC), 10, day(2026, 10, 8)},
+		{"cutoff 0: only today", time.Date(2026, 10, 8, 20, 30, 0, 0, time.UTC), 0, day(2026, 10, 9)},
+		{"cutoff 23 at 22:59 Tehran", time.Date(2026, 10, 9, 19, 29, 0, 0, time.UTC), 23, day(2026, 10, 8)},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := earliestWritable(c.now, loc, c.cutoff)
+			if !got.Equal(c.want) || got.Location() != time.UTC {
+				t.Fatalf("earliestWritable = %v, want UTC midnight %v", got, c.want)
+			}
+		})
+	}
+}
+
 func TestDateProblem(t *testing.T) {
 	today := day(2026, 10, 9)
+	earliest := day(2026, 10, 8)
 	cases := []struct {
 		date time.Time
 		want string
 	}{
 		{day(2026, 10, 9), ""},
+		{day(2026, 10, 8), ""},
+		{day(2026, 10, 7), "too_old"},
 		{day(2026, 10, 10), "in_the_future"},
-		{day(2026, 10, 2), ""},
-		{day(2026, 10, 1), "too_old"},
 	}
 	for _, c := range cases {
-		if got := dateProblem(c.date, today, 7); got != c.want {
+		if got := dateProblem(c.date, today, earliest); got != c.want {
 			t.Errorf("dateProblem(%s) = %q, want %q", c.date.Format("2006-01-02"), got, c.want)
 		}
 	}
@@ -61,18 +86,18 @@ func TestReportableRange(t *testing.T) {
 	cases := []struct {
 		name               string
 		start, end         time.Time
+		earliest           time.Time
 		wantEarly, wantLat time.Time
 		wantOK             bool
 	}{
-		{"plan spans the window", day(2026, 10, 1), day(2026, 10, 31), day(2026, 10, 2), day(2026, 10, 9), true},
-		{"plan starts inside the window", day(2026, 10, 8), day(2026, 10, 31), day(2026, 10, 8), day(2026, 10, 9), true},
-		{"plan ends inside the window", day(2026, 10, 1), day(2026, 10, 5), day(2026, 10, 2), day(2026, 10, 5), true},
-		{"plan starts tomorrow", day(2026, 10, 10), day(2026, 10, 31), time.Time{}, time.Time{}, false},
-		{"plan ended 8 days ago", day(2026, 9, 1), day(2026, 10, 1), time.Time{}, time.Time{}, false},
+		{"plan spans the window", day(2026, 10, 1), day(2026, 10, 31), day(2026, 10, 8), day(2026, 10, 8), day(2026, 10, 9), true},
+		{"plan ended yesterday, still open", day(2026, 10, 1), day(2026, 10, 8), day(2026, 10, 8), day(2026, 10, 8), day(2026, 10, 8), true},
+		{"plan ended yesterday, cutoff passed", day(2026, 10, 1), day(2026, 10, 8), day(2026, 10, 9), time.Time{}, time.Time{}, false},
+		{"plan starts tomorrow", day(2026, 10, 10), day(2026, 10, 31), day(2026, 10, 8), time.Time{}, time.Time{}, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			early, late, ok := reportableRange(c.start, c.end, today, 7)
+			early, late, ok := reportableRange(c.start, c.end, today, c.earliest)
 			if ok != c.wantOK {
 				t.Fatalf("ok = %v, want %v", ok, c.wantOK)
 			}

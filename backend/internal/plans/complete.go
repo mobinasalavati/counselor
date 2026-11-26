@@ -31,7 +31,7 @@ type Completion struct {
 //
 // The plan row is locked FOR UPDATE. Report upserts hold it FOR SHARE, so a report in flight commits first
 // and is counted, and a report that arrives during the completion waits and then gets plan_not_active.
-// After completion no report can be written for the plan, including today's and the backfill window's.
+// After completion no report can be written for the plan, including today's and the day before's until the cutoff.
 //
 // With Options.Notes the analysis is stored with ai_status 'pending' and, once the transaction committed,
 // the notes are written and the stored analysis is reloaded into the answer (always 200: the notes ending

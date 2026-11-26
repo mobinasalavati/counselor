@@ -10,9 +10,14 @@ import (
 	"konkoor/internal/reporting"
 )
 
-// reportOn records a report through the service, failing the test on error.
+// reportOn records a report through the service, failing the test on error. A report is only writable
+// for today and, until the cutoff, yesterday, so the clock is moved to noon Tehran on the report's date
+// for the call and put back afterwards; the window rule itself is never bypassed.
 func (e *env) reportOn(sid int64, date string, entries ...reporting.EntryInput) {
 	e.t.Helper()
+	saved := e.now.Load()
+	e.setNow(date + "T09:00:00Z")
+	defer e.now.Store(saved)
 	if _, err := e.svc.Upsert(ctx, sid, date, reporting.UpsertInput{Entries: entries}); err != nil {
 		e.t.Fatalf("report %s: %v", date, err)
 	}
@@ -43,7 +48,7 @@ func TestActivePlan_ReturnsTasksWithRawCumulativeSums(t *testing.T) {
 	if p.Plan.ID != f.planID || p.Plan.StartDate != "2026-10-01" || p.Plan.EndDate != "2026-10-31" || p.Plan.ActivatedAt == nil {
 		t.Fatalf("plan = %+v", p.Plan)
 	}
-	if p.Today != "2026-10-08" || p.EarliestReportDate == nil || *p.EarliestReportDate != "2026-10-01" ||
+	if p.Today != "2026-10-08" || p.EarliestReportDate == nil || *p.EarliestReportDate != "2026-10-08" ||
 		p.LatestReportDate == nil || *p.LatestReportDate != "2026-10-08" {
 		t.Fatalf("window = today %q, earliest %v, latest %v", p.Today, p.EarliestReportDate, p.LatestReportDate)
 	}
@@ -160,9 +165,25 @@ func TestActivePlan_WindowFollowsTheTehranClock(t *testing.T) {
 		t.Fatalf("today = %q, latest = %v", p.Today, p.LatestReportDate)
 	}
 
+	if p.EarliestReportDate == nil || *p.EarliestReportDate != "2026-10-08" {
+		t.Fatalf("00:30 on the 9th: earliest = %v, want yesterday (before the cutoff)", p.EarliestReportDate)
+	}
+
 	e.setNow("2026-10-08T20:29:59Z") // 23:59:59 on the 8th
 	if p, err = e.svc.ActivePlan(ctx, f.sid); err != nil || p.Today != "2026-10-08" {
 		t.Fatalf("before midnight: %q, %v", p.Today, err)
+	}
+
+	e.setNow("2026-10-09T06:29:59Z") // 09:59:59 on the 9th: yesterday is still writable
+	if p, err = e.svc.ActivePlan(ctx, f.sid); err != nil || p.Today != "2026-10-09" ||
+		p.EarliestReportDate == nil || *p.EarliestReportDate != "2026-10-08" {
+		t.Fatalf("09:59:59: %+v, %v", p, err)
+	}
+
+	e.setNow("2026-10-09T06:30:00Z") // 10:00:00: only today
+	if p, err = e.svc.ActivePlan(ctx, f.sid); err != nil || p.Today != "2026-10-09" ||
+		p.EarliestReportDate == nil || *p.EarliestReportDate != "2026-10-09" {
+		t.Fatalf("10:00:00: %+v, %v", p, err)
 	}
 }
 

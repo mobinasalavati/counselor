@@ -124,7 +124,7 @@ func run(logger *slog.Logger) error {
 // buildRouter wires every service into the HTTP layer. A nil Students, Plans, Reporting, Analytics or
 // Insights service silently drops its routes, so this is the single place that constructs them (and is
 // covered by a route-table test). reporting.New, plans.New, analytics.New and insights.New panic on a missing
-// Location (and reporting.New on a backfill below 1), which config.Load already guarantees. Plans and
+// Location (and reporting.New on a cutoff hour outside 0..23), which config.Load already guarantees. Plans and
 // Analytics share one Trend, so a stored analysis and a computed one use the same TREND_* thresholds.
 //
 // AI is enabled by a non-empty AI_API_KEY (cfg.AIEnabled): only then is there a Generator, and only then
@@ -154,7 +154,7 @@ func buildRouter(logger *slog.Logger, cfg config.Config, pool *pgxpool.Pool, aut
 		Auth:           authSvc,
 		Students:       students.New(pool, authSvc),
 		Plans:          plans.New(pool, planOpts),
-		Reporting:      reporting.New(pool, reporting.Options{Location: cfg.Location, BackfillDays: cfg.ReportBackfillDays}),
+		Reporting:      reporting.New(pool, reporting.Options{Location: cfg.Location, CutoffHour: cfg.ReportCutoffHour}),
 		Analytics:      analytics.New(pool, analytics.Options{Location: cfg.Location, Trend: trend}),
 		Insights:       insightsSvc,
 		CookieSecure:   cfg.SessionCookieSecure,

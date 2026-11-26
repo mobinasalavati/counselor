@@ -37,7 +37,7 @@ func TestBuildRouter_RegistersStudentAndPlanRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := config.Config{Location: loc, ReportBackfillDays: 7, TrendMinAttempted: 20, TrendDeltaThreshold: 10}
+	cfg := config.Config{Location: loc, ReportCutoffHour: 10, TrendMinAttempted: 20, TrendDeltaThreshold: 10}
 	engine := buildRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), cfg, pool, authSvc)
 
 	registered := map[string]bool{}
@@ -99,7 +99,7 @@ func TestBuildRouter_PassesTrendConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := config.Config{Location: loc, ReportBackfillDays: 7, TrendMinAttempted: 5, TrendDeltaThreshold: 10}
+	cfg := config.Config{Location: loc, ReportCutoffHour: 10, TrendMinAttempted: 5, TrendDeltaThreshold: 10}
 	engine := buildRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), cfg, pool, authSvc)
 
 	ctx := context.Background()
@@ -203,7 +203,7 @@ func TestBuildRouter_MeReportsAIEnabled(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cfg := config.Config{Location: loc, ReportBackfillDays: 7, TrendMinAttempted: 20, TrendDeltaThreshold: 10,
+		cfg := config.Config{Location: loc, ReportCutoffHour: 10, TrendMinAttempted: 20, TrendDeltaThreshold: 10,
 			AIAPIKey: key, AIBaseURL: "http://127.0.0.1:1", AIModel: "m", AITimeout: time.Second}
 		engine := buildRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), cfg, pool, authSvc)
 		if _, err := authSvc.CreateCounselor(context.Background(), "me@example.test", "Counselor", "a-long-password"); err != nil {
@@ -295,7 +295,7 @@ func TestBuildRouter_AIWiring(t *testing.T) {
 		}
 		return body.Analysis.AIStatus
 	}
-	base := config.Config{Location: loc, ReportBackfillDays: 7, TrendMinAttempted: 20, TrendDeltaThreshold: 10}
+	base := config.Config{Location: loc, ReportCutoffHour: 10, TrendMinAttempted: 20, TrendDeltaThreshold: 10}
 
 	t.Run("disabled", func(t *testing.T) {
 		complete, regenerate := run(t, base)

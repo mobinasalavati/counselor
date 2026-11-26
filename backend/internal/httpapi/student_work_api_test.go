@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -102,7 +103,7 @@ func TestStudentPlan_ShowsActivePlanWithoutCounselorData(t *testing.T) {
 	if p.Plan.ID != w.plan || p.Today != reportDay || len(p.Tasks) != 2 {
 		t.Fatalf("plan view = %+v", p)
 	}
-	if p.EarliestReportDate == nil || *p.EarliestReportDate != "2026-10-01" || p.LatestReportDate == nil || *p.LatestReportDate != reportDay {
+	if p.EarliestReportDate == nil || *p.EarliestReportDate != reportDay || p.LatestReportDate == nil || *p.LatestReportDate != reportDay {
 		t.Errorf("report window = %v..%v", p.EarliestReportDate, p.LatestReportDate)
 	}
 	for _, task := range p.Tasks {
@@ -244,9 +245,9 @@ func TestPutReport_FieldErrors(t *testing.T) {
 		e := w.e
 		late := e.newStudent(w.cn.id, "late")
 		subj := e.insertSubject(late.id, "Math")
-		plan := e.insertPlan(late.id, "active", "2026-10-05", "2026-10-31")
+		plan := e.insertPlan(late.id, "active", "2026-10-09", "2026-10-31")
 		task := e.insertStudyTask(plan, late.id, subj)
-		rec := late.put("2026-10-03", fmt.Sprintf(`{"entries":[{"task_id":%d,"amount":1,"minutes":0}]}`, task))
+		rec := late.put(reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d,"amount":1,"minutes":0}]}`, task))
 		if rec.Code != http.StatusBadRequest || fieldsOf(t, rec)["date"] != "outside_plan_range" {
 			t.Fatalf("= %d %s", rec.Code, rec.Body.String())
 		}
@@ -443,12 +444,14 @@ func TestStudentList_NeverShowsAnotherStudentsReports(t *testing.T) {
 	_, otherStudy, _ := w.e.activePlanFor(other.id)
 
 	for _, day := range []string{"2026-10-06", reportDay} {
-		if rec := w.s.put(day, fmt.Sprintf(`{"note":"mine","entries":[{"task_id":%d,"amount":1,"minutes":0}]}`, w.study)); rec.Code != http.StatusOK {
-			t.Fatalf("mine %s = %d %s", day, rec.Code, rec.Body.String())
-		}
-		if rec := other.put(day, fmt.Sprintf(`{"note":"theirs","entries":[{"task_id":%d,"amount":2,"minutes":0}]}`, otherStudy)); rec.Code != http.StatusOK {
-			t.Fatalf("theirs %s = %d %s", day, rec.Code, rec.Body.String())
-		}
+		w.e.clock.onDay(t, day, func() {
+			if rec := w.s.put(day, fmt.Sprintf(`{"note":"mine","entries":[{"task_id":%d,"amount":1,"minutes":0}]}`, w.study)); rec.Code != http.StatusOK {
+				t.Fatalf("mine %s = %d %s", day, rec.Code, rec.Body.String())
+			}
+			if rec := other.put(day, fmt.Sprintf(`{"note":"theirs","entries":[{"task_id":%d,"amount":2,"minutes":0}]}`, otherStudy)); rec.Code != http.StatusOK {
+				t.Fatalf("theirs %s = %d %s", day, rec.Code, rec.Body.String())
+			}
+		})
 	}
 	for _, tc := range []struct {
 		c    *studentClient
@@ -468,6 +471,23 @@ func TestStudentList_NeverShowsAnotherStudentsReports(t *testing.T) {
 		if list.Reports[0].ReportDate != "2026-10-06" || list.Reports[1].ReportDate != reportDay {
 			t.Errorf("%s list is not ascending by date: %s", tc.note, rec.Body.String())
 		}
+	}
+}
+
+// Yesterday's report closes at 10:00:00 Tehran: 09:59:59 still takes it, one second later it is too_old.
+func TestPutReport_CutoffOverHTTP(t *testing.T) {
+	w := newStudentWorld(t)
+	body := fmt.Sprintf(`{"entries":[{"task_id":%d,"amount":1,"minutes":0}]}`, w.study)
+
+	w.e.clock.Advance(21*time.Hour + 29*time.Minute + 59*time.Second) // 2026-10-09T06:29:59Z
+	if rec := w.s.put(reportDay, body); rec.Code != http.StatusOK {
+		t.Fatalf("at 09:59:59 = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+
+	w.e.clock.Advance(time.Second)
+	rec := w.s.put(reportDay, body)
+	if rec.Code != http.StatusBadRequest || fieldsOf(t, rec)["date"] != "too_old" {
+		t.Fatalf("at 10:00:00 = %d %s, want 400 too_old", rec.Code, rec.Body.String())
 	}
 }
 

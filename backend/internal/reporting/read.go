@@ -17,6 +17,9 @@ import (
 // maxListDays bounds a report list, counted inclusively like plans.MaxPlanDays.
 const maxListDays = 366
 
+// defaultListDays is how far before `to` a report list starts when `from` is omitted.
+const defaultListDays = 7
+
 // PlanSummary is the part of the student's active plan the report screen needs. It carries neither the
 // student id, the plan's source plan nor its timestamps beyond activation.
 type PlanSummary struct {
@@ -48,8 +51,8 @@ type PlanTask struct {
 
 // StudentPlan is the student's active plan with its tasks. Today is the current date in the service's
 // location. EarliestReportDate/LatestReportDate bound the dates a report may be written for right now;
-// both are nil when the plan has no reportable day (it has not started yet, or it ended before the
-// backfill window).
+// both are nil when the plan has no reportable day (it has not started yet, or its last day has
+// closed).
 type StudentPlan struct {
 	Plan               PlanSummary `json:"plan"`
 	Tasks              []PlanTask  `json:"tasks"`
@@ -61,7 +64,8 @@ type StudentPlan struct {
 // ActivePlan returns the student's active plan with the cumulative sums of their reports, or
 // ErrPlanNotActive when they have none.
 func (s *Service) ActivePlan(ctx context.Context, studentID int64) (StudentPlan, error) {
-	today := s.today()
+	now := s.now()
+	today := tehranToday(now, s.loc)
 	plan, err := s.q.GetActivePlanForStudentSelf(ctx, studentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return StudentPlan{}, ErrPlanNotActive
@@ -92,7 +96,7 @@ func (s *Service) ActivePlan(ctx context.Context, studentID int64) (StudentPlan,
 	for _, r := range rows {
 		out.Tasks = append(out.Tasks, planTask(r))
 	}
-	if earliest, latest, ok := reportableRange(plan.StartDate.Time, plan.EndDate.Time, today, s.backfill); ok {
+	if earliest, latest, ok := reportableRange(plan.StartDate.Time, plan.EndDate.Time, today, earliestWritable(now, s.loc, s.cutoff)); ok {
 		e, l := earliest.Format(domain.DateLayout), latest.Format(domain.DateLayout)
 		out.EarliestReportDate, out.LatestReportDate = &e, &l
 	}
@@ -124,7 +128,7 @@ func planTask(r store.ListTasksWithTotalsForPlanRow) PlanTask {
 }
 
 // List returns the student's reports (all their plans) dated within [from, to], ascending by date, each
-// with its entries. An empty to means today and an empty from means to minus the backfill window. The
+// with its entries. An empty to means today and an empty from means to minus defaultListDays. The
 // result is never nil.
 func (s *Service) List(ctx context.Context, studentID int64, from, to string) ([]Report, error) {
 	fromDate, toDate, err := s.listRange(from, to)
@@ -202,7 +206,7 @@ func (s *Service) listRange(from, to string) (time.Time, time.Time, error) {
 			fe.Add("from", "invalid_date")
 		}
 	} else if toOK {
-		fromDate = toDate.AddDate(0, 0, -s.backfill)
+		fromDate = toDate.AddDate(0, 0, -defaultListDays)
 	}
 	if toOK && fromOK {
 		switch {

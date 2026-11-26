@@ -87,7 +87,7 @@ func TestUpsert_TehranMidnightBoundary(t *testing.T) {
 		t.Fatalf("today in Tehran: %+v, %v", r, err)
 	}
 	if r, err := e.svc.Upsert(ctx, f.sid, "2026-10-08", in); err != nil || r.ReportDate != "2026-10-08" {
-		t.Fatalf("yesterday in Tehran (backfill): %+v, %v", r, err)
+		t.Fatalf("yesterday in Tehran (before the cutoff): %+v, %v", r, err)
 	}
 }
 
@@ -250,28 +250,32 @@ func TestUpsert_EntryErrorsAreCollected(t *testing.T) {
 }
 
 func TestUpsert_DateWindowAndPlanRange(t *testing.T) {
-	e := newEnv(t) // today 2026-10-08, backfill 7: window 2026-10-01..2026-10-08
+	e := newEnv(t)
+	e.setNow("2026-10-08T05:00:00Z") // 08:30 Tehran on 2026-10-08: window 2026-10-07..2026-10-08
 	sid := e.student(e.counselor())
 	subj := e.subject(sid, "Math")
-	pid := e.plan(sid, "active", "2026-10-05", "2026-10-31")
+	pid := e.plan(sid, "active", "2026-10-08", "2026-10-31")
 	task := e.studyTask(pid, sid, subj)
 	in := reporting.UpsertInput{Entries: []reporting.EntryInput{studyEntry(task, 1)}}
 
-	_, err := e.svc.Upsert(ctx, sid, "2026-10-04", in)
+	_, err := e.svc.Upsert(ctx, sid, "2026-10-07", in)
 	wantFields(t, err, map[string]string{"date": "outside_plan_range"})
-	if _, err := e.svc.Upsert(ctx, sid, "2026-10-05", in); err != nil {
+	if _, err := e.svc.Upsert(ctx, sid, "2026-10-08", in); err != nil {
 		t.Fatalf("plan start: %v", err)
 	}
 
 	sid2 := e.student(e.counselor())
 	subj2 := e.subject(sid2, "Math")
-	pid2 := e.plan(sid2, "active", "2026-09-20", "2026-10-06")
+	pid2 := e.plan(sid2, "active", "2026-09-20", "2026-10-07")
 	task2 := e.studyTask(pid2, sid2, subj2)
-	_, err = e.svc.Upsert(ctx, sid2, "2026-10-07", reporting.UpsertInput{Entries: []reporting.EntryInput{studyEntry(task2, 1)}})
+	_, err = e.svc.Upsert(ctx, sid2, "2026-10-08", reporting.UpsertInput{Entries: []reporting.EntryInput{studyEntry(task2, 1)}})
 	wantFields(t, err, map[string]string{"date": "outside_plan_range"})
+	if _, err := e.svc.Upsert(ctx, sid2, "2026-10-07", reporting.UpsertInput{Entries: []reporting.EntryInput{studyEntry(task2, 1)}}); err != nil {
+		t.Fatalf("the plan's last day, still before the cutoff: %v", err)
+	}
 
 	before := e.count(`SELECT count(*) FROM daily_reports`)
-	for _, d := range []string{"2026-09-30", "2026-09-21"} {
+	for _, d := range []string{"2026-10-06", "2026-09-21"} {
 		_, err := e.svc.Upsert(ctx, sid2, d, reporting.UpsertInput{Entries: []reporting.EntryInput{studyEntry(task2, 1)}})
 		wantFields(t, err, map[string]string{"date": "too_old"})
 	}
@@ -290,6 +294,65 @@ func TestUpsert_DateWindowAndPlanRange(t *testing.T) {
 		Entries: []reporting.EntryInput{{TaskID: task, Minutes: ptr(0)}},
 	})
 	wantFields(t, err, map[string]string{"date": "in_the_future", "note": "invalid", "entries[0]": "empty_entry"})
+}
+
+// A day stays writable until CutoffHour (10) Tehran the next day: 09:59:59 still takes yesterday's
+// report, 10:00:00 does not.
+func TestUpsert_CutoffBoundary(t *testing.T) {
+	e := newEnv(t)
+	f := e.activePlanWithTasks()
+	in := reporting.UpsertInput{Entries: []reporting.EntryInput{studyEntry(f.studyID, 1)}}
+
+	e.setNow("2026-10-09T06:29:59Z") // 09:59:59 on the 9th in Tehran
+	if r, err := e.svc.Upsert(ctx, f.sid, "2026-10-08", in); err != nil || r.ReportDate != "2026-10-08" {
+		t.Fatalf("yesterday at 09:59:59: %+v, %v", r, err)
+	}
+	_, err := e.svc.Upsert(ctx, f.sid, "2026-10-07", in)
+	wantFields(t, err, map[string]string{"date": "too_old"})
+
+	e.setNow("2026-10-09T06:30:00Z") // 10:00:00
+	_, err = e.svc.Upsert(ctx, f.sid, "2026-10-08", in)
+	wantFields(t, err, map[string]string{"date": "too_old"})
+	if r, err := e.svc.Upsert(ctx, f.sid, "2026-10-09", in); err != nil || r.ReportDate != "2026-10-09" {
+		t.Fatalf("today at 10:00:00: %+v, %v", r, err)
+	}
+}
+
+// The plan's last day is writable until the cutoff like any other day while the plan is active;
+// completing the plan closes it at once.
+func TestUpsert_CutoffOnThePlansLastDay(t *testing.T) {
+	e := newEnv(t)
+	sid := e.student(e.counselor())
+	subj := e.subject(sid, "Math")
+	pid := e.plan(sid, "active", "2026-10-01", "2026-10-08")
+	task := e.studyTask(pid, sid, subj)
+	in := reporting.UpsertInput{Entries: []reporting.EntryInput{studyEntry(task, 1)}}
+
+	e.setNow("2026-10-09T06:29:59Z")
+	if _, err := e.svc.Upsert(ctx, sid, "2026-10-08", in); err != nil {
+		t.Fatalf("last day at 09:59:59: %v", err)
+	}
+	p, err := e.svc.ActivePlan(ctx, sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.EarliestReportDate == nil || *p.EarliestReportDate != "2026-10-08" ||
+		p.LatestReportDate == nil || *p.LatestReportDate != "2026-10-08" {
+		t.Fatalf("09:59:59 window = %v..%v, want 2026-10-08..2026-10-08", p.EarliestReportDate, p.LatestReportDate)
+	}
+
+	e.setNow("2026-10-09T06:30:00Z")
+	_, err = e.svc.Upsert(ctx, sid, "2026-10-08", in)
+	wantFields(t, err, map[string]string{"date": "too_old"})
+	if p, err = e.svc.ActivePlan(ctx, sid); err != nil || p.EarliestReportDate != nil || p.LatestReportDate != nil {
+		t.Fatalf("10:00:00 window = %v..%v, %v; want nil..nil", p.EarliestReportDate, p.LatestReportDate, err)
+	}
+
+	e.setNow("2026-10-09T06:00:00Z")
+	e.exec(`UPDATE study_plans SET status = 'completed', completed_at = now() WHERE id = $1`, pid)
+	if _, err := e.svc.Upsert(ctx, sid, "2026-10-08", in); !errors.Is(err, reporting.ErrPlanNotActive) {
+		t.Fatalf("completed plan before the cutoff: err = %v, want ErrPlanNotActive", err)
+	}
 }
 
 func TestUpsert_NoActivePlan(t *testing.T) {

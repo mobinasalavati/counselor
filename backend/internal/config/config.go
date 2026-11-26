@@ -31,7 +31,7 @@ type Config struct {
 	AITimeout           time.Duration
 	AppTimezone         string
 	Location            *time.Location
-	ReportBackfillDays  int
+	ReportCutoffHour    int // Tehran hour (0..23) at which yesterday's report closes; 0 = only today
 	TrendMinAttempted   int
 	TrendDeltaThreshold int
 	TrustedProxies      []string // IPs/CIDRs whose X-Forwarded-For is trusted; empty = trust none
@@ -82,6 +82,19 @@ func Load(getenv func(string) string) (Config, error) {
 		return n
 	}
 	positiveInt := func(key string, def int) int { return boundedInt(key, def, math.MaxInt32) }
+	// hourOfDay parses an integer hour in [0, 23].
+	hourOfDay := func(key string, def int) int {
+		v := str(key, "")
+		if v == "" {
+			return def
+		}
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > 23 {
+			errs = append(errs, fmt.Errorf("%s: %q is not an hour between 0 and 23", key, v))
+			return def
+		}
+		return n
+	}
 	list := func(key string) []string {
 		var out []string
 		for _, p := range strings.Split(getenv(key), ",") {
@@ -101,7 +114,7 @@ func Load(getenv func(string) string) (Config, error) {
 		AIModel:             str("AI_MODEL", "gpt-4.1-mini"),
 		AITimeout:           time.Duration(boundedInt("AI_TIMEOUT_SECONDS", 90, maxAITimeoutSeconds)) * time.Second,
 		AppTimezone:         str("APP_TIMEZONE", domainTimezone),
-		ReportBackfillDays:  positiveInt("REPORT_BACKFILL_DAYS", 7),
+		ReportCutoffHour:    hourOfDay("REPORT_CUTOFF_HOUR", 10),
 		TrendMinAttempted:   positiveInt("TREND_MIN_ATTEMPTED", 20),
 		TrendDeltaThreshold: positiveInt("TREND_DELTA_THRESHOLD", 10),
 	}

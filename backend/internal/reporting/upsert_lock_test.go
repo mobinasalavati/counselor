@@ -64,7 +64,7 @@ func TestUpsert_WaitsForPlanDateChangeAndSeesTheNewRange(t *testing.T) {
 	txExec(t, tx, `SELECT id FROM study_plans WHERE id = $1 FOR UPDATE`, f.planID)
 	txExec(t, tx, `UPDATE study_plans SET end_date = '2026-10-06' WHERE id = $1`, f.planID)
 
-	done := e.upsertAsync(f.sid, "2026-10-07", reporting.UpsertInput{Entries: []reporting.EntryInput{studyEntry(f.studyID, 1)}})
+	done := e.upsertAsync(f.sid, "2026-10-08", reporting.UpsertInput{Entries: []reporting.EntryInput{studyEntry(f.studyID, 1)}})
 	e.waitForLockWaiter()
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
@@ -84,7 +84,7 @@ func TestUpsert_WaitsForCancelAndReportsPlanNotActive(t *testing.T) {
 	txExec(t, tx, `SELECT id FROM study_plans WHERE id = $1 FOR UPDATE`, f.planID)
 	txExec(t, tx, `UPDATE study_plans SET status = 'cancelled' WHERE id = $1`, f.planID)
 
-	done := e.upsertAsync(f.sid, "2026-10-07", reporting.UpsertInput{Entries: []reporting.EntryInput{studyEntry(f.studyID, 1)}})
+	done := e.upsertAsync(f.sid, "2026-10-08", reporting.UpsertInput{Entries: []reporting.EntryInput{studyEntry(f.studyID, 1)}})
 	e.waitForLockWaiter()
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)

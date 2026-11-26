@@ -33,7 +33,7 @@ func TestLoad_Defaults(t *testing.T) {
 	if cfg.AppTimezone != "Asia/Tehran" || cfg.Location.String() != "Asia/Tehran" {
 		t.Errorf("timezone = %q / %v", cfg.AppTimezone, cfg.Location)
 	}
-	if cfg.ReportBackfillDays != 7 || cfg.TrendMinAttempted != 20 || cfg.TrendDeltaThreshold != 10 {
+	if cfg.ReportCutoffHour != 10 || cfg.TrendMinAttempted != 20 || cfg.TrendDeltaThreshold != 10 {
 		t.Errorf("numeric defaults wrong: %+v", cfg)
 	}
 }
@@ -44,7 +44,7 @@ func TestLoad_Overrides(t *testing.T) {
 		"HTTP_ADDR":             ":9999",
 		"SESSION_COOKIE_SECURE": "false",
 		"AI_TIMEOUT_SECONDS":    "30",
-		"REPORT_BACKFILL_DAYS":  "3",
+		"REPORT_CUTOFF_HOUR":    "3",
 		"TREND_MIN_ATTEMPTED":   "5",
 		"TREND_DELTA_THRESHOLD": "15",
 		"AI_API_KEY":            "k",
@@ -53,7 +53,7 @@ func TestLoad_Overrides(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if cfg.HTTPAddr != ":9999" || cfg.SessionCookieSecure || cfg.AITimeout != 30*time.Second ||
-		cfg.ReportBackfillDays != 3 || cfg.TrendMinAttempted != 5 || cfg.TrendDeltaThreshold != 15 ||
+		cfg.ReportCutoffHour != 3 || cfg.TrendMinAttempted != 5 || cfg.TrendDeltaThreshold != 15 ||
 		cfg.AIAPIKey != "k" {
 		t.Errorf("overrides not applied: %+v", cfg)
 	}
@@ -76,14 +76,14 @@ func TestLoad_RejectsNonTehranTimezone(t *testing.T) {
 func TestLoad_ReportsEveryInvalidValue(t *testing.T) {
 	_, err := config.Load(env(map[string]string{
 		"DATABASE_URL":          "x",
-		"REPORT_BACKFILL_DAYS":  "abc",
+		"REPORT_CUTOFF_HOUR":    "abc",
 		"SESSION_COOKIE_SECURE": "maybe",
 		"AI_TIMEOUT_SECONDS":    "0",
 	}))
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	for _, key := range []string{"REPORT_BACKFILL_DAYS", "SESSION_COOKIE_SECURE", "AI_TIMEOUT_SECONDS"} {
+	for _, key := range []string{"REPORT_CUTOFF_HOUR", "SESSION_COOKIE_SECURE", "AI_TIMEOUT_SECONDS"} {
 		if !strings.Contains(err.Error(), key) {
 			t.Errorf("error should mention %s: %v", key, err)
 		}
@@ -119,7 +119,7 @@ func TestLoad_AITimeoutUpperBound(t *testing.T) {
 }
 
 func TestLoad_ErrorReturnsZeroConfig(t *testing.T) {
-	cfg, err := config.Load(env(map[string]string{"DATABASE_URL": "postgres://x", "REPORT_BACKFILL_DAYS": "nope"}))
+	cfg, err := config.Load(env(map[string]string{"DATABASE_URL": "postgres://x", "REPORT_CUTOFF_HOUR": "nope"}))
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -151,10 +151,21 @@ func TestLoad_ExplicitTimezoneAccepted(t *testing.T) {
 	}
 }
 
-func TestLoad_NegativeBackfillDaysRejected(t *testing.T) {
-	_, err := config.Load(env(map[string]string{"DATABASE_URL": "postgres://x", "REPORT_BACKFILL_DAYS": "-1"}))
-	if err == nil || !strings.Contains(err.Error(), "REPORT_BACKFILL_DAYS") {
-		t.Fatalf("want error naming REPORT_BACKFILL_DAYS, got %v", err)
+func TestLoad_ReportCutoffHourBounds(t *testing.T) {
+	for _, ok := range []string{"0", "23"} {
+		cfg, err := config.Load(env(map[string]string{"DATABASE_URL": "postgres://x", "REPORT_CUTOFF_HOUR": ok}))
+		if err != nil {
+			t.Fatalf("%q must be accepted: %v", ok, err)
+		}
+		if want := map[string]int{"0": 0, "23": 23}[ok]; cfg.ReportCutoffHour != want {
+			t.Errorf("%q: ReportCutoffHour = %d, want %d", ok, cfg.ReportCutoffHour, want)
+		}
+	}
+	for _, bad := range []string{"24", "-1", "x"} {
+		_, err := config.Load(env(map[string]string{"DATABASE_URL": "postgres://x", "REPORT_CUTOFF_HOUR": bad}))
+		if err == nil || !strings.Contains(err.Error(), "REPORT_CUTOFF_HOUR") {
+			t.Fatalf("%q: want error naming REPORT_CUTOFF_HOUR, got %v", bad, err)
+		}
 	}
 }
 
