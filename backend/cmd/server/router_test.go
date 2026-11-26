@@ -57,6 +57,7 @@ func TestBuildRouter_RegistersStudentAndPlanRoutes(t *testing.T) {
 		"POST /api/v1/plans/:id/complete", "POST /api/v1/plans/:id/generate-next",
 		"GET /api/v1/plans/:id/analysis", "GET /api/v1/plans/:id/reports", "POST /api/v1/plans/:id/analysis/regenerate-notes", "GET /api/v1/plans/:id/copy-message",
 		"GET /api/v1/dashboard", "GET /api/v1/students/:id/subjects/:sid/history",
+		"GET /api/v1/s/me/stats", "GET /api/v1/students/:id/stats",
 	} {
 		if !registered[want] {
 			t.Errorf("route %q is not registered by the server wiring", want)
@@ -70,6 +71,8 @@ func TestBuildRouter_RegistersStudentAndPlanRoutes(t *testing.T) {
 		{http.MethodGet, "/api/v1/s/me/plan"},
 		{http.MethodGet, "/api/v1/s/me/reports"},
 		{http.MethodGet, "/api/v1/s/me/plans"},
+		{http.MethodGet, "/api/v1/s/me/stats"},
+		{http.MethodGet, "/api/v1/students/1/stats"},
 		{http.MethodPut, "/api/v1/s/me/reports/2026-10-08"},
 		{http.MethodGet, "/api/v1/dashboard"},
 		{http.MethodPost, "/api/v1/plans/1/complete"},

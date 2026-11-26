@@ -10,6 +10,7 @@ import (
 	"konkoor/internal/plans"
 	"konkoor/internal/reporting"
 	"konkoor/internal/students"
+	"konkoor/internal/studystats"
 )
 
 // jsonTags returns the sorted JSON names of the struct's fields. A field without a json name (or
@@ -128,6 +129,33 @@ func TestAnalyticsWireNames(t *testing.T) {
 		sort.Strings(want)
 		if got := jsonTags(t, tc.v); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s json fields = %v, want %v", tc.name, got, want)
+		}
+	}
+}
+
+// The student and counselor stats screens read these by their JSON names (plan Task 5 Interfaces). Names
+// are sorted.
+func TestStatsWireNames(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		v    any
+		want []string
+	}{
+		{"Stats", studystats.Stats{}, []string{
+			"amounts", "avg_minutes", "days", "entries", "from", "plan_days", "questions", "recorded_days", "scale",
+			"score_pct", "subjects", "timed_days", "to", "today", "total_minutes",
+		}},
+		{"Day", studystats.Day{}, []string{"date", "minutes", "questions", "score_pct", "status"}},
+		{"SubjectTime", studystats.SubjectTime{}, []string{
+			"amounts", "minutes", "questions", "score_pct", "share_pct", "subject_id", "subject_name",
+		}},
+		{"UnitAmount", studystats.UnitAmount{}, []string{"amount", "unit"}},
+		{"DayEntry", studystats.DayEntry{}, []string{
+			"amount", "blank", "correct", "minutes", "subject_id", "subject_name", "task_id", "task_type", "title", "unit", "wrong",
+		}},
+	} {
+		if got := jsonTags(t, tc.v); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s json fields = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

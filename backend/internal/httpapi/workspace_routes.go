@@ -12,6 +12,7 @@ import "github.com/gin-gonic/gin"
 //	GET  /plans/:id/reports                                            (Reporting)
 //	GET  /plans/:id/analysis, GET /dashboard,
 //	GET  /students/:id/subjects/:sid/history                           (Analytics)
+//	GET  /students/:id/stats                                           (Stats)
 //
 // It is only reached from registerAuthRoutes, so requireCounselor is always the group middleware, and
 // NewRouter refuses to build when these services are set without Deps.Auth. Nothing here may be
@@ -67,6 +68,11 @@ func registerWorkspaceRoutes(v1 *gin.RouterGroup, studentsGroup *gin.RouterGroup
 		plansGroup.GET("/:id/analysis", aa.analysis)
 		studentsGroup.GET("/:id/subjects/:sid/history", aa.subjectHistory)
 		v1.Group("/dashboard", NoStore(), requireCounselor).GET("", aa.dashboard)
+	}
+
+	if d.Stats != nil {
+		st := &statsAPI{logger: d.Logger, svc: d.Stats}
+		studentsGroup.GET("/:id/stats", st.student)
 	}
 
 	if d.Insights != nil {

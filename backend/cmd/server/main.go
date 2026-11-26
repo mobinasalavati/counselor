@@ -26,6 +26,7 @@ import (
 	"konkoor/internal/reporting"
 	"konkoor/internal/store"
 	"konkoor/internal/students"
+	"konkoor/internal/studystats"
 )
 
 func main() {
@@ -121,7 +122,7 @@ func run(logger *slog.Logger) error {
 	return srv.Shutdown(shutdownCtx)
 }
 
-// buildRouter wires every service into the HTTP layer. A nil Students, Plans, Reporting, Analytics or
+// buildRouter wires every service into the HTTP layer. A nil Students, Plans, Reporting, Analytics, Stats or
 // Insights service silently drops its routes, so this is the single place that constructs them (and is
 // covered by a route-table test). reporting.New, plans.New, analytics.New and insights.New panic on a missing
 // Location (and reporting.New on a cutoff hour outside 0..23), which config.Load already guarantees. Plans and
@@ -157,6 +158,7 @@ func buildRouter(logger *slog.Logger, cfg config.Config, pool *pgxpool.Pool, aut
 		Reporting:      reporting.New(pool, reporting.Options{Location: cfg.Location, CutoffHour: cfg.ReportCutoffHour}),
 		Analytics:      analytics.New(pool, analytics.Options{Location: cfg.Location, Trend: trend}),
 		Insights:       insightsSvc,
+		Stats:          studystats.New(pool, studystats.Options{Location: cfg.Location, Trend: trend}),
 		CookieSecure:   cfg.SessionCookieSecure,
 		AIEnabled:      cfg.AIEnabled(),
 		TrustedProxies: cfg.TrustedProxies,

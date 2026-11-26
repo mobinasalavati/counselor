@@ -20,6 +20,25 @@ func FromGregorian(t time.Time) (year, month, day int) {
 	return d2j(g2d(gy, int(gm), gd))
 }
 
+// ToGregorian returns the Gregorian date of the Jalali date jy/jm/jd as a UTC midnight. The input is not
+// validated: callers pass a real Jalali date (month 1..12, day within the month).
+func ToGregorian(jy, jm, jd int) time.Time {
+	gy, gm, gd := d2g(j2d(jy, jm, jd))
+	return time.Date(gy, time.Month(gm), gd, 0, 0, 0, 0, time.UTC)
+}
+
+// MonthBounds returns the first and last days (UTC midnights) of the Jalali month that contains t's
+// calendar date.
+func MonthBounds(t time.Time) (first, last time.Time) {
+	y, m, _ := FromGregorian(t)
+	first = ToGregorian(y, m, 1)
+	ny, nm := y, m+1
+	if m == 12 {
+		ny, nm = y+1, 1
+	}
+	return first, ToGregorian(ny, nm, 1).AddDate(0, 0, -1)
+}
+
 // FormatDate is the Jalali date of t as "۱۴۰۵/۰۷/۱۶" (Persian digits, zero-padded month and day).
 func FormatDate(t time.Time) string {
 	y, m, d := FromGregorian(t)
@@ -104,6 +123,12 @@ func d2g(jdn int) (gy, gm, gd int) {
 	gm = (i/153)%12 + 1
 	gy = j/1461 - 100100 + (8-gm)/6
 	return gy, gm, gd
+}
+
+// j2d is the Julian day number of a Jalali date (jalaali-js), the inverse of d2j.
+func j2d(jy, jm, jd int) int {
+	_, gy, march := jalCal(jy)
+	return g2d(gy, 3, march) + (jm-1)*31 - jm/7*(jm-7) + jd - 1
 }
 
 // d2j is the Jalali date of a Julian day number.

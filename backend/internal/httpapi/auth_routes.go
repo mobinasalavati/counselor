@@ -4,7 +4,7 @@ import "github.com/gin-gonic/gin"
 
 // registerAuthRoutes wires the spec §10 authentication endpoints, plus the routes a student session opens:
 // GET /s/me and, through registerStudentWorkRoutes, the student plan and daily report routes (only when
-// Deps.Reporting is set). It is only called when Deps.Auth is set, so health-only routers (and their
+// Deps.Reporting is set) and the stats route (only when Deps.Stats is set). It is only called when Deps.Auth is set, so health-only routers (and their
 // tests) need no database.
 func registerAuthRoutes(r *gin.Engine, v1 *gin.RouterGroup, d Deps, limits *Limits) {
 	api := &authAPI{logger: d.Logger, svc: d.Auth, limits: limits, secure: d.CookieSecure, aiEnabled: d.AIEnabled}

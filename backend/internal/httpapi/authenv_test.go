@@ -22,6 +22,7 @@ import (
 	"konkoor/internal/ratelimit"
 	"konkoor/internal/reporting"
 	"konkoor/internal/students"
+	"konkoor/internal/studystats"
 	"konkoor/internal/testdb"
 )
 
@@ -99,6 +100,7 @@ func newAuthEnvWith(t *testing.T, tweak func(d *httpapi.Deps, clock *fakeClock))
 		Plans:        plans.New(pool, plans.Options{Location: tehran, Now: clock.Now}),
 		Reporting:    reporting.New(pool, reporting.Options{Location: tehran, CutoffHour: 10, Now: clock.Now}),
 		Analytics:    analytics.New(pool, analytics.Options{Location: tehran, Now: clock.Now}),
+		Stats:        studystats.New(pool, studystats.Options{Location: tehran, Now: clock.Now}),
 		CookieSecure: true,
 		Limits:       httpapi.NewLimits(ratelimit.WithClock(clock.Now)),
 	}

@@ -12,6 +12,7 @@ import (
 	"konkoor/internal/plans"
 	"konkoor/internal/reporting"
 	"konkoor/internal/students"
+	"konkoor/internal/studystats"
 )
 
 // publicRoutes are the only routes that may answer an anonymous request with something other than 401.
@@ -41,6 +42,7 @@ var requiredRoutes = []string{
 	"POST /api/v1/plans/:id/complete", "POST /api/v1/plans/:id/generate-next",
 	"GET /api/v1/plans/:id/analysis", "GET /api/v1/plans/:id/reports",
 	"GET /api/v1/dashboard", "GET /api/v1/students/:id/subjects/:sid/history",
+	"GET /api/v1/s/me/stats", "GET /api/v1/students/:id/stats",
 }
 
 // studentRoutes are the routes a student session is meant to open; every other non-public route is
@@ -52,6 +54,7 @@ var studentRoutes = map[string]bool{
 	"PUT /api/v1/s/me/reports/:date": true,
 	"GET /api/v1/s/me/plans":         true,
 	"GET /api/v1/s/me/plans/:id":     true,
+	"GET /api/v1/s/me/stats":         true,
 }
 
 func TestEveryNonPublicRouteRejectsAnonymousRequests(t *testing.T) {
@@ -187,4 +190,14 @@ func TestNewRouter_PanicsWhenAnalyticsComesWithoutAuth(t *testing.T) {
 	}()
 	logger, _ := newLogger()
 	httpapi.NewRouter(httpapi.Deps{Logger: logger, DB: fakePinger{}, Analytics: &analytics.Service{}})
+}
+
+func TestNewRouter_PanicsWhenStatsComesWithoutAuth(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("NewRouter must refuse the stats routes without Deps.Auth")
+		}
+	}()
+	logger, _ := newLogger()
+	httpapi.NewRouter(httpapi.Deps{Logger: logger, DB: fakePinger{}, Stats: &studystats.Service{}})
 }

@@ -185,6 +185,24 @@ Every number is computed in Go from the raw reports and pinned by tests; no LLM 
 
 **Concurrency.** `complete` takes only the plan row `FOR UPDATE`, while a report upsert holds the same row `FOR SHARE` (the global lock order is student `FOR SHARE` -> plan -> report row -> task -> subject `FOR SHARE`). A report racing a completion is therefore either committed first and counted in the stored analysis, or it waits and is refused with `plan_not_active`; it is never lost silently, and a double-clicked complete stores exactly one analysis. `replace_active` locks the draft and then the old active plan, both `FOR UPDATE`; `generate-next` takes the student `FOR SHARE` and then the subjects `FOR SHARE`.
 
+## Study statistics (student and counselor API)
+
+Day, week and month study statistics (spec `docs/superpowers/specs/2026-11-23-study-time-charts-weekly-report-design.md` §6-4). Every number, including percentages, averages and subject shares, is computed by the server; the web app only displays them. Both routes are plain reads, `no-store`.
+
+| Route | Who |
+|---|---|
+| `GET /api/v1/s/me/stats?scale=&date=` | The student, about themselves (the id comes from the session). |
+| `GET /api/v1/students/:id/stats?scale=&date=` | The counselor, about one of their students. Another counselor's student, a missing id or a non-numeric id is `404 not_found`. An **archived** student stays readable by their counselor (read-only history), while the student's own session is already refused. |
+
+**Parameters.** `scale` is `day`, `week` (default) or `month`; `date` is the anchor `YYYY-MM-DD` (default: today in `Asia/Tehran`). A week is Saturday..Friday and a month is the **Jalali** month containing the anchor (for example `2026-11-23` gives `2026-11-22..2026-12-21`, Azar 1405). Errors are `400 validation_failed` with `details.fields`: `scale: invalid_scale`, `date: invalid_date` (not a real date) or `date: in_the_future` (after today); several can appear at once.
+
+**Answer.** `scale`, `from`, `to`, `today`, `plan_days`, `recorded_days`, `timed_days`, `total_minutes`, `avg_minutes`, `questions`, `score_pct`, `amounts[]` (`{unit, amount}` per study unit present, in the order `page, session, chapter, item`), `days[]` (one per date of the range: `date`, `status`, `minutes`, `questions`, `score_pct`), `subjects[]` (`subject_id`, `subject_name`, `minutes`, `share_pct`, `questions`, `score_pct`, `amounts`; by minutes, most first, then subject id) and `entries[]` (that day's progress rows with `minutes`, by task id; filled only for `scale=day`, otherwise `[]`). Lists are never `null`.
+
+- **Day statuses:** `future` (after today), `no_plan` (no active or completed plan covers the date), `recorded` (a report exists in such a plan) and `missing` (inside such a plan, not after today, no report). `plan_days = recorded + missing` is the denominator of "recorded days out of N"; days before the first plan or between two plans are `no_plan` and never count against the student.
+- **Cancelled plans are excluded** (they may overlap real plans and would count dates twice); drafts never count either.
+- **Known time and legacy rows:** a recorded day's time is known only if every progress row of that day has `minutes`; a report with a note and no entries is recorded with known time `0`. Rows recorded before study time existed have `minutes: null`: such a day is still `recorded` (its questions and amounts still count) but its `minutes` is `null` (a gap in charts) and it is left out of `total_minutes`, `avg_minutes` (`total_minutes / timed_days`) and subject minutes. Legacy `null` is never shown or summed as `0`. `total_minutes`, `avg_minutes` and every `share_pct` are `null` when no day of the range has known time (`share_pct` also when the known total is `0`).
+- **Score:** summed raw counts as in "Analytics and dashboard" (`null` when nothing was attempted, never `0`); percentages are never averaged. Values are rounded once to 2 decimals.
+
 ## Counselor web app
 
 A Persian, right-to-left single-page app (React, TypeScript, Vite, TanStack Query, React Router) in `frontend/`. It is the counselor's side of the product; the student's side is described in "Student web app".
