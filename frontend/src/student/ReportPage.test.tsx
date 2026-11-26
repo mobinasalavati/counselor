@@ -1,7 +1,13 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sqk } from '../api/student';
-import { aReport, aStudentPlan, aStudentProfile } from '../test/fixtures';
+import {
+  aReport,
+  aStudentPlan,
+  aStudentPlanDetail,
+  aStudentPlanItem,
+  aStudentProfile,
+} from '../test/fixtures';
 import { apiError, mockApi, type MockReply } from '../test/mockApi';
 import { renderStudentApp } from '../test/render';
 
@@ -95,6 +101,22 @@ describe('ReportPage', () => {
         expect(input).toHaveValue('0');
       }
     }
+  });
+
+  it('marks the cached previous-plans list and plan archives stale after a successful save', async () => {
+    mockReport();
+    const { user, queryClient } = renderStudentApp('/me/report/2026-10-08');
+    queryClient.setQueryData(sqk.plans, [aStudentPlanItem()]);
+    queryClient.setQueryData(sqk.planDetail(7), aStudentPlanDetail());
+
+    await fill(user, await amountInput(), '۱۵');
+    const study = screen.getByRole('group', { name: STUDY_GROUP });
+    await fill(user, within(study).getByLabelText('ساعت'), '۱');
+    await user.click(screen.getByRole('button', { name: 'ثبت گزارش' }));
+    await waitFor(() => expect(location()).toBe('/me'));
+
+    expect(queryClient.getQueryState(sqk.plans)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(sqk.planDetail(7))?.isInvalidated).toBe(true);
   });
 
   it('sends the typed amount and time once and returns to /me with a notice', async () => {

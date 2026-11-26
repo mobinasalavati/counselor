@@ -194,6 +194,8 @@ function ReportForm({
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: sqk.plan }),
       queryClient.invalidateQueries({ queryKey: sqk.reports }),
+      // A prefix match: the previous-plans list and every plan archive show this report too.
+      queryClient.invalidateQueries({ queryKey: sqk.plans }),
     ]);
     navigate(STUDENT_HOME, { state: { notice: `گزارش ${formatJalali(date)} ثبت شد.` } });
   }
