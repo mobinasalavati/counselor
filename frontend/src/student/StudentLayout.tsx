@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router';
 import { AppIcon } from '../components/AppIcon';
 import { RouteNotice } from '../components/RouteNotice';
-import { STUDENT_HOME, STUDENT_PLANS } from './paths';
+import { STUDENT_HOME, STUDENT_PLANS, STUDENT_STATS } from './paths';
 import { useStudentSession } from './StudentSession';
 
 export function StudentLayout() {
@@ -35,6 +35,7 @@ export function StudentLayout() {
       <nav className="student-nav" aria-label="بخش‌ها">
         <NavLink className="student-nav-link" to={STUDENT_HOME} end>برنامهٔ من</NavLink>
         <NavLink className="student-nav-link" to={STUDENT_PLANS}>برنامه‌های قبلی</NavLink>
+        <NavLink className="student-nav-link" to={STUDENT_STATS}>گزارش‌های من</NavLink>
       </nav>
       <main id="main" tabIndex={-1} className="student-main">
         <RouteNotice showSuccessIcon />

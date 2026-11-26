@@ -312,3 +312,64 @@ export interface ReportInput {
   note: string | null;
   entries: ReportEntryInput[];
 }
+
+export type StatsScale = 'day' | 'week' | 'month';
+export type DayStatus = 'future' | 'no_plan' | 'recorded' | 'missing';
+
+export interface UnitAmount {
+  unit: Unit;
+  amount: number;
+}
+
+export interface StatsDay {
+  date: ISODate;
+  status: DayStatus;
+  /** `null` when the day has no known study time (not recorded, or a legacy report). */
+  minutes: number | null;
+  questions: number;
+  score_pct: number | null;
+}
+
+export interface SubjectTime {
+  subject_id: number;
+  subject_name: string;
+  /** `null` when the subject has no known-time entry in the range; never zero. */
+  minutes: number | null;
+  share_pct: number | null;
+  questions: number;
+  score_pct: number | null;
+  amounts: UnitAmount[];
+}
+
+/** One progress row of the requested day (scale `day` only). */
+export interface DayEntry {
+  task_id: number;
+  subject_id: number;
+  subject_name: string;
+  title: string;
+  task_type: TaskType;
+  unit: Unit;
+  amount: number | null;
+  correct: number | null;
+  wrong: number | null;
+  blank: number | null;
+  minutes: number | null;
+}
+
+export interface Stats {
+  scale: StatsScale;
+  from: ISODate;
+  to: ISODate;
+  today: ISODate;
+  plan_days: number;
+  recorded_days: number;
+  timed_days: number;
+  total_minutes: number | null;
+  avg_minutes: number | null;
+  questions: number;
+  score_pct: number | null;
+  amounts: UnitAmount[];
+  days: StatsDay[];
+  subjects: SubjectTime[];
+  entries: DayEntry[];
+}

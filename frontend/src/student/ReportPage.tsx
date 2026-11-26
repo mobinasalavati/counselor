@@ -196,6 +196,8 @@ function ReportForm({
       queryClient.invalidateQueries({ queryKey: sqk.reports }),
       // A prefix match: the previous-plans list and every plan archive show this report too.
       queryClient.invalidateQueries({ queryKey: sqk.plans }),
+      // The charts page: its totals and bars change with this report.
+      queryClient.invalidateQueries({ queryKey: ['student', 'stats'] }),
     ]);
     navigate(STUDENT_HOME, { state: { notice: `گزارش ${formatJalali(date)} ثبت شد.` } });
   }

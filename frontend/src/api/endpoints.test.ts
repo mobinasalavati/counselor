@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ACCESS_TOKEN, aCopyMessage, aNextPlan, aPlan, aStudent, aStudentDetail, aStudentPlan, aStudentPlanDetail, aStudentPlanItem, aStudentProfile, aSubject, aTaskProgress, anAnalysis, aDashboardCard, aReport } from '../test/fixtures';
-import { getMyPlan, getMyPlanDetail, getStudentMe, listMyPlans, listMyReports, putMyReport, sqk, studentLogout, verifyPin } from './student';
+import { ACCESS_TOKEN, aStats, aCopyMessage, aNextPlan, aPlan, aStudent, aStudentDetail, aStudentPlan, aStudentPlanDetail, aStudentPlanItem, aStudentProfile, aSubject, aTaskProgress, anAnalysis, aDashboardCard, aReport } from '../test/fixtures';
+import { getMyPlan, getMyPlanDetail, getMyStats, getStudentMe, listMyPlans, listMyReports, putMyReport, sqk, studentLogout, verifyPin } from './student';
 import { mockApi } from '../test/mockApi';
 import { getAnalysis, getDashboard, getPlanReports, getSubjectHistory, regenerateNotes } from './analytics';
 import { login, logout, me } from './auth';
@@ -134,6 +134,8 @@ const studentRows: Array<{
   { name: 'listMyPlans', call: () => listMyPlans(), route: 'GET /s/me/plans', method: 'GET', url: '/api/v1/s/me/plans', body: undefined, reply: { json: { plans: [aStudentPlanItem()] } }, result: [aStudentPlanItem()] },
   { name: 'getMyPlanDetail', call: () => getMyPlanDetail(7), route: 'GET /s/me/plans/7', method: 'GET', url: '/api/v1/s/me/plans/7', body: undefined, reply: { json: aStudentPlanDetail() }, result: aStudentPlanDetail() },
   { name: 'putMyReport', call: () => putMyReport('2026-10-08', { note: 'خوب', entries: [{ task_id: 100, amount: 12.5, minutes: 30 }] }), route: 'PUT /s/me/reports/2026-10-08', method: 'PUT', url: '/api/v1/s/me/reports/2026-10-08', body: { note: 'خوب', entries: [{ task_id: 100, amount: 12.5, minutes: 30 }] }, reply: { json: aReport() }, result: aReport() },
+  { name: 'getMyStats(week)', call: () => getMyStats('week'), route: 'GET /s/me/stats', method: 'GET', url: '/api/v1/s/me/stats?scale=week', body: undefined, reply: { json: aStats() }, result: aStats() },
+  { name: 'getMyStats(month, date)', call: () => getMyStats('month', '2026-11-23'), route: 'GET /s/me/stats', method: 'GET', url: '/api/v1/s/me/stats?scale=month&date=2026-11-23', body: undefined, reply: { json: aStats({ scale: 'month' }) }, result: aStats({ scale: 'month' }) },
 ];
 
 describe('student endpoints', () => {
@@ -156,6 +158,8 @@ describe('sqk', () => {
     expect(sqk.reports).toEqual(['student', 'reports']);
     expect(sqk.plans).toEqual(['student', 'plans']);
     expect(sqk.planDetail(7)).toEqual(['student', 'plans', 7]);
+    expect(sqk.stats('week')).toEqual(['student', 'stats', 'week', 'today']);
+    expect(sqk.stats('day', '2026-10-07')).toEqual(['student', 'stats', 'day', '2026-10-07']);
   });
 });
 

@@ -14,6 +14,7 @@ import type {
   StudentPlanItem,
   StudentPlanTask,
   StudentProfile,
+  Stats,
   Subject,
   TaskProgress,
 } from '../api/types';
@@ -285,6 +286,55 @@ export function aStudentPlanDetail(over: Partial<StudentPlanDetail> = {}): Stude
     }),
     tasks: [aStudentPlanTask()],
     reports: [aReport({ plan_id: 5, report_date: '2026-09-02' })],
+    ...over,
+  };
+}
+
+/** A week (Saturday 2026-10-03 .. Friday 2026-10-09) with 5 plan days, 2 of them recorded (90 + 60 minutes). */
+export function aStats(over: Partial<Stats> = {}): Stats {
+  return {
+    scale: 'week',
+    from: '2026-10-03',
+    to: '2026-10-09',
+    today: TODAY,
+    plan_days: 5,
+    recorded_days: 2,
+    timed_days: 2,
+    total_minutes: 150,
+    avg_minutes: 75,
+    questions: 40,
+    score_pct: 55,
+    amounts: [{ unit: 'page', amount: 20 }],
+    days: [
+      { date: '2026-10-03', status: 'no_plan', minutes: null, questions: 0, score_pct: null },
+      { date: '2026-10-04', status: 'recorded', minutes: 90, questions: 40, score_pct: 55 },
+      { date: '2026-10-05', status: 'missing', minutes: null, questions: 0, score_pct: null },
+      { date: '2026-10-06', status: 'recorded', minutes: 60, questions: 0, score_pct: null },
+      { date: '2026-10-07', status: 'missing', minutes: null, questions: 0, score_pct: null },
+      { date: '2026-10-08', status: 'missing', minutes: null, questions: 0, score_pct: null },
+      { date: '2026-10-09', status: 'future', minutes: null, questions: 0, score_pct: null },
+    ],
+    subjects: [
+      {
+        subject_id: 10,
+        subject_name: 'ریاضی',
+        minutes: 90,
+        share_pct: 60,
+        questions: 40,
+        score_pct: 55,
+        amounts: [],
+      },
+      {
+        subject_id: 11,
+        subject_name: 'فیزیک',
+        minutes: 60,
+        share_pct: 40,
+        questions: 0,
+        score_pct: null,
+        amounts: [{ unit: 'page', amount: 20 }],
+      },
+    ],
+    entries: [],
     ...over,
   };
 }

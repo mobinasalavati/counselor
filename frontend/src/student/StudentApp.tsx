@@ -4,6 +4,7 @@ import { Route, Routes } from 'react-router';
 import { createQueryClient } from '../app/queryClient';
 import { PinPage } from './PinPage';
 import { PlanArchivePage } from './PlanArchivePage';
+import { MyStatsPage } from './MyStatsPage';
 import { PlansPage } from './PlansPage';
 import { ReportPage } from './ReportPage';
 import { RequireStudentSession } from './RequireStudentSession';
@@ -30,6 +31,7 @@ export function StudentApp({ queryClient }: { queryClient?: QueryClient }) {
             <Route index element={<TodayPage />} />
             <Route path="report/:date" element={<ReportPage />} />
             <Route path="plans" element={<PlansPage />} />
+            <Route path="stats" element={<MyStatsPage />} />
             <Route path="plans/:planId" element={<PlanArchivePage />} />
           </Route>
           <Route path="*" element={<StudentNotFound />} />

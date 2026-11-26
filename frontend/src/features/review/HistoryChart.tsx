@@ -1,4 +1,5 @@
 import type { HistoryPoint } from '../../api/types';
+import { type Plotted, polylinePoints, segments } from '../../components/charts/geometry';
 import { formatCount, formatPct } from '../../lib/format';
 
 // Drawing geometry in SVG user units (the viewBox scales it to the container).
@@ -11,28 +12,6 @@ const PAD_END = 16;
 const MIN_TICK_GAP = 14; // the least vertical distance between two tick labels
 
 type Series = 'completion' | 'score';
-
-type Plotted = { x: number; y: number };
-
-/** The contiguous runs of non-null values: a `null` ends the current run (the line is broken there). */
-function segments(values: Array<Plotted | null>): Plotted[][] {
-  const runs: Plotted[][] = [];
-  let run: Plotted[] = [];
-  for (const point of values) {
-    if (point === null) {
-      if (run.length > 0) runs.push(run);
-      run = [];
-    } else {
-      run.push(point);
-    }
-  }
-  if (run.length > 0) runs.push(run);
-  return runs;
-}
-
-function polylinePoints(run: Plotted[]): string {
-  return run.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-}
 
 /** «آخرین برنامه: تکمیل …٪، درصد تست …٪» — the last point as text, for the chart's accessible name. */
 function summary(last: HistoryPoint): string {

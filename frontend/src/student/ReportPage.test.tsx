@@ -4,6 +4,7 @@ import { sqk } from '../api/student';
 import {
   aReport,
   aStudentPlan,
+  aStats,
   aStudentPlanDetail,
   aStudentPlanItem,
   aStudentProfile,
@@ -108,6 +109,7 @@ describe('ReportPage', () => {
     const { user, queryClient } = renderStudentApp('/me/report/2026-10-08');
     queryClient.setQueryData(sqk.plans, [aStudentPlanItem()]);
     queryClient.setQueryData(sqk.planDetail(7), aStudentPlanDetail());
+    queryClient.setQueryData(sqk.stats('week'), aStats());
 
     await fill(user, await amountInput(), '۱۵');
     const study = screen.getByRole('group', { name: STUDY_GROUP });
@@ -117,6 +119,7 @@ describe('ReportPage', () => {
 
     expect(queryClient.getQueryState(sqk.plans)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(sqk.planDetail(7))?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(sqk.stats('week'))?.isInvalidated).toBe(true);
   });
 
   it('sends the typed amount and time once and returns to /me with a notice', async () => {

@@ -7,6 +7,8 @@ import type {
   StudentPlanDetail,
   StudentPlanItem,
   StudentProfile,
+  Stats,
+  StatsScale,
 } from './types';
 
 /** Verifies the PIN for an access token; on success the server sets the `st_session` cookie (204). */
@@ -42,6 +44,12 @@ export function getMyPlanDetail(id: number): Promise<StudentPlanDetail> {
   return apiRequest<StudentPlanDetail>('GET', `/s/me/plans/${id}`);
 }
 
+/** The student's own study statistics for the day, week or month holding `date` (default: today). */
+export function getMyStats(scale: StatsScale, date?: ISODate): Promise<Stats> {
+  const query = date === undefined ? `scale=${scale}` : `scale=${scale}&date=${date}`;
+  return apiRequest<Stats>('GET', `/s/me/stats?${query}`);
+}
+
 export function putMyReport(date: ISODate, input: ReportInput): Promise<Report> {
   return apiRequest<Report>('PUT', `/s/me/reports/${date}`, input);
 }
@@ -53,4 +61,6 @@ export const sqk = {
   reports: ['student', 'reports'],
   plans: ['student', 'plans'],
   planDetail: (id: number) => ['student', 'plans', id] as const,
+  stats: (scale: StatsScale, date?: ISODate) =>
+    ['student', 'stats', scale, date ?? 'today'] as const,
 } as const;
