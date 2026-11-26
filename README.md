@@ -113,13 +113,15 @@ All routes are under `/api/v1`, need the `cs_session` cookie (401 otherwise), se
 
 ## Student daily reporting (student API)
 
-Three routes under `/api/v1/s/me`, all behind the student session: the `st_session` cookie from `POST /s/:access_token/verify-pin` (401 without a session, with an expired one, or when the student has been archived). Responses carry `Cache-Control: no-store`, and `PUT` needs an allowed `Origin` header like every other write. Nothing the client sends names a student or a plan: both come from the session, so another student's plan or task is simply "unknown" (a field error), never a 403.
+Five routes under `/api/v1/s/me`, all behind the student session: the `st_session` cookie from `POST /s/:access_token/verify-pin` (401 without a session, with an expired one, or when the student has been archived). Responses carry `Cache-Control: no-store`, and `PUT` needs an allowed `Origin` header like every other write. Nothing the client sends names a student or a plan: both come from the session, so another student's plan or task is simply "unknown" (a field error), never a 403.
 
 | Route | Purpose |
 |---|---|
 | `GET /s/me/plan` | The student's active plan with each task's progress so far (`done_so_far` and `progress_pct`). |
 | `GET /s/me/reports?from=&to=` | The student's reports, oldest first, each with its entries. `to` defaults to today and `from` to `to` minus 7 days; the range may span at most 366 days. Returns `{"reports": [...]}` (never `null`). |
 | `PUT /s/me/reports/:date` | Create or replace the report of one day. Body: `{"note": "...", "entries": [...]}`; an absent body is an empty report. |
+| `GET /s/me/plans` | The student's previous plans, read-only: `{"plans": [...]}` (never `null`), newest first (`start_date`, then `id`, descending). |
+| `GET /s/me/plans/:id` | One of those plans with its tasks and every report: `{"plan", "tasks", "reports"}`. |
 
 **Rules**
 - The server decides what "today" is: the calendar date in `APP_TIMEZONE` (`Asia/Tehran`). The client never sends one; a day rolls over at Tehran midnight, not UTC midnight.
@@ -134,6 +136,11 @@ Three routes under `/api/v1/s/me`, all behind the student session: the `st_sessi
 - `tasks[]`: `id`, `subject_id`, `subject_name`, `title`, `task_type`, `target_value`, `unit`, `weight`, `done_so_far`, and `correct_total` / `wrong_total` / `blank_total` (numbers for `test` tasks, `null` for `study` tasks), and `progress_pct`. `done_so_far` is the **raw cumulative sum** of everything reported (study: the amounts; test: correct + wrong + blank). It is not capped at `target_value`, so it can exceed it; `progress_pct` is `min(done_so_far / target_value, 1) x 100` rounded to 2 decimals, so it is capped at 100. The student view carries no score and no analysis.
 - `today`: the current Tehran date. `earliest_report_date` / `latest_report_date`: the dates a report may be written for right now (the plan range intersected with the cutoff window: today, plus yesterday until `REPORT_CUTOFF_HOUR`); both are `null` when there is no reportable day, for example a plan that starts in the future.
 - A student without an active plan gets `409 plan_not_active` from this route.
+
+**`GET /s/me/plans` and `GET /s/me/plans/:id`** (read-only, plain reads, no locks)
+- A plan is listed only if it was ever active (`activated_at` is set), so its `status` is `active`, `completed` or `cancelled`. Drafts, and plans cancelled while still drafts, never appear and are `404` on the detail route; so is another student's plan, a missing id or a non-numeric id (never `403`).
+- Each plan item has `id`, `start_date`, `end_date`, `planned_end_date` (`null` unless the plan was completed early), `status`, `activated_at`, `completed_at` (both `null` when not set) and `current`, which is `true` only for the active plan.
+- The detail's `tasks[]` have the shape of `GET /s/me/plan` with each task's cumulative `done_so_far`; `reports[]` are the plan's reports oldest first with their entries (same shape as `GET /s/me/reports`; legacy entries keep `minutes: null`). The detail never offers a way to write: reports are still only written against the active plan within the cutoff window.
 
 **`PUT /s/me/reports/:date` response, and the items of `GET /s/me/reports`** (the same shape): `plan_id`, `report_date` (`YYYY-MM-DD`), `note` (`null` when none), `entries[]` ordered by `task_id` (never `null`), `created_at`, `updated_at`.
 - Each entry has `task_id`, `amount` (set for study entries), and `correct` / `wrong` / `blank` (set for test entries); the fields that do not apply to the entry's task type are `null`. Every entry also carries `minutes`: the minutes studied, which is `null` only on entries recorded before this field existed ("not recorded", never 0).

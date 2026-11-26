@@ -505,3 +505,63 @@ func TestPutReport_RequiresMinutes(t *testing.T) {
 		t.Errorf("a refused report left %d daily_reports", n)
 	}
 }
+
+func TestStudentPlans_HTTP(t *testing.T) {
+	w := newStudentWorld(t)
+	plansPath := studentPlanPath + "s"
+
+	// A student with no plan at all: 200 and an empty array, never null.
+	fresh := w.e.newStudent(w.cn.id, "two")
+	rec := fresh.do(http.MethodGet, plansPath, nil)
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"plans":[]}` {
+		t.Fatalf("empty list = %d %s", rec.Code, rec.Body.String())
+	}
+
+	old := w.e.insertPlan(w.s.id, "completed", "2026-09-01", "2026-09-20")
+	draft := w.e.insertPlan(w.s.id, "draft", "2026-11-01", "2026-11-10")
+	rec = w.s.do(http.MethodGet, plansPath, nil)
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("list = %d %s (Cache-Control %q)", rec.Code, rec.Body.String(), rec.Header().Get("Cache-Control"))
+	}
+	list := decodeJSON[struct {
+		Plans []struct {
+			ID      int64  `json:"id"`
+			Status  string `json:"status"`
+			Current bool   `json:"current"`
+		} `json:"plans"`
+	}](t, rec)
+	if len(list.Plans) != 2 || list.Plans[0].ID != w.plan || !list.Plans[0].Current || list.Plans[1].ID != old || list.Plans[1].Current {
+		t.Fatalf("plans = %s", rec.Body.String())
+	}
+	for _, banned := range []string{`"student_id"`, `"previous_plan_id"`, `"updated_at"`, `"source"`} {
+		if strings.Contains(rec.Body.String(), banned) {
+			t.Errorf("plan list leaks %s: %s", banned, rec.Body.String())
+		}
+	}
+
+	rec = w.s.do(http.MethodGet, fmt.Sprintf("%s/%d", plansPath, old), nil)
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("detail = %d %s", rec.Code, rec.Body.String())
+	}
+	detail := decodeJSON[struct {
+		Plan struct {
+			ID int64 `json:"id"`
+		} `json:"plan"`
+		Tasks   []any `json:"tasks"`
+		Reports []any `json:"reports"`
+	}](t, rec)
+	if detail.Plan.ID != old || detail.Tasks == nil || detail.Reports == nil {
+		t.Fatalf("detail = %s", rec.Body.String())
+	}
+
+	// Another student's plan, a draft, a missing id and a non-numeric id are all 404.
+	foreign := w.e.insertPlan(fresh.id, "completed", "2026-09-01", "2026-09-20")
+	for name, id := range map[string]string{
+		"foreign": fmt.Sprint(foreign), "draft": fmt.Sprint(draft), "missing": "999999", "non-numeric": "abc",
+	} {
+		rec := w.s.do(http.MethodGet, plansPath+"/"+id, nil)
+		if rec.Code != http.StatusNotFound || errorCode(t, rec) != "not_found" {
+			t.Errorf("%s = %d %s, want 404 not_found", name, rec.Code, rec.Body.String())
+		}
+	}
+}

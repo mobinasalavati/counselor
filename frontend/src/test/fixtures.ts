@@ -10,6 +10,8 @@ import type {
   Student,
   StudentDetail,
   StudentPlan,
+  StudentPlanDetail,
+  StudentPlanItem,
   StudentPlanTask,
   StudentProfile,
   Subject,
@@ -253,6 +255,36 @@ export function aReport(over: Partial<Report> = {}): Report {
     ],
     created_at: '2026-10-07T18:00:00Z',
     updated_at: '2026-10-07T18:00:00Z',
+    ...over,
+  };
+}
+
+export function aStudentPlanItem(over: Partial<StudentPlanItem> = {}): StudentPlanItem {
+  return {
+    id: 7,
+    start_date: '2026-10-01',
+    end_date: '2026-10-14',
+    planned_end_date: null,
+    status: 'active',
+    activated_at: '2026-09-30T08:00:00Z',
+    completed_at: null,
+    current: true,
+    ...over,
+  };
+}
+
+export function aStudentPlanDetail(over: Partial<StudentPlanDetail> = {}): StudentPlanDetail {
+  return {
+    plan: aStudentPlanItem({
+      id: 5,
+      start_date: '2026-09-01',
+      end_date: '2026-09-14',
+      status: 'completed',
+      completed_at: '2026-09-15T08:00:00Z',
+      current: false,
+    }),
+    tasks: [aStudentPlanTask()],
+    reports: [aReport({ plan_id: 5, report_date: '2026-09-02' })],
     ...over,
   };
 }

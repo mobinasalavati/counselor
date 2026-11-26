@@ -37,6 +37,7 @@ var requiredRoutes = []string{
 	"POST /api/v1/plans/:id/approve", "POST /api/v1/plans/:id/cancel", "POST /api/v1/plans/:id/tasks",
 	"PATCH /api/v1/tasks/:id", "DELETE /api/v1/tasks/:id",
 	"GET /api/v1/s/me/plan", "GET /api/v1/s/me/reports", "PUT /api/v1/s/me/reports/:date",
+	"GET /api/v1/s/me/plans", "GET /api/v1/s/me/plans/:id",
 	"POST /api/v1/plans/:id/complete", "POST /api/v1/plans/:id/generate-next",
 	"GET /api/v1/plans/:id/analysis", "GET /api/v1/plans/:id/reports",
 	"GET /api/v1/dashboard", "GET /api/v1/students/:id/subjects/:sid/history",
@@ -49,6 +50,8 @@ var studentRoutes = map[string]bool{
 	"GET /api/v1/s/me/plan":          true,
 	"GET /api/v1/s/me/reports":       true,
 	"PUT /api/v1/s/me/reports/:date": true,
+	"GET /api/v1/s/me/plans":         true,
+	"GET /api/v1/s/me/plans/:id":     true,
 }
 
 func TestEveryNonPublicRouteRejectsAnonymousRequests(t *testing.T) {

@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getMyPlan, sqk } from '../api/student';
 import { apiError, mockApi } from '../test/mockApi';
@@ -34,6 +34,17 @@ describe('StudentApp', () => {
     expect(screen.getByRole('link', { name: 'پرش به محتوای اصلی' })).toHaveAttribute(
       'href',
       '#main',
+    );
+  });
+
+  it('offers the section navigation to the plan and the previous plans', async () => {
+    mockApi({ 'GET /s/me': { json: aStudentProfile() } });
+    renderStudentApp('/me');
+    const nav = await screen.findByRole('navigation', { name: 'بخش‌ها' });
+    expect(within(nav).getByRole('link', { name: 'برنامهٔ من' })).toHaveAttribute('href', '/me');
+    expect(within(nav).getByRole('link', { name: 'برنامه‌های قبلی' })).toHaveAttribute(
+      'href',
+      '/me/plans',
     );
   });
 

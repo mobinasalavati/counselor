@@ -27,6 +27,31 @@ func (a *studentWorkAPI) plan(c *gin.Context) {
 	c.JSON(http.StatusOK, p)
 }
 
+// plans implements GET /api/v1/s/me/plans: the student's plans that were ever active, newest first.
+func (a *studentWorkAPI) plans(c *gin.Context) {
+	out, err := a.svc.ListPlans(c.Request.Context(), StudentFrom(c).ID)
+	if err != nil {
+		writeServiceError(c, a.logger, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"plans": out})
+}
+
+// planDetail implements GET /api/v1/s/me/plans/:id: one such plan with its tasks and reports. A foreign,
+// missing, draft or never-activated plan is a 404, like a malformed id.
+func (a *studentWorkAPI) planDetail(c *gin.Context) {
+	id, ok := resourceID(c)
+	if !ok {
+		return
+	}
+	d, err := a.svc.PlanDetail(c.Request.Context(), StudentFrom(c).ID, id)
+	if err != nil {
+		writeServiceError(c, a.logger, err)
+		return
+	}
+	c.JSON(http.StatusOK, d)
+}
+
 // listReports implements GET /api/v1/s/me/reports?from=&to= (both optional; the service applies the
 // defaults and the range rules).
 func (a *studentWorkAPI) listReports(c *gin.Context) {

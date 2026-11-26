@@ -34,6 +34,35 @@ func (q *Queries) DeleteTaskProgressExcept(ctx context.Context, arg DeleteTaskPr
 	return result.RowsAffected(), nil
 }
 
+const getActivatedPlanForStudentSelf = `-- name: GetActivatedPlanForStudentSelf :one
+SELECT id, student_id, start_date, end_date, status, previous_plan_id, activated_at, completed_at, created_at, updated_at, planned_end_date FROM study_plans
+WHERE id = $1 AND student_id = $2 AND activated_at IS NOT NULL
+`
+
+type GetActivatedPlanForStudentSelfParams struct {
+	ID        int64
+	StudentID int64
+}
+
+func (q *Queries) GetActivatedPlanForStudentSelf(ctx context.Context, arg GetActivatedPlanForStudentSelfParams) (StudyPlan, error) {
+	row := q.db.QueryRow(ctx, getActivatedPlanForStudentSelf, arg.ID, arg.StudentID)
+	var i StudyPlan
+	err := row.Scan(
+		&i.ID,
+		&i.StudentID,
+		&i.StartDate,
+		&i.EndDate,
+		&i.Status,
+		&i.PreviousPlanID,
+		&i.ActivatedAt,
+		&i.CompletedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.PlannedEndDate,
+	)
+	return i, err
+}
+
 const getActivePlanForStudentSelf = `-- name: GetActivePlanForStudentSelf :one
 SELECT id, student_id, start_date, end_date, status, previous_plan_id, activated_at, completed_at, created_at, updated_at, planned_end_date FROM study_plans
 WHERE student_id = $1 AND status = 'active'
@@ -58,6 +87,45 @@ func (q *Queries) GetActivePlanForStudentSelf(ctx context.Context, studentID int
 		&i.PlannedEndDate,
 	)
 	return i, err
+}
+
+const listActivatedPlansForStudentSelf = `-- name: ListActivatedPlansForStudentSelf :many
+SELECT id, student_id, start_date, end_date, status, previous_plan_id, activated_at, completed_at, created_at, updated_at, planned_end_date FROM study_plans
+WHERE student_id = $1 AND activated_at IS NOT NULL
+ORDER BY start_date DESC, id DESC
+`
+
+// The student's plans that were ever active (drafts and plans cancelled as drafts never appear), newest first.
+func (q *Queries) ListActivatedPlansForStudentSelf(ctx context.Context, studentID int64) ([]StudyPlan, error) {
+	rows, err := q.db.Query(ctx, listActivatedPlansForStudentSelf, studentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StudyPlan
+	for rows.Next() {
+		var i StudyPlan
+		if err := rows.Scan(
+			&i.ID,
+			&i.StudentID,
+			&i.StartDate,
+			&i.EndDate,
+			&i.Status,
+			&i.PreviousPlanID,
+			&i.ActivatedAt,
+			&i.CompletedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.PlannedEndDate,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listProgressForReports = `-- name: ListProgressForReports :many
@@ -128,6 +196,45 @@ type ListReportsForPlanForCounselorParams struct {
 // report must agree with the plan on the student. Any plan status.
 func (q *Queries) ListReportsForPlanForCounselor(ctx context.Context, arg ListReportsForPlanForCounselorParams) ([]DailyReport, error) {
 	rows, err := q.db.Query(ctx, listReportsForPlanForCounselor, arg.PlanID, arg.CounselorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DailyReport
+	for rows.Next() {
+		var i DailyReport
+		if err := rows.Scan(
+			&i.ID,
+			&i.PlanID,
+			&i.StudentID,
+			&i.ReportDate,
+			&i.Note,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReportsForPlanForStudentSelf = `-- name: ListReportsForPlanForStudentSelf :many
+SELECT r.id, r.plan_id, r.student_id, r.report_date, r.note, r.created_at, r.updated_at FROM daily_reports r
+WHERE r.plan_id = $1 AND r.student_id = $2
+ORDER BY r.report_date, r.id
+`
+
+type ListReportsForPlanForStudentSelfParams struct {
+	PlanID    int64
+	StudentID int64
+}
+
+func (q *Queries) ListReportsForPlanForStudentSelf(ctx context.Context, arg ListReportsForPlanForStudentSelfParams) ([]DailyReport, error) {
+	rows, err := q.db.Query(ctx, listReportsForPlanForStudentSelf, arg.PlanID, arg.StudentID)
 	if err != nil {
 		return nil, err
 	}

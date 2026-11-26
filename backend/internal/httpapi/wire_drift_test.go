@@ -115,6 +115,10 @@ func TestAnalyticsWireNames(t *testing.T) {
 		{"Report (GET /plans/:id/reports element)", reporting.Report{}, []string{
 			"created_at", "entries", "note", "plan_id", "report_date", "updated_at",
 		}},
+		{"StudentPlanItem", reporting.StudentPlanItem{}, []string{
+			"activated_at", "completed_at", "current", "end_date", "id", "planned_end_date", "start_date", "status",
+		}},
+		{"StudentPlanDetail", reporting.StudentPlanDetail{}, []string{"plan", "reports", "tasks"}},
 		{"Entry", reporting.Entry{}, []string{"amount", "blank", "correct", "minutes", "task_id", "wrong"}},
 		{"Plan", plans.Plan{}, []string{
 			"activated_at", "completed_at", "created_at", "end_date", "id", "planned_end_date", "previous_plan_id", "start_date", "status", "student_id",

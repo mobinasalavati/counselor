@@ -105,3 +105,18 @@ JOIN study_plans p ON p.id = r.plan_id
 JOIN students s ON s.id = p.student_id
 WHERE r.plan_id = sqlc.arg(plan_id) AND s.counselor_id = sqlc.arg(counselor_id) AND r.student_id = p.student_id
 ORDER BY r.report_date, r.id;
+
+-- The student's plans that were ever active (drafts and plans cancelled as drafts never appear), newest first.
+-- name: ListActivatedPlansForStudentSelf :many
+SELECT * FROM study_plans
+WHERE student_id = sqlc.arg(student_id) AND activated_at IS NOT NULL
+ORDER BY start_date DESC, id DESC;
+
+-- name: GetActivatedPlanForStudentSelf :one
+SELECT * FROM study_plans
+WHERE id = sqlc.arg(id) AND student_id = sqlc.arg(student_id) AND activated_at IS NOT NULL;
+
+-- name: ListReportsForPlanForStudentSelf :many
+SELECT r.* FROM daily_reports r
+WHERE r.plan_id = sqlc.arg(plan_id) AND r.student_id = sqlc.arg(student_id)
+ORDER BY r.report_date, r.id;

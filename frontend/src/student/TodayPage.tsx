@@ -11,7 +11,7 @@ import { formatJalali } from '../lib/jalali';
 import { DayList } from './DayList';
 import { TaskProgressList } from './TaskProgressList';
 import { isReportable, planPhase, reportableDays, reportFor } from './planView';
-import { reportPath } from './paths';
+import { planArchivePath, reportPath } from './paths';
 import { useStudentSession } from './StudentSession';
 import { studentErrorMessage } from './studentErrors';
 
@@ -114,6 +114,10 @@ export function TodayPage() {
                   </div>
                   <TaskProgressList tasks={p.tasks} />
                 </section>
+
+                <p>
+                  <Link to={planArchivePath(p.plan.id)}>همهٔ گزارش‌های این برنامه</Link>
+                </p>
               </>
             );
           }}

@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   STUDENT_HOME,
+  STUDENT_PLANS,
+  STUDENT_STATS,
   isAccessToken,
   isStudentPath,
   pinPath,
+  planArchivePath,
   reportPath,
 } from './paths';
 
@@ -14,6 +17,8 @@ describe('isStudentPath', () => {
     '/me',
     '/me/',
     '/me/report/2026-10-08',
+    '/me/plans',
+    '/me/plans/7',
   ])('is true for %s', (path) => {
     expect(isStudentPath(path)).toBe(true);
   });
@@ -48,5 +53,8 @@ describe('path builders', () => {
     expect(STUDENT_HOME).toBe('/me');
     expect(pinPath('abc')).toBe('/s/abc');
     expect(reportPath('2026-10-08')).toBe('/me/report/2026-10-08');
+    expect(STUDENT_PLANS).toBe('/me/plans');
+    expect(STUDENT_STATS).toBe('/me/stats');
+    expect(planArchivePath(7)).toBe('/me/plans/7');
   });
 });

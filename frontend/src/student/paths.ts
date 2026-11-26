@@ -12,6 +12,14 @@ export function isAccessToken(s: string): boolean {
   return /^[A-Za-z0-9_-]{43}$/.test(s);
 }
 
+export const STUDENT_PLANS = '/me/plans';
+/** The charts page added with the student statistics (Task 6). */
+export const STUDENT_STATS = '/me/stats';
+
+export function planArchivePath(id: number): string {
+  return `/me/plans/${id}`;
+}
+
 export function pinPath(token: string): string {
   return `/s/${token}`;
 }

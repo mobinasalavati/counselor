@@ -285,6 +285,25 @@ export interface StudentPlan {
   latest_report_date: ISODate | null;
 }
 
+/** One entry of «برنامه‌های قبلی» (backend/internal/reporting/plans.go): a plan that was ever active. */
+export interface StudentPlanItem {
+  id: number;
+  start_date: ISODate;
+  end_date: ISODate;
+  planned_end_date: ISODate | null;
+  status: PlanStatus;
+  activated_at: Timestamp | null;
+  completed_at: Timestamp | null;
+  /** True only for the active plan. */
+  current: boolean;
+}
+
+export interface StudentPlanDetail {
+  plan: StudentPlanItem;
+  tasks: StudentPlanTask[];
+  reports: Report[];
+}
+
 export type ReportEntryInput =
   | { task_id: number; amount: number; minutes: number }
   | { task_id: number; correct: number; wrong: number; blank: number; minutes: number };

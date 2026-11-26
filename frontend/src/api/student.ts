@@ -4,6 +4,8 @@ import type {
   Report,
   ReportInput,
   StudentPlan,
+  StudentPlanDetail,
+  StudentPlanItem,
   StudentProfile,
 } from './types';
 
@@ -31,6 +33,15 @@ export async function listMyReports(): Promise<Report[]> {
   return res.reports;
 }
 
+export async function listMyPlans(): Promise<StudentPlanItem[]> {
+  const res = await apiRequest<{ plans: StudentPlanItem[] }>('GET', '/s/me/plans');
+  return res.plans;
+}
+
+export function getMyPlanDetail(id: number): Promise<StudentPlanDetail> {
+  return apiRequest<StudentPlanDetail>('GET', `/s/me/plans/${id}`);
+}
+
 export function putMyReport(date: ISODate, input: ReportInput): Promise<Report> {
   return apiRequest<Report>('PUT', `/s/me/reports/${date}`, input);
 }
@@ -40,4 +51,6 @@ export const sqk = {
   me: ['student', 'me'],
   plan: ['student', 'plan'],
   reports: ['student', 'reports'],
+  plans: ['student', 'plans'],
+  planDetail: (id: number) => ['student', 'plans', id] as const,
 } as const;

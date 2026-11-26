@@ -1,4 +1,4 @@
-import type { ISODate, Report, StudentPlan } from '../api/types';
+import type { ISODate, PlanStatus, Report, StudentPlan } from '../api/types';
 import { addDays, datesInRange, isIsoDate } from '../lib/dates';
 import { formatJalali } from '../lib/jalali';
 
@@ -31,4 +31,10 @@ export function dayLabel(date: ISODate, today: ISODate): string {
 export function planPhase(p: StudentPlan): 'not_started' | 'open' | 'closed' {
   if (p.earliest_report_date !== null && p.latest_report_date !== null) return 'open';
   return p.today < p.plan.start_date ? 'not_started' : 'closed';
+}
+
+/** The status chip text of a plan in the student's archive. */
+export function planStatusLabel(p: { current: boolean; status: PlanStatus }): string {
+  if (p.current) return 'برنامهٔ فعلی';
+  return p.status === 'cancelled' ? 'لغوشده' : 'پایان‌یافته';
 }

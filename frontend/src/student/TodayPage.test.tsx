@@ -43,6 +43,13 @@ describe('TodayPage', () => {
       .toHaveAttribute('href', '/me/report/2026-10-07');
   });
 
+  it('links to the archive of the whole plan', async () => {
+    mockToday();
+    renderStudentApp('/me');
+    expect(await screen.findByRole('link', { name: 'همهٔ گزارش‌های این برنامه' }))
+      .toHaveAttribute('href', '/me/plans/7');
+  });
+
   it('does not offer a current-day action before a plan starts', async () => {
     mockToday(aStudentPlan({ today: '2026-09-30', earliest_report_date: null, latest_report_date: null }));
     renderStudentApp('/me');
