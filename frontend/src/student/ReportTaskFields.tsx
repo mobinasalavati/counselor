@@ -32,7 +32,11 @@ export function ReportTaskFields({
   const entryId = `report-${task.id}-entry`;
   const entryError = errors[fieldKey(task.id, 'entry')];
 
-  function input(field: 'amount' | 'correct' | 'wrong' | 'blank', label: string, mode: 'decimal' | 'numeric') {
+  function input(
+    field: 'amount' | 'correct' | 'wrong' | 'blank' | 'hours' | 'minutes',
+    label: string,
+    mode: 'decimal' | 'numeric',
+  ) {
     const key = fieldKey(task.id, field);
     const id = `report-${task.id}-${field}`;
     return (
@@ -68,6 +72,11 @@ export function ReportTaskFields({
           {COUNT_LABELS.map(([field, label]) => input(field, label, 'numeric'))}
         </div>
       )}
+      <p className="student-report-time-title">زمان مطالعه</p>
+      <div className="student-report-time">
+        {input('hours', 'ساعت', 'numeric')}
+        {input('minutes', 'دقیقه', 'numeric')}
+      </div>
       <FieldMessage id={entryId} message={entryError} />
     </fieldset>
   );

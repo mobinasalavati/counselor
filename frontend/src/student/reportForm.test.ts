@@ -11,18 +11,23 @@ function values(over: Record<string, string> = {}) {
 }
 
 const COUNTS = 'باید عدد صحیح بین ۰ و ۱٬۰۰۰٬۰۰۰ باشد';
+const TIME_REQUIRED = 'زمان را وارد کنید (صفر هم مجاز است)';
 
 describe('initialValues', () => {
-  it('has every key, empty without a report', () => {
+  it('has every key at zero without a report', () => {
     expect(initialValues(TASKS, undefined)).toEqual({
-      '100.amount': '',
-      '100.correct': '',
-      '100.wrong': '',
-      '100.blank': '',
-      '101.amount': '',
-      '101.correct': '',
-      '101.wrong': '',
-      '101.blank': '',
+      '100.amount': '0',
+      '100.correct': '0',
+      '100.wrong': '0',
+      '100.blank': '0',
+      '100.hours': '0',
+      '100.minutes': '0',
+      '101.amount': '0',
+      '101.correct': '0',
+      '101.wrong': '0',
+      '101.blank': '0',
+      '101.hours': '0',
+      '101.minutes': '0',
       note: '',
     });
   });
@@ -30,35 +35,49 @@ describe('initialValues', () => {
   it('fills the values of the report as Latin strings and keeps zero', () => {
     const report = aReport({
       entries: [
-        { task_id: 100, amount: 12.5, correct: null, wrong: null, blank: null },
-        { task_id: 101, amount: null, correct: 10, wrong: 0, blank: 2 },
+        { task_id: 100, amount: 12.5, correct: null, wrong: null, blank: null, minutes: 95 },
+        { task_id: 101, amount: null, correct: 10, wrong: 0, blank: 2, minutes: 0 },
       ],
       note: 'خوب',
     });
     const v = initialValues(TASKS, report);
     expect(v['100.amount']).toBe('12.5');
+    expect(v['100.hours']).toBe('1');
+    expect(v['100.minutes']).toBe('35');
     expect(v['101.correct']).toBe('10');
     expect(v['101.wrong']).toBe('0');
     expect(v['101.blank']).toBe('2');
+    expect(v['101.hours']).toBe('0');
+    expect(v['101.minutes']).toBe('0');
     expect(v.note).toBe('خوب');
   });
 
-  it('leaves a task without an entry empty', () => {
+  it('leaves the time empty for a legacy entry without minutes', () => {
     const report = aReport({
-      entries: [{ task_id: 100, amount: 12.5, correct: null, wrong: null, blank: null }],
+      entries: [{ task_id: 100, amount: 12.5, correct: null, wrong: null, blank: null, minutes: null }],
+    });
+    const v = initialValues(TASKS, report);
+    expect(v['100.hours']).toBe('');
+    expect(v['100.minutes']).toBe('');
+  });
+
+  it('starts a task without an entry at zero', () => {
+    const report = aReport({
+      entries: [{ task_id: 100, amount: 12.5, correct: null, wrong: null, blank: null, minutes: 30 }],
       note: 'خوب',
     });
     const v = initialValues(TASKS, report);
     expect(v['100.amount']).toBe('12.5');
-    expect(v['101.correct']).toBe('');
+    expect(v['101.correct']).toBe('0');
+    expect(v['101.hours']).toBe('0');
     expect(v.note).toBe('خوب');
   });
 
   it('round-trips through buildReportInput', () => {
     const report = aReport({
       entries: [
-        { task_id: 100, amount: 0, correct: null, wrong: null, blank: null },
-        { task_id: 101, amount: null, correct: 10, wrong: 0, blank: 2 },
+        { task_id: 100, amount: 0, correct: null, wrong: null, blank: null, minutes: 45 },
+        { task_id: 101, amount: null, correct: 10, wrong: 0, blank: 2, minutes: 90 },
       ],
       note: null,
     });
@@ -67,28 +86,111 @@ describe('initialValues', () => {
     expect(built.input).toEqual({
       note: null,
       entries: [
-        { task_id: 100, amount: 0 },
-        { task_id: 101, correct: 10, wrong: 0, blank: 2 },
+        { task_id: 100, amount: 0, minutes: 45 },
+        { task_id: 101, correct: 10, wrong: 0, blank: 2, minutes: 90 },
       ],
     });
   });
 });
 
 describe('buildReportInput', () => {
-  it('omits every blank task: an empty field is not reported', () => {
-    const { input, errors } = buildReportInput(TASKS, values());
-    expect(errors).toEqual({});
-    expect(input).toEqual({ note: null, entries: [] });
+  it('omits a task whose every value is zero, and one that is empty', () => {
+    const zero = buildReportInput(TASKS, values());
+    expect(zero.errors).toEqual({});
+    expect(zero.input).toEqual({ note: null, entries: [] });
+    const empty = buildReportInput(TASKS, {
+      ...values(),
+      '100.amount': '',
+      '100.hours': '',
+      '100.minutes': '',
+    });
+    expect(empty.input).toEqual({ note: null, entries: [] });
   });
 
-  it('keeps a zero as an entry', () => {
-    const { input } = buildReportInput(TASKS, values({ '100.amount': '0' }));
-    expect(input?.entries).toEqual([{ task_id: 100, amount: 0 }]);
+  it('sends the amount with the time in minutes', () => {
+    const { input, errors } = buildReportInput(
+      TASKS,
+      values({ '100.amount': '10', '100.hours': '1', '100.minutes': '30' }),
+    );
+    expect(errors).toEqual({});
+    expect(input?.entries).toEqual([{ task_id: 100, amount: 10, minutes: 90 }]);
+  });
+
+  it('keeps a task that has only a time, with a zero amount', () => {
+    const { input } = buildReportInput(TASKS, values({ '100.minutes': '20' }));
+    expect(input?.entries).toEqual([{ task_id: 100, amount: 0, minutes: 20 }]);
+  });
+
+  it('keeps a test task with zero counts and a time', () => {
+    const { input } = buildReportInput(TASKS, values({ '101.minutes': '20' }));
+    expect(input?.entries).toEqual([
+      { task_id: 101, correct: 0, wrong: 0, blank: 0, minutes: 20 },
+    ]);
   });
 
   it('reads Persian digits and the Persian decimal separator', () => {
-    const { input } = buildReportInput(TASKS, values({ '100.amount': '۲٫۵' }));
-    expect(input?.entries).toEqual([{ task_id: 100, amount: 2.5 }]);
+    const { input } = buildReportInput(
+      TASKS,
+      values({ '100.amount': '۲٫۵', '100.hours': '۱', '100.minutes': '۳۰' }),
+    );
+    expect(input?.entries).toEqual([{ task_id: 100, amount: 2.5, minutes: 90 }]);
+  });
+
+  it('asks for the time when both fields are empty on a non-zero task', () => {
+    const { input, errors } = buildReportInput(
+      TASKS,
+      values({ '100.amount': '5', '100.hours': '', '100.minutes': '' }),
+    );
+    expect(input).toBeUndefined();
+    expect(errors).toEqual({ '100.minutes': TIME_REQUIRED });
+  });
+
+  it('treats one empty time field as zero when the other is filled', () => {
+    const { input } = buildReportInput(
+      TASKS,
+      values({ '100.amount': '5', '100.hours': '2', '100.minutes': '' }),
+    );
+    expect(input?.entries).toEqual([{ task_id: 100, amount: 5, minutes: 120 }]);
+  });
+
+  it('bounds the time: minutes 0..59, hours 0..24, at most 24 hours together', () => {
+    const base = { '100.amount': '5' };
+    expect(
+      buildReportInput(TASKS, values({ ...base, '100.hours': '0', '100.minutes': '60' })).errors,
+    ).toEqual({ '100.minutes': 'دقیقه باید بین ۰ و ۵۹ باشد' });
+    expect(
+      buildReportInput(TASKS, values({ ...base, '100.hours': '25', '100.minutes': '0' })).errors,
+    ).toEqual({ '100.hours': 'ساعت باید بین ۰ و ۲۴ باشد' });
+    expect(
+      buildReportInput(TASKS, values({ ...base, '100.hours': '24', '100.minutes': '1' })).errors,
+    ).toEqual({ '100.minutes': 'زمان باید بین ۰ و ۲۴ ساعت باشد' });
+    expect(
+      buildReportInput(TASKS, values({ ...base, '100.hours': '24', '100.minutes': '0' })).errors,
+    ).toEqual({});
+    for (const bad of ['1.5', '-1', 'x']) {
+      expect(
+        buildReportInput(TASKS, values({ ...base, '100.hours': bad, '100.minutes': '0' })).errors,
+      ).toEqual({ '100.hours': 'ساعت باید بین ۰ و ۲۴ باشد' });
+    }
+  });
+
+  it('rejects a day that adds up to more than 24 hours', () => {
+    const { input, errors } = buildReportInput(
+      TASKS,
+      values({
+        '100.amount': '5',
+        '100.hours': '13',
+        '101.correct': '1',
+        '101.hours': '13',
+      }),
+    );
+    expect(input).toBeUndefined();
+    expect(errors).toEqual({ minutes_total: 'جمع زمان یک روز نمی‌تواند از ۲۴ ساعت بیشتر باشد' });
+  });
+
+  it('keeps a zero amount as an entry when the time is not zero', () => {
+    const { input } = buildReportInput(TASKS, values({ '100.amount': '0', '100.minutes': '5' }));
+    expect(input?.entries).toEqual([{ task_id: 100, amount: 0, minutes: 5 }]);
   });
 
   it('rejects more than two decimals, negatives, text and huge numbers', () => {
@@ -118,7 +220,7 @@ describe('buildReportInput', () => {
     }
     const ok = buildReportInput(TASKS, values({ '100.amount': '۱٫۵' }));
     expect(ok.errors).toEqual({});
-    expect(ok.input?.entries).toEqual([{ task_id: 100, amount: 1.5 }]);
+    expect(ok.input?.entries).toEqual([{ task_id: 100, amount: 1.5, minutes: 0 }]);
   });
 
   it('builds a test entry from three filled counts, zero included', () => {
@@ -126,11 +228,16 @@ describe('buildReportInput', () => {
       TASKS,
       values({ '101.correct': '۳۰', '101.wrong': '0', '101.blank': '5' }),
     );
-    expect(input?.entries).toEqual([{ task_id: 101, correct: 30, wrong: 0, blank: 5 }]);
+    expect(input?.entries).toEqual([
+      { task_id: 101, correct: 30, wrong: 0, blank: 5, minutes: 0 },
+    ]);
   });
 
   it('asks for all three counts when only some are filled', () => {
-    const { input, errors } = buildReportInput(TASKS, values({ '101.correct': '30' }));
+    const { input, errors } = buildReportInput(
+      TASKS,
+      values({ '101.correct': '30', '101.wrong': '', '101.blank': '' }),
+    );
     expect(input).toBeUndefined();
     expect(errors).toEqual({
       '101.wrong': 'هر سه مقدار را وارد کنید (صفر هم مجاز است)',
@@ -185,8 +292,8 @@ function validation(fields: Record<string, string>): ApiError {
 const SENT: ReportInput = {
   note: null,
   entries: [
-    { task_id: 101, correct: 1, wrong: 2, blank: 3 },
-    { task_id: 100, amount: 4 },
+    { task_id: 101, correct: 1, wrong: 2, blank: 3, minutes: 10 },
+    { task_id: 100, amount: 4, minutes: 20 },
   ],
 };
 
@@ -202,7 +309,17 @@ describe('mapServerErrors', () => {
     );
     expect(out.fields['101.amount']).toBe('عدد نامعتبر است (نامنفی، حداکثر دو رقم اعشار)');
     expect(out.fields['100.entry']).toBe('مقادیر با نوع تسک سازگار نیست');
-    expect(out.form).toBe('مهلت ثبت گزارش این روز گذشته است');
+    expect(out.form).toBe('مهلت ثبت این روز تمام شده است');
+  });
+
+  it('maps the minutes of an entry to the minutes field of its task', () => {
+    const out = mapServerErrors(validation({ 'entries[0].minutes': 'invalid_minutes' }), SENT);
+    expect(out.fields).toEqual({ '101.minutes': 'زمان باید بین ۰ و ۲۴ ساعت باشد' });
+  });
+
+  it('sends a too-long day to the form message', () => {
+    const out = mapServerErrors(validation({ entries: 'too_many_minutes' }), SENT);
+    expect(out.form).toBe('جمع زمان یک روز نمی‌تواند از ۲۴ ساعت بیشتر باشد');
   });
 
   it('maps task_id, note and entries', () => {

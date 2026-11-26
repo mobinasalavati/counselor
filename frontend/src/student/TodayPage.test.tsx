@@ -62,7 +62,7 @@ describe('TodayPage', () => {
   it('uses the server date, never the browser clock', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date('2026-10-20T12:00:00Z'));
-    mockToday();
+    mockToday(aStudentPlan({ earliest_report_date: '2026-10-01' }));
     renderStudentApp('/me');
 
     expect(await screen.findByText(/^امروز:/)).toHaveTextContent('امروز: پنجشنبه ۱۶ مهر ۱۴۰۵');
@@ -71,7 +71,7 @@ describe('TodayPage', () => {
   });
 
   it('lists the reportable days newest first with their report status', async () => {
-    mockToday();
+    mockToday(aStudentPlan({ earliest_report_date: '2026-10-01' }));
     renderStudentApp('/me');
 
     const list = await screen.findByRole('list', { name: 'روزهای گزارش' });

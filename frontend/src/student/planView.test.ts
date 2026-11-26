@@ -4,7 +4,7 @@ import { dayLabel, isReportable, planPhase, reportFor, reportableDays } from './
 
 describe('reportableDays', () => {
   it('lists earliest..latest newest first', () => {
-    expect(reportableDays(aStudentPlan())).toEqual([
+    expect(reportableDays(aStudentPlan({ earliest_report_date: '2026-10-01' }))).toEqual([
       '2026-10-08',
       '2026-10-07',
       '2026-10-06',
@@ -23,7 +23,7 @@ describe('reportableDays', () => {
 });
 
 describe('isReportable', () => {
-  const p = aStudentPlan();
+  const p = aStudentPlan({ earliest_report_date: '2026-10-01' });
 
   it('accepts the bounds and everything between', () => {
     expect(isReportable(p, '2026-10-08')).toBe(true);

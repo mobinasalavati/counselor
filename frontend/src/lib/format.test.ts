@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatCount, formatDuration, formatNumber, formatPct } from './format';
+import { formatCount, formatDuration, formatMinutes, formatNumber, formatPct } from './format';
 
 describe('format', () => {
   it('formatNumber', () => {
@@ -21,6 +21,15 @@ describe('format', () => {
 
   it('formatCount', () => {
     expect(formatCount(1200)).toBe('۱٬۲۰۰');
+  });
+
+  it('formatMinutes', () => {
+    expect(formatMinutes(null)).toBe('ثبت نشده');
+    expect(formatMinutes(0)).toBe('۰ دقیقه');
+    expect(formatMinutes(45)).toBe('۴۵ دقیقه');
+    expect(formatMinutes(60)).toBe('۱ ساعت');
+    expect(formatMinutes(90)).toBe('۱ ساعت و ۳۰ دقیقه');
+    expect(formatMinutes(1440)).toBe('۲۴ ساعت');
   });
 
   it('formatDuration', () => {

@@ -34,6 +34,20 @@ export function formatCount(n: number): string {
   return formatNumber(Math.round(n), 0);
 }
 
+/**
+ * Study time in Persian: «۱ ساعت و ۳۰ دقیقه», «۴۵ دقیقه», «۲ ساعت». `null` (a legacy report with no
+ * recorded time) is «ثبت نشده», never zero.
+ */
+export function formatMinutes(m: number | null): string {
+  if (m === null) return 'ثبت نشده';
+  const total = Math.max(0, Math.round(m));
+  const hours = Math.floor(total / 60);
+  const mins = total % 60;
+  if (hours === 0) return `${toFaDigits(String(mins))} دقیقه`;
+  if (mins === 0) return `${toFaDigits(String(hours))} ساعت`;
+  return `${toFaDigits(String(hours))} ساعت و ${toFaDigits(String(mins))} دقیقه`;
+}
+
 /** A wait in Persian: rounds up to whole seconds, then «m دقیقه و s ثانیه» (zero parts omitted). */
 export function formatDuration(seconds: number): string {
   const total = Math.max(0, Math.ceil(seconds));

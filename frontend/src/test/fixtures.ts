@@ -72,7 +72,7 @@ export function aStudentPlan(over: Partial<StudentPlan> = {}): StudentPlan {
       }),
     ],
     today: TODAY,
-    earliest_report_date: '2026-10-01',
+    earliest_report_date: '2026-10-07',
     latest_report_date: TODAY,
     ...over,
   };
@@ -249,7 +249,7 @@ export function aReport(over: Partial<Report> = {}): Report {
     report_date: '2026-10-07',
     note: null,
     entries: [
-      { task_id: 100, amount: 10, correct: null, wrong: null, blank: null },
+      { task_id: 100, amount: 10, correct: null, wrong: null, blank: null, minutes: 30 },
     ],
     created_at: '2026-10-07T18:00:00Z',
     updated_at: '2026-10-07T18:00:00Z',

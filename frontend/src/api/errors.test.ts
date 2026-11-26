@@ -104,7 +104,11 @@ describe('fieldMessage', () => {
   });
 
   it('maps the student report reasons and keeps the counselor ones', () => {
-    expect(fieldMessage('date', 'too_old')).toBe('مهلت ثبت گزارش این روز گذشته است');
+    expect(fieldMessage('date', 'too_old')).toBe('مهلت ثبت این روز تمام شده است');
+    expect(fieldMessage('entries', 'too_many_minutes')).toBe(
+      'جمع زمان یک روز نمی‌تواند از ۲۴ ساعت بیشتر باشد',
+    );
+    expect(fieldMessage('minutes', 'invalid_minutes')).toBe('زمان باید بین ۰ و ۲۴ ساعت باشد');
     expect(fieldMessage('date', 'in_the_future')).toBe('تاریخ آینده مجاز نیست');
     expect(fieldMessage('date', 'outside_plan_range')).toBe('این روز بیرون از بازهٔ برنامه است');
     expect(fieldMessage('entries[0].task_id', 'unknown_task')).toBe('این تسک در برنامهٔ فعال شما نیست');

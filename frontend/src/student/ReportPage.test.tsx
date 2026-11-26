@@ -10,8 +10,8 @@ const EXISTING = aReport({
   report_date: '2026-10-07',
   note: 'روز خوبی بود',
   entries: [
-    { task_id: 100, amount: 12.5, correct: null, wrong: null, blank: null },
-    { task_id: 101, amount: null, correct: 10, wrong: 2, blank: 0 },
+    { task_id: 100, amount: 12.5, correct: null, wrong: null, blank: null, minutes: 95 },
+    { task_id: 101, amount: null, correct: 10, wrong: 2, blank: 0, minutes: 90 },
   ],
 });
 
@@ -38,6 +38,16 @@ const AMOUNT = 'مقدار این روز (صفحه)';
 async function amountInput(): Promise<HTMLInputElement> {
   return (await screen.findByLabelText(AMOUNT)) as HTMLInputElement;
 }
+
+type User = ReturnType<typeof renderStudentApp>['user'];
+
+/** The form starts at «0», so replace the text instead of appending to it. */
+async function fill(user: User, input: HTMLElement, text: string) {
+  await user.clear(input);
+  await user.type(input, text);
+}
+
+const STUDY_GROUP = 'ریاضی — فصل ۲ مشتق';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -70,11 +80,31 @@ describe('ReportPage', () => {
     expect(screen.getByRole('button', { name: 'ثبت گزارش' })).toBeEnabled();
   });
 
-  it('sends the typed amount once and returns to /me with a notice', async () => {
+  it('shows an hours and a minutes input per task, prefilled with zero', async () => {
+    mockReport();
+    renderStudentApp('/me/report/2026-10-08');
+    await amountInput();
+
+    for (const name of [STUDY_GROUP, 'فیزیک — تست فصل ۱']) {
+      const group = screen.getByRole('group', { name });
+      expect(within(group).getByText('زمان مطالعه')).toBeInTheDocument();
+      for (const label of ['ساعت', 'دقیقه']) {
+        const input = within(group).getByLabelText(label);
+        expect(input).toHaveAttribute('inputmode', 'numeric');
+        expect(input).toHaveAttribute('type', 'text');
+        expect(input).toHaveValue('0');
+      }
+    }
+  });
+
+  it('sends the typed amount and time once and returns to /me with a notice', async () => {
     const api = mockReport();
     const { user } = renderStudentApp('/me/report/2026-10-08');
 
-    await user.type(await amountInput(), '۱۵');
+    await fill(user, await amountInput(), '۱۵');
+    const study = screen.getByRole('group', { name: STUDY_GROUP });
+    await fill(user, within(study).getByLabelText('ساعت'), '۱');
+    await fill(user, within(study).getByLabelText('دقیقه'), '۳۰');
     await user.click(screen.getByRole('button', { name: 'ثبت گزارش' }));
 
     await waitFor(() => expect(location()).toBe('/me'));
@@ -82,22 +112,59 @@ describe('ReportPage', () => {
     expect(puts(api)).toEqual([
       expect.objectContaining({
         path: '/s/me/reports/2026-10-08',
-        body: { note: null, entries: [{ task_id: 100, amount: 15 }] },
+        body: { note: null, entries: [{ task_id: 100, amount: 15, minutes: 90 }] },
       }),
     ]);
     expect(api.calls.filter((c) => c.path === '/s/me/plan').length).toBeGreaterThanOrEqual(2);
     expect(api.calls.filter((c) => c.path === '/s/me/reports').length).toBeGreaterThanOrEqual(2);
   });
 
-  it('keeps a zero as an entry and omits the empty task', async () => {
+  it('keeps a task that has only a time and omits the all-zero task', async () => {
     const api = mockReport();
     const { user } = renderStudentApp('/me/report/2026-10-08');
 
-    await user.type(await amountInput(), '0');
+    await amountInput();
+    const study = screen.getByRole('group', { name: STUDY_GROUP });
+    await fill(user, within(study).getByLabelText('دقیقه'), '20');
     await user.click(screen.getByRole('button', { name: 'ثبت گزارش' }));
 
     await waitFor(() => expect(puts(api)).toHaveLength(1));
-    expect(puts(api)[0]?.body).toEqual({ note: null, entries: [{ task_id: 100, amount: 0 }] });
+    expect(puts(api)[0]?.body).toEqual({
+      note: null,
+      entries: [{ task_id: 100, amount: 0, minutes: 20 }],
+    });
+  });
+
+  it('shows the time errors under the minutes input and sends nothing', async () => {
+    const api = mockReport();
+    const { user } = renderStudentApp('/me/report/2026-10-08');
+
+    await fill(user, await amountInput(), '5');
+    const study = screen.getByRole('group', { name: STUDY_GROUP });
+    const minutes = within(study).getByLabelText('دقیقه');
+    await fill(user, minutes, '60');
+    await user.click(screen.getByRole('button', { name: 'ثبت گزارش' }));
+
+    expect(await within(study).findByText('دقیقه باید بین ۰ و ۵۹ باشد')).toBeInTheDocument();
+    expect(minutes).toHaveAttribute('aria-invalid', 'true');
+    expect(puts(api)).toHaveLength(0);
+  });
+
+  it('refuses a day that adds up to more than 24 hours', async () => {
+    const api = mockReport();
+    const { user } = renderStudentApp('/me/report/2026-10-08');
+
+    await fill(user, await amountInput(), '5');
+    await fill(user, within(screen.getByRole('group', { name: STUDY_GROUP })).getByLabelText('ساعت'), '13');
+    const test = screen.getByRole('group', { name: 'فیزیک — تست فصل ۱' });
+    await fill(user, within(test).getByLabelText('درست'), '1');
+    await fill(user, within(test).getByLabelText('ساعت'), '13');
+    await user.click(screen.getByRole('button', { name: 'ثبت گزارش' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'جمع زمان یک روز نمی‌تواند از ۲۴ ساعت بیشتر باشد',
+    );
+    expect(puts(api)).toHaveLength(0);
   });
 
   it('prefills an existing report and sends only the task that is still filled', async () => {
@@ -109,6 +176,9 @@ describe('ReportPage', () => {
     expect(screen.getByLabelText('درست')).toHaveValue('10');
     expect(screen.getByLabelText('غلط')).toHaveValue('2');
     expect(screen.getByLabelText('نزده')).toHaveValue('0');
+    const study = screen.getByRole('group', { name: STUDY_GROUP });
+    expect(within(study).getByLabelText('ساعت')).toHaveValue('1');
+    expect(within(study).getByLabelText('دقیقه')).toHaveValue('35');
     expect(screen.getByLabelText('یادداشت (اختیاری)')).toHaveValue('روز خوبی بود');
     expect(
       screen.getByText('این روز قبلاً ثبت شده؛ با ذخیره، گزارش قبلی جایگزین می‌شود.'),
@@ -118,13 +188,73 @@ describe('ReportPage', () => {
     ).toBeInTheDocument();
 
     await user.clear(amount);
+    await user.clear(within(study).getByLabelText('ساعت'));
+    await user.clear(within(study).getByLabelText('دقیقه'));
     await user.click(screen.getByRole('button', { name: 'ثبت گزارش' }));
 
     await waitFor(() => expect(puts(api)).toHaveLength(1));
     expect(puts(api)[0]?.body).toEqual({
       note: 'روز خوبی بود',
-      entries: [{ task_id: 101, correct: 10, wrong: 2, blank: 0 }],
+      entries: [{ task_id: 101, correct: 10, wrong: 2, blank: 0, minutes: 90 }],
     });
+  });
+
+  it('asks for the time of a legacy entry that has none and sends nothing until it is filled', async () => {
+    const legacy = aReport({
+      plan_id: 7,
+      report_date: '2026-10-07',
+      entries: [{ task_id: 100, amount: 12.5, correct: null, wrong: null, blank: null, minutes: null }],
+    });
+    const api = mockReport(undefined, [legacy]);
+    const { user } = renderStudentApp('/me/report/2026-10-07');
+
+    const study = within(await screen.findByRole('group', { name: STUDY_GROUP }));
+    expect(study.getByLabelText('ساعت')).toHaveValue('');
+    expect(study.getByLabelText('دقیقه')).toHaveValue('');
+    await user.click(screen.getByRole('button', { name: 'ثبت گزارش' }));
+
+    expect(await study.findByText('زمان را وارد کنید (صفر هم مجاز است)')).toBeInTheDocument();
+    expect(puts(api)).toHaveLength(0);
+
+    await user.type(study.getByLabelText('دقیقه'), '40');
+    await user.click(screen.getByRole('button', { name: 'ثبت گزارش' }));
+    await waitFor(() => expect(puts(api)).toHaveLength(1));
+    expect(puts(api)[0]?.body).toEqual({
+      note: null,
+      entries: [{ task_id: 100, amount: 12.5, minutes: 40 }],
+    });
+  });
+
+  it('shows a closed day with a report read-only: values, time, no form', async () => {
+    const legacy = aReport({
+      plan_id: 7,
+      report_date: '2026-10-07',
+      note: 'روز خوبی بود',
+      entries: [
+        { task_id: 100, amount: 12.5, correct: null, wrong: null, blank: null, minutes: 30 },
+        { task_id: 101, amount: null, correct: 10, wrong: 2, blank: 0, minutes: null },
+      ],
+    });
+    const api = mockApi({
+      'GET /s/me': { json: aStudentProfile() },
+      'GET /s/me/plan': { json: aStudentPlan({ earliest_report_date: '2026-10-08' }) },
+      'GET /s/me/reports': { json: { reports: [legacy] } },
+    });
+    renderStudentApp('/me/report/2026-10-07');
+
+    expect(await screen.findByText('مهلت ثبت این روز تمام شده است.')).toBeInTheDocument();
+    expect(screen.getByText('ریاضی — فصل ۲ مشتق')).toBeInTheDocument();
+    expect(screen.getByText('۱۲٫۵ صفحه')).toBeInTheDocument();
+    expect(screen.getByText('زمان: ۳۰ دقیقه')).toBeInTheDocument();
+    expect(screen.getByText('درست ۱۰ · غلط ۲ · نزده ۰')).toBeInTheDocument();
+    // A legacy entry has no time: «ثبت نشده», never zero.
+    expect(screen.getByText('زمان: ثبت نشده')).toBeInTheDocument();
+    expect(screen.getByText('روز خوبی بود')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'ثبت گزارش' })).not.toBeInTheDocument();
+    expect(screen.queryByText('برای این روز نمی‌توان گزارش ثبت کرد.')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'بازگشت به برنامه' })).toHaveAttribute('href', '/me');
+    expect(puts(api)).toHaveLength(0);
   });
 
   it('asks before saving a day with nothing filled; cancel sends nothing, confirm sends no entries', async () => {
@@ -170,8 +300,10 @@ describe('ReportPage', () => {
     const { user } = renderStudentApp('/me/report/2026-10-08');
 
     const amount = await amountInput();
-    await user.type(amount, '12.345');
-    await user.type(screen.getByLabelText('درست'), '3');
+    await fill(user, amount, '12.345');
+    await fill(user, screen.getByLabelText('درست'), '3');
+    await user.clear(screen.getByLabelText('غلط'));
+    await user.clear(screen.getByLabelText('نزده'));
     await user.click(screen.getByRole('button', { name: 'ثبت گزارش' }));
 
     expect(await screen.findByText('حداکثر دو رقم اعشار مجاز است')).toBeInTheDocument();
@@ -187,11 +319,11 @@ describe('ReportPage', () => {
     const { user } = renderStudentApp('/me/report/2026-10-08');
 
     const amount = await amountInput();
-    await user.type(amount, '15');
+    await fill(user, amount, '15');
     const before = api.calls.filter((c) => c.path === '/s/me/plan').length;
     await user.click(screen.getByRole('button', { name: 'ثبت گزارش' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('مهلت ثبت گزارش این روز گذشته است');
+    expect(await screen.findByRole('alert')).toHaveTextContent('مهلت ثبت این روز تمام شده است');
     expect(amount).toHaveValue('15');
     expect(location()).toBe('/me/report/2026-10-08');
     await waitFor(() =>
@@ -213,7 +345,7 @@ describe('ReportPage', () => {
     });
     const { user } = renderStudentApp('/me/report/2026-10-08');
 
-    await user.type(await amountInput(), '15');
+    await fill(user, await amountInput(), '15');
     await user.click(screen.getByRole('button', { name: 'ثبت گزارش' }));
 
     expect(await screen.findByText('هنوز برنامهٔ فعالی برای شما ثبت نشده است.')).toBeInTheDocument();
@@ -246,11 +378,11 @@ describe('ReportPage', () => {
     });
     const { user } = renderStudentApp('/me/report/2026-10-07');
 
-    await user.type(await amountInput(), '15');
+    await fill(user, await amountInput(), '15');
     await user.click(screen.getByRole('button', { name: 'ثبت گزارش' }));
 
     expect(await screen.findByText('برای این روز نمی‌توان گزارش ثبت کرد.')).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent('مهلت ثبت گزارش این روز گذشته است');
+    expect(screen.getByRole('alert')).toHaveTextContent('مهلت ثبت این روز تمام شده است');
     expect(screen.getByRole('link', { name: 'بازگشت به برنامه' })).toHaveAttribute('href', '/me');
     expect(screen.queryByRole('button', { name: 'ثبت گزارش' })).not.toBeInTheDocument();
     expect(puts(api)).toHaveLength(1);
@@ -262,11 +394,11 @@ describe('ReportPage', () => {
     );
     const { user } = renderStudentApp('/me/report/2026-10-08');
 
-    await user.type(await amountInput(), '15');
+    await fill(user, await amountInput(), '15');
     const test = screen.getByRole('group', { name: 'فیزیک — تست فصل ۱' });
-    await user.type(within(test).getByLabelText('درست'), '3');
-    await user.type(within(test).getByLabelText('غلط'), '1');
-    await user.type(within(test).getByLabelText('نزده'), '0');
+    await fill(user, within(test).getByLabelText('درست'), '3');
+    await fill(user, within(test).getByLabelText('غلط'), '1');
+    await fill(user, within(test).getByLabelText('نزده'), '0');
     await user.click(screen.getByRole('button', { name: 'ثبت گزارش' }));
 
     expect(
@@ -281,7 +413,7 @@ describe('ReportPage', () => {
     const { user } = renderStudentApp('/me/report/2026-10-08');
 
     const amount = await amountInput();
-    await user.type(amount, '15');
+    await fill(user, amount, '15');
     await user.click(screen.getByRole('button', { name: 'ثبت گزارش' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -294,7 +426,7 @@ describe('ReportPage', () => {
     const api = mockReport();
     const { user } = renderStudentApp('/me/report/2026-10-08');
 
-    await user.type(await amountInput(), '15');
+    await fill(user, await amountInput(), '15');
     await user.dblClick(screen.getByRole('button', { name: 'ثبت گزارش' }));
 
     await waitFor(() => expect(location()).toBe('/me'));
@@ -318,7 +450,7 @@ describe('ReportPage', () => {
     );
     const { user } = renderStudentApp('/me/report/2026-10-08');
 
-    await user.type(await amountInput(), '15');
+    await fill(user, await amountInput(), '15');
     await user.click(screen.getByRole('button', { name: 'ثبت گزارش' }));
 
     const busy = await screen.findByRole('button', { name: 'در حال ثبت…' });
@@ -384,7 +516,7 @@ describe('ReportPage', () => {
     const { user, queryClient } = renderStudentApp('/me/report/2026-10-08');
 
     const amount = await amountInput();
-    await user.type(amount, '۱۵');
+    await fill(user, amount, '۱۵');
     await act(async () => {
       await queryClient.invalidateQueries({ queryKey: sqk.plan });
       await queryClient.invalidateQueries({ queryKey: sqk.reports });

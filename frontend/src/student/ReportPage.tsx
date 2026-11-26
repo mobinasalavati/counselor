@@ -13,6 +13,7 @@ import { QueryState } from '../components/QueryState';
 import { formatJalali } from '../lib/jalali';
 import { STUDENT_HOME } from './paths';
 import { dayLabel, isReportable, reportFor } from './planView';
+import { ReportReadOnly } from './ReportReadOnly';
 import { ReportTaskFields } from './ReportTaskFields';
 import {
   buildReportInput,
@@ -24,6 +25,7 @@ import { studentErrorMessage } from './studentErrors';
 
 const HOME = { to: STUDENT_HOME, label: 'بازگشت به برنامه' };
 const GENERIC_TITLE = 'گزارش روزانه';
+const LOCKED_TEXT = 'مهلت ثبت این روز تمام شده است';
 
 function dayTitle(date: string, today: string): string {
   const label = dayLabel(date, today);
@@ -92,11 +94,25 @@ export function ReportPage() {
                 )}
               </QueryState>
             ) : (
-              <div className="page-status">
-                {failureAlert}
-                <p>برای این روز نمی‌توان گزارش ثبت کرد.</p>
-                <Link to={HOME.to}>{HOME.label}</Link>
-              </div>
+              <QueryState query={reports} home={HOME} errorText={studentErrorMessage}>
+                {(list) => {
+                  const saved = reportFor(list, p.plan.id, date);
+                  return saved !== undefined ? (
+                    <div className="page-status">
+                      {failure !== LOCKED_TEXT ? failureAlert : null}
+                      <p className="alert">{`${LOCKED_TEXT}.`}</p>
+                      <ReportReadOnly report={saved} tasks={p.tasks} />
+                      <Link to={HOME.to}>{HOME.label}</Link>
+                    </div>
+                  ) : (
+                    <div className="page-status">
+                      {failureAlert}
+                      <p>برای این روز نمی‌توان گزارش ثبت کرد.</p>
+                      <Link to={HOME.to}>{HOME.label}</Link>
+                    </div>
+                  );
+                }}
+              </QueryState>
             )
           }
         </QueryState>
@@ -143,6 +159,11 @@ function ReportForm({
     setErrors((prev) => {
       if (!(key in prev)) return prev;
       const { [key]: _removed, ...rest } = prev;
+      return rest;
+    });
+    setErrors((prev) => {
+      if (!('minutes_total' in prev) || !/\.(hours|minutes)$/.test(key)) return prev;
+      const { minutes_total: _total, ...rest } = prev;
       return rest;
     });
   }
@@ -230,6 +251,11 @@ function ReportForm({
           />
           <FieldMessage id="report-note" message={errors.note} />
         </div>
+        {errors.minutes_total !== undefined ? (
+          <p className="alert" role="alert">
+            {errors.minutes_total}
+          </p>
+        ) : null}
         {formError !== null ? (
           <p className="alert" role="alert">
             {formError}

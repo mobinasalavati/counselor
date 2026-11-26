@@ -40,14 +40,16 @@ const REPORTS: Report[] = [
   aReport({
     report_date: '2026-10-05',
     note: null,
-    entries: [{ task_id: 100, amount: 2.5, correct: null, wrong: null, blank: null }],
+    entries: [
+      { task_id: 100, amount: 2.5, correct: null, wrong: null, blank: null, minutes: 45 },
+    ],
   }),
   aReport({
     report_date: '2026-10-07',
     note: 'خسته بودم\nولی تمام شد <b>x</b>',
     entries: [
-      { task_id: 101, amount: null, correct: 12, wrong: 6, blank: 3 },
-      { task_id: 100, amount: 1, correct: null, wrong: null, blank: null },
+      { task_id: 101, amount: null, correct: 12, wrong: 6, blank: 3, minutes: 90 },
+      { task_id: 100, amount: 1, correct: null, wrong: null, blank: null, minutes: null },
     ],
   }),
 ];
@@ -107,11 +109,12 @@ describe('ReportsPage', () => {
     await screen.findByRole('table');
     const row = within(dayRows()[1] as HTMLElement);
     expect(row.getByText('تست مشتق')).toBeInTheDocument();
-    expect(row.getByText('درست ۱۲ · غلط ۶ · نزده ۳')).toBeInTheDocument();
+    expect(row.getByText('درست ۱۲ · غلط ۶ · نزده ۳ · ۱ ساعت و ۳۰ دقیقه')).toBeInTheDocument();
     expect(row.getByText('مطالعهٔ فصل مشتق')).toBeInTheDocument();
-    expect(row.getByText('۱ فصل')).toBeInTheDocument();
+    // A legacy entry has no time: «ثبت نشده», never zero.
+    expect(row.getByText('۱ فصل · ثبت نشده')).toBeInTheDocument();
     const first = within(dayRows()[3] as HTMLElement);
-    expect(first.getByText('۲٫۵ فصل')).toBeInTheDocument();
+    expect(first.getByText('۲٫۵ فصل · ۴۵ دقیقه')).toBeInTheDocument();
   });
 
   it('shows a note as literal text with its line breaks, never as HTML', async () => {

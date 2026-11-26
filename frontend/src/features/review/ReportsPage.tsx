@@ -10,7 +10,7 @@ import { useIdParam } from '../../app/useIdParam';
 import { JalaliDate } from '../../components/JalaliDate';
 import { QueryState } from '../../components/QueryState';
 import { datesInRange, tehranToday } from '../../lib/dates';
-import { formatCount, formatNumber } from '../../lib/format';
+import { formatCount, formatMinutes, formatNumber } from '../../lib/format';
 import { amountText } from '../plans/TaskRow';
 
 export function ReportsPage() {
@@ -138,9 +138,12 @@ function entryText(entry: ReportEntry, task: TaskProgress | undefined): string {
     task !== undefined
       ? task.task_type === 'test'
       : entry.correct !== null || entry.wrong !== null || entry.blank !== null;
+  const time = ` · ${formatMinutes(entry.minutes)}`;
   if (isTest) {
-    return `درست ${count(entry.correct)} · غلط ${count(entry.wrong)} · نزده ${count(entry.blank)}`;
+    return `درست ${count(entry.correct)} · غلط ${count(entry.wrong)} · نزده ${count(entry.blank)}${time}`;
   }
-  if (entry.amount === null) return '—';
-  return task !== undefined ? amountText(entry.amount, task.unit) : formatNumber(entry.amount);
+  if (entry.amount === null) return `—${time}`;
+  const amount =
+    task !== undefined ? amountText(entry.amount, task.unit) : formatNumber(entry.amount);
+  return `${amount}${time}`;
 }

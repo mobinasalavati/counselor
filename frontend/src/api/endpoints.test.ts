@@ -131,7 +131,7 @@ const studentRows: Array<{
   { name: 'getStudentMe', call: () => getStudentMe(), route: 'GET /s/me', method: 'GET', url: '/api/v1/s/me', body: undefined, reply: { json: aStudentProfile() }, result: aStudentProfile() },
   { name: 'getMyPlan', call: () => getMyPlan(), route: 'GET /s/me/plan', method: 'GET', url: '/api/v1/s/me/plan', body: undefined, reply: { json: aStudentPlan() }, result: aStudentPlan() },
   { name: 'listMyReports', call: () => listMyReports(), route: 'GET /s/me/reports', method: 'GET', url: '/api/v1/s/me/reports', body: undefined, reply: { json: { reports: [aReport()] } }, result: [aReport()] },
-  { name: 'putMyReport', call: () => putMyReport('2026-10-08', { note: 'خوب', entries: [{ task_id: 100, amount: 12.5 }] }), route: 'PUT /s/me/reports/2026-10-08', method: 'PUT', url: '/api/v1/s/me/reports/2026-10-08', body: { note: 'خوب', entries: [{ task_id: 100, amount: 12.5 }] }, reply: { json: aReport() }, result: aReport() },
+  { name: 'putMyReport', call: () => putMyReport('2026-10-08', { note: 'خوب', entries: [{ task_id: 100, amount: 12.5, minutes: 30 }] }), route: 'PUT /s/me/reports/2026-10-08', method: 'PUT', url: '/api/v1/s/me/reports/2026-10-08', body: { note: 'خوب', entries: [{ task_id: 100, amount: 12.5, minutes: 30 }] }, reply: { json: aReport() }, result: aReport() },
 ];
 
 describe('student endpoints', () => {

@@ -233,6 +233,8 @@ export interface ReportEntry {
   correct: number | null;
   wrong: number | null;
   blank: number | null;
+  /** Study minutes of the task that day; `null` only for a report saved before time was recorded. */
+  minutes: number | null;
 }
 
 export interface Report {
@@ -284,8 +286,8 @@ export interface StudentPlan {
 }
 
 export type ReportEntryInput =
-  | { task_id: number; amount: number }
-  | { task_id: number; correct: number; wrong: number; blank: number };
+  | { task_id: number; amount: number; minutes: number }
+  | { task_id: number; correct: number; wrong: number; blank: number; minutes: number };
 
 export interface ReportInput {
   note: string | null;
