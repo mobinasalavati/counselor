@@ -68,7 +68,7 @@ func TestReportingWireStructsAreDecodedDirectly(t *testing.T) {
 		want []string
 	}{
 		{"UpsertInput", reporting.UpsertInput{}, []string{"entries", "note"}},
-		{"EntryInput", reporting.EntryInput{}, []string{"amount", "blank", "correct", "task_id", "wrong"}},
+		{"EntryInput", reporting.EntryInput{}, []string{"amount", "blank", "correct", "minutes", "task_id", "wrong"}},
 	} {
 		if got := jsonTags(t, tc.v); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s json fields = %v, want %v", tc.name, got, tc.want)
@@ -115,7 +115,7 @@ func TestAnalyticsWireNames(t *testing.T) {
 		{"Report (GET /plans/:id/reports element)", reporting.Report{}, []string{
 			"created_at", "entries", "note", "plan_id", "report_date", "updated_at",
 		}},
-		{"Entry", reporting.Entry{}, []string{"amount", "blank", "correct", "task_id", "wrong"}},
+		{"Entry", reporting.Entry{}, []string{"amount", "blank", "correct", "minutes", "task_id", "wrong"}},
 		{"Plan", plans.Plan{}, []string{
 			"activated_at", "completed_at", "created_at", "end_date", "id", "planned_end_date", "previous_plan_id", "start_date", "status", "student_id",
 		}},

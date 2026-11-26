@@ -163,6 +163,26 @@ func TestTaskProgress_ShapeRules(t *testing.T) {
 	f.must(insert, w.plan, test, r, nil, 0, 0, 0)
 }
 
+func TestTaskProgress_MinutesRange(t *testing.T) {
+	f := newFx(t)
+	w := f.world()
+	study := f.task(w.plan, w.student, w.subject, "study", "page")
+	r := f.report(w.plan, w.student, "2026-01-02")
+	r2 := f.report(w.plan, w.student, "2026-01-03")
+	r3 := f.report(w.plan, w.student, "2026-01-04")
+	r4 := f.report(w.plan, w.student, "2026-01-05")
+	r5 := f.report(w.plan, w.student, "2026-01-06")
+	insert := `INSERT INTO task_progress (plan_id, task_id, daily_report_id, amount, minutes) VALUES ($1, $2, $3, 1, $4)`
+
+	requireViolation(t, f.exec(insert, w.plan, study, r, -1), checkViolation, "task_progress_minutes_check")
+	requireViolation(t, f.exec(insert, w.plan, study, r2, 1441), checkViolation, "task_progress_minutes_check")
+
+	// controls: 0, 1440 and NULL are accepted (each on its own report, the task/report pair is unique)
+	f.must(insert, w.plan, study, r3, 0)
+	f.must(insert, w.plan, study, r4, 1440)
+	f.must(insert, w.plan, study, r5, nil)
+}
+
 func TestTaskProgress_TaskAndReportMustBelongToTheSamePlan(t *testing.T) {
 	f := newFx(t)
 	w := f.world()

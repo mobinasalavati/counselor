@@ -455,3 +455,32 @@ func TestListForPlan_CounselorSeesThePlansReports(t *testing.T) {
 		t.Errorf("missing plan: err = %v, want ErrNotFound", err)
 	}
 }
+
+func TestList_LegacyNullMinutesStayNull(t *testing.T) {
+	e := newEnv(t)
+	f := e.activePlanWithTasks()
+	// A row written before migration 00011: minutes is omitted, so it is NULL ("not recorded", never 0).
+	rid := e.insertID(`INSERT INTO daily_reports (plan_id, student_id, report_date) VALUES ($1, $2, $3) RETURNING id`,
+		f.planID, f.sid, day("2026-10-07"))
+	e.exec(`INSERT INTO task_progress (plan_id, task_id, daily_report_id, amount) VALUES ($1, $2, $3, 2)`,
+		f.planID, f.studyID, rid)
+
+	rs, err := e.svc.List(ctx, f.sid, "2026-10-07", "2026-10-07")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rs) != 1 || len(rs[0].Entries) != 1 {
+		t.Fatalf("reports = %+v", rs)
+	}
+	entry := rs[0].Entries[0]
+	if entry.Minutes != nil {
+		t.Fatalf("Minutes = %v, want nil for a legacy row", *entry.Minutes)
+	}
+	raw, err := json.Marshal(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"minutes":null`) {
+		t.Fatalf("entry JSON = %s, want it to contain \"minutes\":null", raw)
+	}
+}

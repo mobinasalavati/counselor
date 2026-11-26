@@ -79,7 +79,7 @@ func newStudentWorld(t *testing.T) *studentWorld {
 }
 
 func (w *studentWorld) bothEntries(amount float64, correct, wrong, blank int) string {
-	return fmt.Sprintf(`{"note":"hello","entries":[{"task_id":%d,"amount":%v},{"task_id":%d,"correct":%d,"wrong":%d,"blank":%d}]}`,
+	return fmt.Sprintf(`{"note":"hello","entries":[{"task_id":%d,"amount":%v,"minutes":45},{"task_id":%d,"correct":%d,"wrong":%d,"blank":%d,"minutes":30}]}`,
 		w.study, amount, w.test, correct, wrong, blank)
 }
 
@@ -182,7 +182,7 @@ func TestPutReport_CreateThenCorrect(t *testing.T) {
 func TestPutReport_FieldErrors(t *testing.T) {
 	w := newStudentWorld(t)
 	s, tk := w.study, w.test
-	entries101 := strings.TrimSuffix(strings.Repeat(fmt.Sprintf(`{"task_id":%d,"amount":1},`, s), 101), ",")
+	entries101 := strings.TrimSuffix(strings.Repeat(fmt.Sprintf(`{"task_id":%d,"amount":1,"minutes":0},`, s), 101), ",")
 
 	for _, tc := range []struct {
 		name, date, body string
@@ -195,29 +195,29 @@ func TestPutReport_FieldErrors(t *testing.T) {
 		{"eight days back", "2026-09-30", `{}`, "validation_failed", map[string]string{"date": "too_old"}},
 		{"note too long", reportDay, `{"note":"` + strings.Repeat("a", 2001) + `"}`, "validation_failed", map[string]string{"note": "too_long"}},
 		{"101 entries", reportDay, `{"entries":[` + entries101 + `]}`, "validation_failed", map[string]string{"entries": "too_many"}},
-		{"duplicate task", reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d,"amount":1},{"task_id":%d,"amount":2}]}`, s, s),
+		{"duplicate task", reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d,"amount":1,"minutes":0},{"task_id":%d,"amount":2,"minutes":0}]}`, s, s),
 			"validation_failed", map[string]string{"entries[1].task_id": "duplicate"}},
-		{"negative amount", reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d,"amount":-1}]}`, s),
+		{"negative amount", reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d,"amount":-1,"minutes":0}]}`, s),
 			"validation_failed", map[string]string{"entries[0].amount": "invalid_number"}},
-		{"three decimals", reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d,"amount":1.234}]}`, s),
+		{"three decimals", reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d,"amount":1.234,"minutes":0}]}`, s),
 			"validation_failed", map[string]string{"entries[0].amount": "invalid_number"}},
-		{"json overflow", reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d,"amount":1e400}]}`, s),
+		{"json overflow", reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d,"amount":1e400,"minutes":0}]}`, s),
 			"validation_failed", map[string]string{"body": "invalid_json"}},
-		{"fractional count", reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d,"correct":1.5,"wrong":0,"blank":0}]}`, tk),
+		{"fractional count", reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d,"correct":1.5,"wrong":0,"blank":0,"minutes":0}]}`, tk),
 			"validation_failed", map[string]string{"body": "invalid_json"}},
-		{"negative count", reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d,"correct":-1,"wrong":0,"blank":0}]}`, tk),
+		{"negative count", reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d,"correct":-1,"wrong":0,"blank":0,"minutes":0}]}`, tk),
 			"validation_failed", map[string]string{"entries[0].correct": "invalid_count"}},
-		{"missing count", reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d,"correct":1,"wrong":0}]}`, tk),
+		{"missing count", reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d,"correct":1,"wrong":0,"minutes":0}]}`, tk),
 			"validation_failed", map[string]string{"entries[0].blank": "required"}},
-		{"amount on a test task", reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d,"amount":3}]}`, tk),
+		{"amount on a test task", reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d,"amount":3,"minutes":0}]}`, tk),
 			"validation_failed", map[string]string{"entries[0]": "shape_mismatch"}},
-		{"counts on a study task", reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d,"correct":1,"wrong":0,"blank":0}]}`, s),
+		{"counts on a study task", reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d,"correct":1,"wrong":0,"blank":0,"minutes":0}]}`, s),
 			"validation_failed", map[string]string{"entries[0]": "shape_mismatch"}},
-		{"empty entry", reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d}]}`, s),
+		{"empty entry", reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d,"minutes":0}]}`, s),
 			"validation_failed", map[string]string{"entries[0]": "empty_entry"}},
-		{"mixed entry", reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d,"amount":1,"correct":1,"wrong":0,"blank":0}]}`, s),
+		{"mixed entry", reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d,"amount":1,"correct":1,"wrong":0,"blank":0,"minutes":0}]}`, s),
 			"validation_failed", map[string]string{"entries[0]": "mixed_shape"}},
-		{"missing task id", reportDay, `{"entries":[{"amount":1}]}`,
+		{"missing task id", reportDay, `{"entries":[{"amount":1,"minutes":0}]}`,
 			"validation_failed", map[string]string{"entries[0].task_id": "required"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -246,7 +246,7 @@ func TestPutReport_FieldErrors(t *testing.T) {
 		subj := e.insertSubject(late.id, "Math")
 		plan := e.insertPlan(late.id, "active", "2026-10-05", "2026-10-31")
 		task := e.insertStudyTask(plan, late.id, subj)
-		rec := late.put("2026-10-03", fmt.Sprintf(`{"entries":[{"task_id":%d,"amount":1}]}`, task))
+		rec := late.put("2026-10-03", fmt.Sprintf(`{"entries":[{"task_id":%d,"amount":1,"minutes":0}]}`, task))
 		if rec.Code != http.StatusBadRequest || fieldsOf(t, rec)["date"] != "outside_plan_range" {
 			t.Fatalf("= %d %s", rec.Code, rec.Body.String())
 		}
@@ -261,7 +261,7 @@ func TestPutReport_UnknownTaskForeignAndMissingAreIdentical(t *testing.T) {
 	other := w.e.newStudent(w.cn.id, "two")
 	_, foreignStudy, _ := w.e.activePlanFor(other.id)
 
-	body := func(id int64) string { return fmt.Sprintf(`{"entries":[{"task_id":%d,"amount":1}]}`, id) }
+	body := func(id int64) string { return fmt.Sprintf(`{"entries":[{"task_id":%d,"amount":1,"minutes":0}]}`, id) }
 	foreign := w.s.put(reportDay, body(foreignStudy))
 	missing := w.s.put(reportDay, body(987654321))
 	if foreign.Code != http.StatusBadRequest || fieldsOf(t, foreign)["entries[0].task_id"] != "unknown_task" {
@@ -281,7 +281,7 @@ func TestPutReport_IgnoresOwnershipFieldsAndUnknownKeys(t *testing.T) {
 	otherPlan, _, _ := w.e.activePlanFor(other.id)
 
 	body := fmt.Sprintf(`{"student_id":%d,"plan_id":%d,"id":1,"daily_report_id":1,"report_date":"2026-10-02","note":"n",
-		"entries":[{"task_id":%d,"amount":3,"student_id":%d,"plan_id":%d,"id":9,"daily_report_id":9,"report_date":"2026-10-02"}]}`,
+		"entries":[{"task_id":%d,"amount":3,"minutes":0,"student_id":%d,"plan_id":%d,"id":9,"daily_report_id":9,"report_date":"2026-10-02"}]}`,
 		other.id, otherPlan, w.study, other.id, otherPlan)
 	rec := w.s.put(reportDay, body)
 	if rec.Code != http.StatusOK {
@@ -345,7 +345,7 @@ func TestStudentRoutes_ArchivedStudentLosesAccess(t *testing.T) {
 
 func TestStudentRoutes_RejectBadTransport(t *testing.T) {
 	w := newStudentWorld(t)
-	valid := fmt.Sprintf(`{"entries":[{"task_id":%d,"amount":1}]}`, w.study)
+	valid := fmt.Sprintf(`{"entries":[{"task_id":%d,"amount":1,"minutes":0}]}`, w.study)
 
 	for name, opt := range map[string]reqOpt{"no origin": noOrigin(), "foreign origin": withHeader("Origin", "http://evil.example")} {
 		rec := w.s.put(reportDay, valid, opt)
@@ -443,10 +443,10 @@ func TestStudentList_NeverShowsAnotherStudentsReports(t *testing.T) {
 	_, otherStudy, _ := w.e.activePlanFor(other.id)
 
 	for _, day := range []string{"2026-10-06", reportDay} {
-		if rec := w.s.put(day, fmt.Sprintf(`{"note":"mine","entries":[{"task_id":%d,"amount":1}]}`, w.study)); rec.Code != http.StatusOK {
+		if rec := w.s.put(day, fmt.Sprintf(`{"note":"mine","entries":[{"task_id":%d,"amount":1,"minutes":0}]}`, w.study)); rec.Code != http.StatusOK {
 			t.Fatalf("mine %s = %d %s", day, rec.Code, rec.Body.String())
 		}
-		if rec := other.put(day, fmt.Sprintf(`{"note":"theirs","entries":[{"task_id":%d,"amount":2}]}`, otherStudy)); rec.Code != http.StatusOK {
+		if rec := other.put(day, fmt.Sprintf(`{"note":"theirs","entries":[{"task_id":%d,"amount":2,"minutes":0}]}`, otherStudy)); rec.Code != http.StatusOK {
 			t.Fatalf("theirs %s = %d %s", day, rec.Code, rec.Body.String())
 		}
 	}
@@ -468,5 +468,20 @@ func TestStudentList_NeverShowsAnotherStudentsReports(t *testing.T) {
 		if list.Reports[0].ReportDate != "2026-10-06" || list.Reports[1].ReportDate != reportDay {
 			t.Errorf("%s list is not ascending by date: %s", tc.note, rec.Body.String())
 		}
+	}
+}
+
+func TestPutReport_RequiresMinutes(t *testing.T) {
+	w := newStudentWorld(t)
+
+	rec := w.s.put(reportDay, fmt.Sprintf(`{"entries":[{"task_id":%d,"amount":1}]}`, w.study))
+	if rec.Code != http.StatusBadRequest || errorCode(t, rec) != "validation_failed" {
+		t.Fatalf("= %d %s, want 400 validation_failed", rec.Code, rec.Body.String())
+	}
+	if got := fieldsOf(t, rec); len(got) != 1 || got["entries[0].minutes"] != "required" {
+		t.Fatalf("fields = %v, want only entries[0].minutes=required", got)
+	}
+	if n := w.e.countReports(w.s.id); n != 0 {
+		t.Errorf("a refused report left %d daily_reports", n)
 	}
 }

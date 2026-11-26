@@ -146,4 +146,5 @@ type TaskProgress struct {
 	BlankCount    pgtype.Int4
 	CreatedAt     pgtype.Timestamptz
 	UpdatedAt     pgtype.Timestamptz
+	Minutes       pgtype.Int4
 }

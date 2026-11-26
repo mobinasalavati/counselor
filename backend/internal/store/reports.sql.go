@@ -61,7 +61,7 @@ func (q *Queries) GetActivePlanForStudentSelf(ctx context.Context, studentID int
 }
 
 const listProgressForReports = `-- name: ListProgressForReports :many
-SELECT tp.daily_report_id, tp.task_id, tp.amount, tp.correct_count, tp.wrong_count, tp.blank_count
+SELECT tp.daily_report_id, tp.task_id, tp.amount, tp.correct_count, tp.wrong_count, tp.blank_count, tp.minutes
 FROM task_progress tp
 JOIN daily_reports r ON r.id = tp.daily_report_id
 WHERE tp.daily_report_id = ANY($1::bigint[]) AND r.student_id = $2
@@ -80,6 +80,7 @@ type ListProgressForReportsRow struct {
 	CorrectCount  pgtype.Int4
 	WrongCount    pgtype.Int4
 	BlankCount    pgtype.Int4
+	Minutes       pgtype.Int4
 }
 
 func (q *Queries) ListProgressForReports(ctx context.Context, arg ListProgressForReportsParams) ([]ListProgressForReportsRow, error) {
@@ -98,6 +99,7 @@ func (q *Queries) ListProgressForReports(ctx context.Context, arg ListProgressFo
 			&i.CorrectCount,
 			&i.WrongCount,
 			&i.BlankCount,
+			&i.Minutes,
 		); err != nil {
 			return nil, err
 		}
@@ -398,14 +400,16 @@ func (q *Queries) UpsertDailyReport(ctx context.Context, arg UpsertDailyReportPa
 }
 
 const upsertTaskProgress = `-- name: UpsertTaskProgress :execrows
-INSERT INTO task_progress (plan_id, task_id, daily_report_id, amount, correct_count, wrong_count, blank_count)
+INSERT INTO task_progress (plan_id, task_id, daily_report_id, amount, correct_count, wrong_count, blank_count, minutes)
 SELECT t.plan_id, t.id, $1::bigint, $2::numeric,
-       $3::int, $4::int, $5::int
+       $3::int, $4::int, $5::int,
+       $6::int
 FROM tasks t
-WHERE t.id = $6 AND t.plan_id = $7 AND t.student_id = $8
+WHERE t.id = $7 AND t.plan_id = $8 AND t.student_id = $9
 ON CONFLICT (task_id, daily_report_id) DO UPDATE SET
   amount = EXCLUDED.amount, correct_count = EXCLUDED.correct_count,
-  wrong_count = EXCLUDED.wrong_count, blank_count = EXCLUDED.blank_count
+  wrong_count = EXCLUDED.wrong_count, blank_count = EXCLUDED.blank_count,
+  minutes = EXCLUDED.minutes
 `
 
 type UpsertTaskProgressParams struct {
@@ -414,6 +418,7 @@ type UpsertTaskProgressParams struct {
 	CorrectCount  pgtype.Int4
 	WrongCount    pgtype.Int4
 	BlankCount    pgtype.Int4
+	Minutes       pgtype.Int4
 	TaskID        int64
 	PlanID        int64
 	StudentID     int64
@@ -427,6 +432,7 @@ func (q *Queries) UpsertTaskProgress(ctx context.Context, arg UpsertTaskProgress
 		arg.CorrectCount,
 		arg.WrongCount,
 		arg.BlankCount,
+		arg.Minutes,
 		arg.TaskID,
 		arg.PlanID,
 		arg.StudentID,

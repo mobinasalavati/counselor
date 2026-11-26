@@ -23,6 +23,7 @@ type Entry struct {
 	Correct *int32   `json:"correct"`
 	Wrong   *int32   `json:"wrong"`
 	Blank   *int32   `json:"blank"`
+	Minutes *int32   `json:"minutes"`
 }
 
 // Report is a student's daily report as the student sees it. Entries is never nil and is ordered by
@@ -160,7 +161,10 @@ func checkEntries(ctx context.Context, q *store.Queries, planID, studentID int64
 }
 
 func progressParams(reportID, planID, studentID int64, e cleanedEntry) store.UpsertTaskProgressParams {
-	p := store.UpsertTaskProgressParams{DailyReportID: reportID, TaskID: e.taskID, PlanID: planID, StudentID: studentID}
+	p := store.UpsertTaskProgressParams{
+		DailyReportID: reportID, TaskID: e.taskID, PlanID: planID, StudentID: studentID,
+		Minutes: pgtype.Int4{Int32: e.minutes, Valid: true},
+	}
 	if e.hasAmount {
 		p.Amount = e.amount
 	} else {
@@ -203,6 +207,7 @@ func entryView(row store.ListProgressForReportsRow) Entry {
 	e.Correct = int4Ptr(row.CorrectCount)
 	e.Wrong = int4Ptr(row.WrongCount)
 	e.Blank = int4Ptr(row.BlankCount)
+	e.Minutes = int4Ptr(row.Minutes)
 	return e
 }
 

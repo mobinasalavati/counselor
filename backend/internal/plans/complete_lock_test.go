@@ -115,7 +115,7 @@ func TestComplete_AReportWaitingBehindCompleteGetsPlanNotActive(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		_, err := e.reportingSvc().Upsert(ctx, sid, "2026-10-08", reporting.UpsertInput{
-			Entries: []reporting.EntryInput{{TaskID: task, Correct: ptr(1), Wrong: ptr(0), Blank: ptr(0)}},
+			Entries: []reporting.EntryInput{{TaskID: task, Correct: ptr(1), Wrong: ptr(0), Blank: ptr(0), Minutes: ptr(0)}},
 		})
 		done <- err
 	}()

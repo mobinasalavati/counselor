@@ -10,9 +10,11 @@ import (
 )
 
 const (
-	maxEntries   = 100
-	maxNoteRunes = 2000
-	maxCount     = 1_000_000
+	maxEntries    = 100
+	maxNoteRunes  = 2000
+	maxCount      = 1_000_000
+	maxMinutes    = 1440 // per entry
+	maxDayMinutes = 1440 // all entries of one day together
 )
 
 // EntryInput is one task's progress for the day. A study task takes amount; a test task takes all three
@@ -24,6 +26,7 @@ type EntryInput struct {
 	Correct *int     `json:"correct"`
 	Wrong   *int     `json:"wrong"`
 	Blank   *int     `json:"blank"`
+	Minutes *int     `json:"minutes"`
 }
 
 // UpsertInput is the body of a daily-report write: an optional note and the entries to record.
@@ -38,6 +41,7 @@ type cleanedEntry struct {
 	hasAmount             bool
 	correct, wrong, blank int32
 	hasCounts             bool
+	minutes               int32
 }
 
 type cleanedReport struct {
@@ -63,8 +67,14 @@ func cleanInput(in UpsertInput, fe domain.FieldErrors) cleanedReport {
 	}
 	seen := make(map[int64]bool, len(in.Entries))
 	out.entries = make([]cleanedEntry, 0, len(in.Entries))
+	total := 0
 	for i, e := range in.Entries {
-		out.entries = append(out.entries, cleanEntry(i, e, seen, fe))
+		c := cleanEntry(i, e, seen, fe)
+		out.entries = append(out.entries, c)
+		total += int(c.minutes) // 0 for an entry whose minutes were refused, so it never inflates the sum
+	}
+	if total > maxDayMinutes {
+		fe.Add("entries", "too_many_minutes")
 	}
 	return out
 }
@@ -80,6 +90,17 @@ func cleanEntry(i int, e EntryInput, seen map[int64]bool, fe domain.FieldErrors)
 		fe.Add(key+".task_id", "duplicate")
 	default:
 		seen[e.TaskID] = true
+	}
+
+	// Minutes are checked for every entry whatever its shape, so a shape error and a minutes error are
+	// reported together.
+	switch {
+	case e.Minutes == nil:
+		fe.Add(key+".minutes", "required")
+	case *e.Minutes < 0 || *e.Minutes > maxMinutes:
+		fe.Add(key+".minutes", "invalid_minutes")
+	default:
+		c.minutes = int32(*e.Minutes)
 	}
 
 	anyCount := e.Correct != nil || e.Wrong != nil || e.Blank != nil

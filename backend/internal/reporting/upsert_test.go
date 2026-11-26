@@ -14,11 +14,11 @@ import (
 )
 
 func studyEntry(taskID int64, amount float64) reporting.EntryInput {
-	return reporting.EntryInput{TaskID: taskID, Amount: ptr(amount)}
+	return reporting.EntryInput{TaskID: taskID, Amount: ptr(amount), Minutes: ptr(0)}
 }
 
 func testEntry(taskID int64, correct, wrong, blank int) reporting.EntryInput {
-	return reporting.EntryInput{TaskID: taskID, Correct: ptr(correct), Wrong: ptr(wrong), Blank: ptr(blank)}
+	return reporting.EntryInput{TaskID: taskID, Correct: ptr(correct), Wrong: ptr(wrong), Blank: ptr(blank), Minutes: ptr(0)}
 }
 
 // fields returns the field map of a *ValidationError, failing the test for any other error.
@@ -287,7 +287,7 @@ func TestUpsert_DateWindowAndPlanRange(t *testing.T) {
 	// All pure-input problems come back together.
 	_, err = e.svc.Upsert(ctx, sid, "2026-10-09", reporting.UpsertInput{
 		Note:    ptr("a\x00b"),
-		Entries: []reporting.EntryInput{{TaskID: task}},
+		Entries: []reporting.EntryInput{{TaskID: task, Minutes: ptr(0)}},
 	})
 	wantFields(t, err, map[string]string{"date": "in_the_future", "note": "invalid", "entries[0]": "empty_entry"})
 }
@@ -430,5 +430,44 @@ func TestUpsert_ArchivedStudentWithoutActivePlan_IsArchivedNotPlanNotActive(t *t
 	_, err := e.svc.Upsert(ctx, sid, "2026-10-08", reporting.UpsertInput{})
 	if !errors.Is(err, domain.ErrStudentArchived) || errors.Is(err, reporting.ErrPlanNotActive) {
 		t.Fatalf("archived student without a plan: err = %v, want ErrStudentArchived", err)
+	}
+}
+
+func TestUpsert_StoresMinutes(t *testing.T) {
+	e := newEnv(t)
+	f := e.activePlanWithTasks()
+
+	study := reporting.EntryInput{TaskID: f.studyID, Amount: ptr(10.0), Minutes: ptr(90)}
+	test := reporting.EntryInput{TaskID: f.testID, Correct: ptr(0), Wrong: ptr(0), Blank: ptr(0), Minutes: ptr(0)}
+	r, err := e.svc.Upsert(ctx, f.sid, "2026-10-08", reporting.UpsertInput{Entries: []reporting.EntryInput{study, test}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Entries) != 2 || r.Entries[0].Minutes == nil || *r.Entries[0].Minutes != 90 ||
+		r.Entries[1].Minutes == nil || *r.Entries[1].Minutes != 0 {
+		t.Fatalf("entries = %+v, want minutes 90 and a non-nil 0", r.Entries)
+	}
+	stored := func(task int64) int {
+		var m int
+		if err := e.pool.QueryRow(ctx, `SELECT minutes FROM task_progress WHERE task_id = $1`, task).Scan(&m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	if got := stored(f.studyID); got != 90 {
+		t.Fatalf("stored study minutes = %d, want 90", got)
+	}
+	if got := stored(f.testID); got != 0 {
+		t.Fatalf("stored test minutes = %d, want 0", got)
+	}
+
+	before := e.progressCount("2026-10-08")
+	study.Minutes = ptr(45)
+	r, err = e.svc.Upsert(ctx, f.sid, "2026-10-08", reporting.UpsertInput{Entries: []reporting.EntryInput{study, test}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *r.Entries[0].Minutes != 45 || e.progressCount("2026-10-08") != before || stored(f.studyID) != 45 {
+		t.Fatalf("resubmission did not update in place: %+v", r.Entries)
 	}
 }

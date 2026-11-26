@@ -201,8 +201,8 @@ func newE2E(t *testing.T, provider *aitest.Server) *e2e {
 
 	for i, date := range e.dates {
 		body := map[string]any{"entries": []map[string]any{
-			{"task_id": e.studyID, "amount": 5},
-			{"task_id": e.testID, "correct": 6, "wrong": 2, "blank": 2},
+			{"task_id": e.studyID, "amount": 5, "minutes": 0},
+			{"task_id": e.testID, "correct": 6, "wrong": 2, "blank": 2, "minutes": 0},
 		}}
 		if i == 1 {
 			body["note"] = e2eInjectedNote

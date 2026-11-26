@@ -40,14 +40,16 @@ RETURNING *;
 
 -- Zero rows affected means the task is not one of this student's tasks of this plan.
 -- name: UpsertTaskProgress :execrows
-INSERT INTO task_progress (plan_id, task_id, daily_report_id, amount, correct_count, wrong_count, blank_count)
+INSERT INTO task_progress (plan_id, task_id, daily_report_id, amount, correct_count, wrong_count, blank_count, minutes)
 SELECT t.plan_id, t.id, sqlc.arg(daily_report_id)::bigint, sqlc.narg(amount)::numeric,
-       sqlc.narg(correct_count)::int, sqlc.narg(wrong_count)::int, sqlc.narg(blank_count)::int
+       sqlc.narg(correct_count)::int, sqlc.narg(wrong_count)::int, sqlc.narg(blank_count)::int,
+       sqlc.narg(minutes)::int
 FROM tasks t
 WHERE t.id = sqlc.arg(task_id) AND t.plan_id = sqlc.arg(plan_id) AND t.student_id = sqlc.arg(student_id)
 ON CONFLICT (task_id, daily_report_id) DO UPDATE SET
   amount = EXCLUDED.amount, correct_count = EXCLUDED.correct_count,
-  wrong_count = EXCLUDED.wrong_count, blank_count = EXCLUDED.blank_count;
+  wrong_count = EXCLUDED.wrong_count, blank_count = EXCLUDED.blank_count,
+  minutes = EXCLUDED.minutes;
 
 -- Removes the day's progress rows that are not in the submission (a report is a full replacement).
 -- Callers MUST pass a non-nil (possibly empty) slice: a NULL array makes the predicate NULL and deletes
@@ -58,7 +60,7 @@ WHERE daily_report_id = sqlc.arg(daily_report_id) AND plan_id = sqlc.arg(plan_id
   AND NOT (task_id = ANY(sqlc.arg(keep_task_ids)::bigint[]));
 
 -- name: ListProgressForReports :many
-SELECT tp.daily_report_id, tp.task_id, tp.amount, tp.correct_count, tp.wrong_count, tp.blank_count
+SELECT tp.daily_report_id, tp.task_id, tp.amount, tp.correct_count, tp.wrong_count, tp.blank_count, tp.minutes
 FROM task_progress tp
 JOIN daily_reports r ON r.id = tp.daily_report_id
 WHERE tp.daily_report_id = ANY(sqlc.arg(report_ids)::bigint[]) AND r.student_id = sqlc.arg(student_id)

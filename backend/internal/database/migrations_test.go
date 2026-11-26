@@ -210,3 +210,61 @@ func TestMigrations_AIGenerationsCreatedAtIndex(t *testing.T) {
 		t.Fatal("index missing after the second up")
 	}
 }
+
+// Migration 00011 adds the nullable task_progress.minutes column (legacy rows stay NULL).
+func progressMinutesNullable(t *testing.T, db *sql.DB) (string, bool) {
+	t.Helper()
+	var nullable string
+	err := db.QueryRowContext(context.Background(),
+		`SELECT is_nullable FROM information_schema.columns
+		 WHERE table_schema = 'public' AND table_name = 'task_progress' AND column_name = 'minutes'`).Scan(&nullable)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return nullable, true
+}
+
+func TestMigration00011_MinutesColumn(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("pgx", testdb.NewEmpty(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	migrations, err := fs.Sub(dbassets.Migrations, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	if nullable, found := progressMinutesNullable(t, db); !found || nullable != "YES" {
+		t.Fatalf("after up: column present = %v, is_nullable = %q", found, nullable)
+	}
+
+	if _, err := provider.DownTo(ctx, 10); err != nil {
+		t.Fatalf("down to 10: %v", err)
+	}
+	if _, found := progressMinutesNullable(t, db); found {
+		t.Fatal("minutes column still present after down to 10")
+	}
+	if got := publicTables(t, db); !slices.Equal(got, wantTables) {
+		t.Fatalf("tables after down to 10 = %v", got)
+	}
+
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("second up: %v", err)
+	}
+	if _, found := progressMinutesNullable(t, db); !found {
+		t.Fatal("minutes column missing after the second up")
+	}
+}

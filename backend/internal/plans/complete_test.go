@@ -335,7 +335,7 @@ func TestComplete_ThenReportsAreRefused(t *testing.T) {
 	}
 
 	_, err := e.reportingSvc().Upsert(ctx, sid, "2026-10-05", reporting.UpsertInput{
-		Entries: []reporting.EntryInput{{TaskID: task, Correct: ptr(1), Wrong: ptr(0), Blank: ptr(0)}},
+		Entries: []reporting.EntryInput{{TaskID: task, Correct: ptr(1), Wrong: ptr(0), Blank: ptr(0), Minutes: ptr(0)}},
 	})
 	if !errors.Is(err, reporting.ErrPlanNotActive) {
 		t.Fatalf("err = %v, want reporting.ErrPlanNotActive", err)
