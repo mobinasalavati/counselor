@@ -129,7 +129,7 @@ grep -iq '^set-cookie: st_session=.*HttpOnly' "$hdr" || die "verify-pin: the st_
 step "student plan" "$st_jar" GET /api/v1/s/me/plan 200
 check "student plan" '.plan.id == ($pid | tonumber) and (.tasks | length) == 2 and .today == $today' --arg pid "$pid" --arg today "$today"
 report=$(jq -nc --argjson t "$test_task" --argjson s "$study_task" \
-  '{note: "e2e", entries: [{task_id: $t, correct: 12, wrong: 6, blank: 2}, {task_id: $s, amount: 7.5}]}')
+  '{note: "e2e", entries: [{task_id: $t, correct: 12, wrong: 6, blank: 2, minutes: 30}, {task_id: $s, amount: 7.5, minutes: 45}]}')
 step "put report" "$st_jar" PUT "/api/v1/s/me/reports/$today" 200 "$report"
 check "put report" '.report_date == $today and (.entries | length) == 2' --arg today "$today"
 step "student reports" "$st_jar" GET /api/v1/s/me/reports 200
