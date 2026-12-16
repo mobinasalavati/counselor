@@ -44,7 +44,7 @@ describe('PlanActions — draft', () => {
     expect(await screen.findByText('فعال')).toBeInTheDocument();
     expect(writes(api)).toEqual([{ method: 'POST', path: '/plans/5/approve', url: '/api/v1/plans/5/approve', body: undefined }]);
     expect(screen.getByRole('button', { name: 'بستن برنامه و ساخت تحلیل' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'افزودن تسک' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'افزودن تسک' })).toBeInTheDocument();
   });
 
   it('asks to replace the active plan on 409 active_plan_exists and resends with replace_active', async () => {
@@ -128,7 +128,7 @@ describe('PlanActions — draft', () => {
     const dialog = await screen.findByRole('dialog', { name: 'حذف پیش‌نویس' });
     await user.click(within(dialog).getByRole('button', { name: 'تأیید حذف' }));
     expect(await screen.findByText('پیش‌نویس حذف شد')).toBeInTheDocument();
-    expect(location()).toBe('/students/4');
+    expect(location()).toBe('/students/4/plans');
     expect(await screen.findByText('هنوز برنامه‌ای ساخته نشده است')).toBeInTheDocument();
     expect(writes(api)).toEqual([{ method: 'DELETE', path: '/plans/5', url: '/api/v1/plans/5', body: undefined }]);
     expect(api.calls.filter((c) => c.path === '/plans/5' && c.method === 'GET')).toHaveLength(1);

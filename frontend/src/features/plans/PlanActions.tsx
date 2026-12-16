@@ -90,7 +90,7 @@ export function PlanActions({ plan, archivedStudent }: { plan: Plan; archivedStu
     mutationKey: key,
     mutationFn: () => deletePlan(plan.id),
     onSuccess: async () => {
-      navigate(`/students/${plan.student_id}`, { state: { notice: 'پیش‌نویس حذف شد' } });
+      navigate(`/students/${plan.student_id}/plans`, { state: { notice: 'پیش‌نویس حذف شد' } });
       queryClient.removeQueries({ queryKey: qk.plan(plan.id) });
       await invalidatePlan(queryClient, plan.id, plan.student_id, { skipPlan: true });
     },
