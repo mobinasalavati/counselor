@@ -26,6 +26,10 @@ failed=0
 pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1"; failed=1; }
 
+# Build the image first: on a fresh runner the first `docker compose run` builds it and prints the build
+# progress on stdout, which would otherwise be captured as the content of the production marker below.
+"${compose[@]}" build --quiet backup >/dev/null || { echo "cannot build the backup image"; exit 1; }
+
 in_backup() { "${compose[@]}" run --rm --no-deps -T --entrypoint sh backup -c "$1" 2>/dev/null; }
 read_file() { in_backup "cat $1"; }
 
