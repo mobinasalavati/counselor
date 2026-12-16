@@ -197,6 +197,8 @@ export interface ActivePlanStatus {
 }
 
 export interface DashboardCard {
+  overdue_reports?: number;
+  unsettled_reports?: number;
   student_id: number;
   name: string;
   track: string;
@@ -238,6 +240,9 @@ export interface ReportEntry {
 }
 
 export interface Report {
+  feedback?: import('./motivation').ReviewView;
+  activity_kind?: 'legacy' | 'tasks' | 'no_study' | 'unassigned';
+  revision?: number;
   plan_id: number;
   report_date: ISODate;
   note: string | null;
@@ -309,6 +314,7 @@ export type ReportEntryInput =
   | { task_id: number; correct: number; wrong: number; blank: number; minutes: number };
 
 export interface ReportInput {
+  report_revision?: number;
   note: string | null;
   entries: ReportEntryInput[];
 }

@@ -11,6 +11,11 @@ const COUNT_LABELS = [
   ['blank', 'نزده'],
 ] as const;
 
+function selectZero(input: HTMLInputElement) {
+  // Keep zero as a valid value, but let the next typed digit replace it directly.
+  if (/^[0۰٠]$/.test(input.value)) input.select();
+}
+
 /**
  * The inputs of one task: a single amount for a study task, correct / wrong / blank for a test task.
  * An empty input means "not reported"; the page turns that into an omitted entry.
@@ -22,7 +27,7 @@ export function ReportTaskFields({
   readOnly,
   onChange,
 }: {
-  task: StudentPlanTask;
+  task: Pick<StudentPlanTask, 'id' | 'subject_name' | 'title' | 'task_type' | 'unit'> & Partial<Pick<StudentPlanTask, 'target_value' | 'done_so_far'>>;
   values: FieldValues;
   errors: Record<string, string>;
   readOnly: boolean;
@@ -49,6 +54,8 @@ export function ReportTaskFields({
           autoComplete="off"
           readOnly={readOnly}
           value={values[key] ?? ''}
+          onFocus={(e) => selectZero(e.currentTarget)}
+          onClick={(e) => selectZero(e.currentTarget)}
           onChange={(e) => onChange(key, e.target.value)}
         />
         <FieldMessage id={id} message={errors[key]} />
@@ -62,9 +69,9 @@ export function ReportTaskFields({
       aria-describedby={entryError ? `${entryId}-error` : undefined}
     >
       <legend><span className="subject-icon"><AppIcon name={task.task_type === 'test' ? 'edit' : 'book'} /></span>{`${task.subject_name} — ${task.title}`}</legend>
-      <p className="muted student-hint">
+      {task.target_value !== undefined && task.done_so_far !== undefined && <p className="muted student-hint">
         {`هدف: ${formatNumber(task.target_value)} ${unit} · تا امروز: ${formatNumber(task.done_so_far)}`}
-      </p>
+      </p>}
       {task.task_type === 'study' ? (
         input('amount', `مقدار این روز (${unit})`, 'decimal')
       ) : (

@@ -12,6 +12,7 @@ import { QueryState } from '../../components/QueryState';
 import { datesInRange, tehranToday } from '../../lib/dates';
 import { formatCount, formatMinutes, formatNumber } from '../../lib/format';
 import { amountText } from '../plans/TaskRow';
+import { CounselorReportReview } from './CounselorReportReview';
 
 export function ReportsPage() {
   const planId = useIdParam('planId');
@@ -45,7 +46,7 @@ function ReportsView({ planId }: { planId: number }) {
 }
 
 /** The days of the plan that have begun (start .. min(end, today in Tehran)), newest first. */
-function ReportDays({ plan, reports }: { plan: PlanDetail; reports: Report[] }) {
+export function ReportDays({ plan, reports }: { plan: PlanDetail; reports: Report[] }) {
   if (plan.status === 'draft') {
     return <p className="page-status">این برنامه هنوز تأیید نشده است؛ گزارشی برای آن ثبت نمی‌شود.</p>;
   }
@@ -86,7 +87,7 @@ function ReportDays({ plan, reports }: { plan: PlanDetail; reports: Report[] }) 
                   </th>
                   <td>
                     {report ? (
-                      <ReportBody report={report} tasks={tasks} />
+                      <><ReportBody report={report} tasks={tasks} /><CounselorReportReview report={report} /></>
                     ) : (
                       <span className="muted">
                         {day === today ? 'امروز — هنوز گزارش نداده' : 'گزارش نداده'}

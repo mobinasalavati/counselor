@@ -35,7 +35,7 @@ FROM study_plans p
 WHERE p.id = sqlc.arg(plan_id) AND p.student_id = sqlc.arg(student_id) AND p.status = 'active'
   AND sqlc.arg(report_date)::date BETWEEN p.start_date AND p.end_date
   AND sqlc.arg(report_date)::date BETWEEN sqlc.arg(earliest)::date AND sqlc.arg(today)::date
-ON CONFLICT (plan_id, report_date) DO UPDATE SET note = EXCLUDED.note
+ON CONFLICT (plan_id, report_date) DO UPDATE SET note = EXCLUDED.note, revision=daily_reports.revision+1
 RETURNING *;
 
 -- Zero rows affected means the task is not one of this student's tasks of this plan.

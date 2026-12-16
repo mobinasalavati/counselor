@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sqk } from '../api/student';
+import type { Report } from '../api/types';
 import {
   aReport,
   aStudentPlan,
@@ -33,7 +34,7 @@ function mockReport(put: MockReply = { json: aReport({ plan_id: 7 }) }, reports 
 }
 
 function puts(api: ReturnType<typeof mockApi>) {
-  return api.calls.filter((c) => c.method === 'PUT');
+  return api.calls.filter((c) => c.method === 'PUT' && c.path.startsWith('/s/me/reports/'));
 }
 
 function location(): string {
@@ -55,6 +56,18 @@ async function fill(user: User, input: HTMLElement, text: string) {
 }
 
 const STUDY_GROUP = 'ریاضی — فصل ۲ مشتق';
+
+it('clears a successfully saved draft before reopening a newer server report', async () => {
+  let reports: Report[] = [];
+  mockApi({ 'GET /s/me': { json: aStudentProfile() }, 'GET /s/me/plan': { json: aStudentPlan() }, 'GET /s/me/reports': () => ({ json: { reports } }), 'PUT /s/me/reports/2026-10-08': { json: aReport() } });
+  const { user, queryClient } = renderStudentApp('/me/report/2026-10-08');
+  await fill(user, await amountInput(), '3'); await user.click(screen.getByRole('button', { name: 'ثبت گزارش' }));
+  await waitFor(() => expect(location()).toBe('/me'));
+  reports = [aReport({ plan_id: 7, report_date: '2026-10-08', entries: [{ task_id: 100, amount: 11, correct: null, wrong: null, blank: null, minutes: 0 }] })];
+  await queryClient.invalidateQueries({ queryKey: sqk.reports });
+  await user.click(await screen.findByRole('link', { name: /ویرایش گزارش امروز/ }));
+  expect(await amountInput()).toHaveValue('11');
+});
 
 afterEach(() => {
   vi.useRealTimers();
@@ -137,7 +150,7 @@ describe('ReportPage', () => {
     expect(puts(api)).toEqual([
       expect.objectContaining({
         path: '/s/me/reports/2026-10-08',
-        body: { note: null, entries: [{ task_id: 100, amount: 15, minutes: 90 }] },
+        body: { note: null, entries: [{ task_id: 100, amount: 15, minutes: 90 }], report_revision: 0 },
       }),
     ]);
     expect(api.calls.filter((c) => c.path === '/s/me/plan').length).toBeGreaterThanOrEqual(2);
@@ -157,6 +170,7 @@ describe('ReportPage', () => {
     expect(puts(api)[0]?.body).toEqual({
       note: null,
       entries: [{ task_id: 100, amount: 0, minutes: 20 }],
+      report_revision: 0,
     });
   });
 
@@ -221,6 +235,7 @@ describe('ReportPage', () => {
     expect(puts(api)[0]?.body).toEqual({
       note: 'روز خوبی بود',
       entries: [{ task_id: 101, correct: 10, wrong: 2, blank: 0, minutes: 90 }],
+      report_revision: 1,
     });
   });
 
@@ -247,6 +262,7 @@ describe('ReportPage', () => {
     expect(puts(api)[0]?.body).toEqual({
       note: null,
       entries: [{ task_id: 100, amount: 12.5, minutes: 40 }],
+      report_revision: 1,
     });
   });
 
@@ -304,7 +320,7 @@ describe('ReportPage', () => {
       }),
     );
     await waitFor(() => expect(puts(api)).toHaveLength(1));
-    expect(puts(api)[0]?.body).toEqual({ note: null, entries: [] });
+    expect(puts(api)[0]?.body).toEqual({ note: null, entries: [], report_revision: 0 });
     await waitFor(() => expect(location()).toBe('/me'));
   });
 
@@ -317,7 +333,7 @@ describe('ReportPage', () => {
 
     await waitFor(() => expect(puts(api)).toHaveLength(1));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(puts(api)[0]?.body).toEqual({ note: 'استراحت', entries: [] });
+    expect(puts(api)[0]?.body).toEqual({ note: 'استراحت', entries: [], report_revision: 0 });
   });
 
   it('shows field errors without sending anything', async () => {

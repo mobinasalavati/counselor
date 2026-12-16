@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"konkoor/internal/accountability"
 	"konkoor/internal/domain"
 	"konkoor/internal/store"
 	"konkoor/internal/txn"
@@ -50,6 +51,16 @@ func planView(p store.StudyPlan) Plan {
 
 // lockPlan row-locks an owned plan for a status or date change.
 func lockPlan(ctx context.Context, q *store.Queries, counselorID, id int64) (store.StudyPlan, error) {
+	owned, err := q.GetPlanForCounselor(ctx, store.GetPlanForCounselorParams{ID: id, CounselorID: counselorID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return store.StudyPlan{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return store.StudyPlan{}, err
+	}
+	if _, err := accountability.LockOwnedStudent(ctx, q, counselorID, owned.StudentID, false); err != nil {
+		return store.StudyPlan{}, err
+	}
 	p, err := q.LockPlanForCounselor(ctx, store.LockPlanForCounselorParams{ID: id, CounselorID: counselorID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return store.StudyPlan{}, domain.ErrNotFound
@@ -147,6 +158,10 @@ func (s *Service) Update(ctx context.Context, counselorID, id int64, in UpdateIn
 		if err := fe.Err(); err != nil {
 			return err
 		}
+		reference := s.now()
+		if err := accountability.CheckRange(ctx, q, id, start, end, reference.In(s.loc).Format(domain.DateLayout)); err != nil {
+			return err
+		}
 		row, err := q.UpdatePlanDates(ctx, store.UpdatePlanDatesParams{
 			StartDate: domain.PgDate(s0), EndDate: domain.PgDate(e0), ID: id, CounselorID: counselorID,
 		})
@@ -155,6 +170,9 @@ func (s *Service) Update(ctx context.Context, counselorID, id int64, in UpdateIn
 		}
 		if err != nil {
 			return wrap("update plan dates", err)
+		}
+		if err := accountability.SyncPlan(ctx, q, row.ID, row.StudentID, reference, s.loc); err != nil {
+			return err
 		}
 		out = planView(row)
 		return nil

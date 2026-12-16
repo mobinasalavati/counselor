@@ -150,9 +150,8 @@ describe('DashboardPage', () => {
     setup([cardFor(null, { student_id: 7, name: 'علی رضایی' })]);
     const card = await theCard();
     expect(card.getByText('برنامهٔ فعالی ندارد')).toBeInTheDocument();
-    for (const link of card.getAllByRole('link')) {
-      expect(link).toHaveAttribute('href', '/students/7');
-    }
+    expect(card.getByRole('link', { name: 'علی رضایی' })).toHaveAttribute('href', '/students/7');
+    expect(card.getByRole('link', { name: 'ساخت برنامه' })).toHaveAttribute('href', '/students/7/plans');
   });
 
   it('links each student name to the student page and keeps the status readable as text', async () => {
@@ -170,8 +169,8 @@ describe('DashboardPage', () => {
     );
     const items = screen.getAllByRole('listitem');
     expect(items).toHaveLength(2);
-    expect(within(items[0] as HTMLElement).getByText('کمی عقب')).toBeInTheDocument();
-    expect(within(items[1] as HTMLElement).getByText('مطابق برنامه')).toBeInTheDocument();
+    expect(within(screen.getByRole('link', { name: 'مینا کاظمی' }).closest('li') as HTMLElement).getByText('کمی عقب')).toBeInTheDocument();
+    expect(within(screen.getByRole('link', { name: 'رضا نوری' }).closest('li') as HTMLElement).getByText('مطابق برنامه')).toBeInTheDocument();
   });
 
   it.each([
@@ -202,9 +201,9 @@ describe('DashboardPage', () => {
         },
       },
     });
-    const items = await screen.findAllByRole('listitem');
-    await within(items[0] as HTMLElement).findByText('PIN قفل است');
-    expect(within(items[1] as HTMLElement).queryByText('PIN قفل است')).not.toBeInTheDocument();
+    await screen.findAllByRole('listitem');
+    await within(screen.getByRole('link', { name: 'سارا احمدی' }).closest('li') as HTMLElement).findByText('PIN قفل است');
+    expect(within(screen.getByRole('link', { name: 'رضا نوری' }).closest('li') as HTMLElement).queryByText('PIN قفل است')).not.toBeInTheDocument();
   });
 
   it('still renders the dashboard, without an error banner, when GET /students fails', async () => {
@@ -217,12 +216,12 @@ describe('DashboardPage', () => {
 
   it('shows an empty state with a link to add the first student', async () => {
     setup([]);
-    expect(await screen.findByText('هنوز دانش‌آموزی ثبت نکرده‌اید')).toBeInTheDocument();
+    expect(await screen.findByText('دانش‌آموز فعالی ندارید')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'افزودن دانش‌آموز' })).toHaveAttribute(
       'href',
       '/students/new',
     );
-    expect(screen.queryByRole('list')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'نمایش راهنمای شروع مشاور' })).toBeInTheDocument();
     expect(screen.getAllByRole('link').filter((link) => link.getAttribute('href') === '/students/new'))
       .toHaveLength(1);
   });

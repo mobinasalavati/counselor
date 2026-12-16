@@ -180,7 +180,7 @@ func (q *Queries) ListProgressForReports(ctx context.Context, arg ListProgressFo
 }
 
 const listReportsForPlanForCounselor = `-- name: ListReportsForPlanForCounselor :many
-SELECT r.id, r.plan_id, r.student_id, r.report_date, r.note, r.created_at, r.updated_at FROM daily_reports r
+SELECT r.id, r.plan_id, r.student_id, r.report_date, r.note, r.created_at, r.updated_at, r.activity_kind, r.revision FROM daily_reports r
 JOIN study_plans p ON p.id = r.plan_id
 JOIN students s ON s.id = p.student_id
 WHERE r.plan_id = $1 AND s.counselor_id = $2 AND r.student_id = p.student_id
@@ -211,6 +211,8 @@ func (q *Queries) ListReportsForPlanForCounselor(ctx context.Context, arg ListRe
 			&i.Note,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ActivityKind,
+			&i.Revision,
 		); err != nil {
 			return nil, err
 		}
@@ -223,7 +225,7 @@ func (q *Queries) ListReportsForPlanForCounselor(ctx context.Context, arg ListRe
 }
 
 const listReportsForPlanForStudentSelf = `-- name: ListReportsForPlanForStudentSelf :many
-SELECT r.id, r.plan_id, r.student_id, r.report_date, r.note, r.created_at, r.updated_at FROM daily_reports r
+SELECT r.id, r.plan_id, r.student_id, r.report_date, r.note, r.created_at, r.updated_at, r.activity_kind, r.revision FROM daily_reports r
 WHERE r.plan_id = $1 AND r.student_id = $2
 ORDER BY r.report_date, r.id
 `
@@ -250,6 +252,8 @@ func (q *Queries) ListReportsForPlanForStudentSelf(ctx context.Context, arg List
 			&i.Note,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ActivityKind,
+			&i.Revision,
 		); err != nil {
 			return nil, err
 		}
@@ -262,7 +266,7 @@ func (q *Queries) ListReportsForPlanForStudentSelf(ctx context.Context, arg List
 }
 
 const listReportsForStudentInRange = `-- name: ListReportsForStudentInRange :many
-SELECT r.id, r.plan_id, r.student_id, r.report_date, r.note, r.created_at, r.updated_at FROM daily_reports r
+SELECT r.id, r.plan_id, r.student_id, r.report_date, r.note, r.created_at, r.updated_at, r.activity_kind, r.revision FROM daily_reports r
 JOIN study_plans p ON p.id = r.plan_id
 WHERE p.student_id = $1 AND r.student_id = $1
   AND r.report_date BETWEEN $2::date AND $3::date
@@ -294,6 +298,8 @@ func (q *Queries) ListReportsForStudentInRange(ctx context.Context, arg ListRepo
 			&i.Note,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ActivityKind,
+			&i.Revision,
 		); err != nil {
 			return nil, err
 		}
@@ -467,8 +473,8 @@ FROM study_plans p
 WHERE p.id = $3 AND p.student_id = $4 AND p.status = 'active'
   AND $1::date BETWEEN p.start_date AND p.end_date
   AND $1::date BETWEEN $5::date AND $6::date
-ON CONFLICT (plan_id, report_date) DO UPDATE SET note = EXCLUDED.note
-RETURNING id, plan_id, student_id, report_date, note, created_at, updated_at
+ON CONFLICT (plan_id, report_date) DO UPDATE SET note = EXCLUDED.note, revision=daily_reports.revision+1
+RETURNING id, plan_id, student_id, report_date, note, created_at, updated_at, activity_kind, revision
 `
 
 type UpsertDailyReportParams struct {
@@ -502,6 +508,8 @@ func (q *Queries) UpsertDailyReport(ctx context.Context, arg UpsertDailyReportPa
 		&i.Note,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ActivityKind,
+		&i.Revision,
 	)
 	return i, err
 }

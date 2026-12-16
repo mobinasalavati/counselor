@@ -180,11 +180,22 @@ func (s *Service) reportsWithEntries(ctx context.Context, studentID int64, repor
 		return nil, fmt.Errorf("list task progress: %w", err)
 	}
 	byReport := make(map[int64][]store.ListProgressForReportsRow, len(reports))
+	reviews, err := s.q.ListReportReviewReceipts(ctx, store.ListReportReviewReceiptsParams{StudentID: studentID, ReportIds: ids})
+	if err != nil {
+		return nil, fmt.Errorf("list review receipts: %w", err)
+	}
+	byReview := make(map[int64]*ReviewReceipt, len(reviews))
+	for _, r := range reviews {
+		byReview[r.ReportID] = &ReviewReceipt{ReportRevision: r.ReportRevision, Reaction: r.Reaction, Message: r.Message, CounselorName: r.CounselorName, ReviewedAt: r.ReviewedAt.Time, UpdatedAt: r.UpdatedAt.Time}
+	}
 	for _, p := range progress {
 		byReport[p.DailyReportID] = append(byReport[p.DailyReportID], p)
 	}
 	for _, r := range reports {
-		out = append(out, reportView(r, byReport[r.ID]))
+		view := reportView(r, byReport[r.ID])
+		review := byReview[r.ID]
+		view.Feedback = &ReportFeedback{Review: review, ReportRevision: r.Revision, Current: review != nil && review.ReportRevision == r.Revision}
+		out = append(out, view)
 	}
 	return out, nil
 }

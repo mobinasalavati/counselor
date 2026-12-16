@@ -84,6 +84,27 @@ func TestPlanContext_NumbersTargetsAndRedactedNotes(t *testing.T) {
 	}
 }
 
+func TestPlanContextExcludesRequiredNoStudyAndUnassignedReasons(t *testing.T) {
+	e := newEnv(t)
+	w := e.world("2026-11-07")
+	e.exec("UPDATE daily_reports SET activity_kind='no_study' WHERE plan_id=$1", w.plan)
+	pc, _, err := e.service(nil).planContext(ctx, w.cid, w.plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pc.Notes) != 0 {
+		t.Fatalf("required explanation sent to AI: %+v", pc.Notes)
+	}
+	e.exec("UPDATE daily_reports SET activity_kind='unassigned' WHERE plan_id=$1", w.plan)
+	pc, _, err = e.service(nil).planContext(ctx, w.cid, w.plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pc.Notes) != 0 {
+		t.Fatalf("required unassigned explanation sent to AI: %+v", pc.Notes)
+	}
+}
+
 func TestPlanContext_DaysToExam(t *testing.T) {
 	cases := []struct {
 		name, exam string

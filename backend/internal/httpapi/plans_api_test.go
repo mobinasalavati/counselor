@@ -127,14 +127,21 @@ func TestPlanLifecycle_EndToEnd(t *testing.T) {
 		t.Fatalf("approved plan = %+v", a)
 	}
 
-	// Spec §9: a non-draft plan's tasks are frozen. The conflict names the current status.
+	// Sending/activating a plan keeps its tasks editable by the counselor.
+	if rec := cn.do(http.MethodPost, "/api/v1/plans/"+pid+"/tasks", taskPayload(subj)); rec.Code != http.StatusCreated {
+		t.Fatalf("add active tasks = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := cn.do(http.MethodPatch, "/api/v1/tasks/"+itoa(made.Tasks[0].ID), map[string]any{"weight": 5}); rec.Code != http.StatusOK {
+		t.Fatalf("edit active task = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := cn.do(http.MethodDelete, "/api/v1/tasks/"+itoa(made.Tasks[0].ID), nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete unreported active task = %d %s", rec.Code, rec.Body.String())
+	}
+	// Deleting or approving the plan itself still requires a draft.
 	for _, r := range []struct {
 		method, path string
 		body         any
 	}{
-		{http.MethodPost, "/api/v1/plans/" + pid + "/tasks", taskPayload(subj)},
-		{http.MethodPatch, "/api/v1/tasks/" + itoa(made.Tasks[0].ID), map[string]any{"weight": 5}},
-		{http.MethodDelete, "/api/v1/tasks/" + itoa(made.Tasks[0].ID), nil},
 		{http.MethodDelete, "/api/v1/plans/" + pid, nil},
 		{http.MethodPost, "/api/v1/plans/" + pid + "/approve", nil},
 	} {

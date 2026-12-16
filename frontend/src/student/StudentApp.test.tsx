@@ -30,7 +30,7 @@ describe('StudentApp', () => {
     renderStudentApp('/me');
     expect(await screen.findByText('سارا احمدی')).toBeInTheDocument();
     expect(screen.getByText('برنامهٔ مطالعهٔ من')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1, name: 'برنامهٔ من' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'برنامهٔ من' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'پرش به محتوای اصلی' })).toHaveAttribute(
       'href',
       '#main',

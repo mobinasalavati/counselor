@@ -133,6 +133,26 @@ describe('SubjectTimeChart', () => {
     expect(bars[0]).toHaveAttribute('data-subject', '1');
   });
 
+  it('places the time label to the left of the bar with RTL start alignment so text never overlaps the bar', () => {
+    const subjects = [
+      subject({ subject_id: 1, subject_name: 'ریاضی', minutes: 160, share_pct: 100 }),
+    ];
+    const { container } = render(<SubjectTimeChart subjects={subjects} />);
+    const svg = container.querySelector('svg');
+    expect(svg).toHaveAttribute('direction', 'rtl');
+    const bar = container.querySelector('rect.chart-bar-subject');
+    const valueLabel = Array.from(container.querySelectorAll('text.chart-label')).find(
+      (el) => el.textContent === '۲ ساعت و ۴۰ دقیقه',
+    );
+    expect(bar).not.toBeNull();
+    expect(valueLabel).toBeDefined();
+    expect(valueLabel).toHaveAttribute('text-anchor', 'start');
+    expect(Number(valueLabel?.getAttribute('x'))).toBeLessThanOrEqual(
+      Number(bar?.getAttribute('x')) - 6,
+    );
+    expect(Number(valueLabel?.getAttribute('x'))).toBeGreaterThanOrEqual(120);
+  });
+
   it('says so and draws nothing when there are no subjects', () => {
     const { container } = render(<SubjectTimeChart subjects={[]} />);
     expect(screen.getByText('زمانی ثبت نشده است.')).toBeInTheDocument();

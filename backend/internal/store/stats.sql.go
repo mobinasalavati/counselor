@@ -60,7 +60,7 @@ func (q *Queries) ListRealPlansForStudentInRange(ctx context.Context, arg ListRe
 }
 
 const listRealReportsForStudentInRange = `-- name: ListRealReportsForStudentInRange :many
-SELECT r.id, r.plan_id, r.report_date FROM daily_reports r
+SELECT r.id, r.plan_id, r.report_date, r.activity_kind FROM daily_reports r
 JOIN study_plans p ON p.id = r.plan_id AND p.student_id = r.student_id
 WHERE r.student_id = $1 AND p.status IN ('active', 'completed')
   AND r.report_date BETWEEN $2::date AND $3::date
@@ -74,9 +74,10 @@ type ListRealReportsForStudentInRangeParams struct {
 }
 
 type ListRealReportsForStudentInRangeRow struct {
-	ID         int64
-	PlanID     int64
-	ReportDate pgtype.Date
+	ID           int64
+	PlanID       int64
+	ReportDate   pgtype.Date
+	ActivityKind string
 }
 
 func (q *Queries) ListRealReportsForStudentInRange(ctx context.Context, arg ListRealReportsForStudentInRangeParams) ([]ListRealReportsForStudentInRangeRow, error) {
@@ -88,7 +89,12 @@ func (q *Queries) ListRealReportsForStudentInRange(ctx context.Context, arg List
 	var items []ListRealReportsForStudentInRangeRow
 	for rows.Next() {
 		var i ListRealReportsForStudentInRangeRow
-		if err := rows.Scan(&i.ID, &i.PlanID, &i.ReportDate); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.PlanID,
+			&i.ReportDate,
+			&i.ActivityKind,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

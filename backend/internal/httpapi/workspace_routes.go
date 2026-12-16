@@ -18,6 +18,13 @@ import "github.com/gin-gonic/gin"
 // NewRouter refuses to build when these services are set without Deps.Auth. Nothing here may be
 // registered outside a group that carries requireCounselor.
 func registerWorkspaceRoutes(v1 *gin.RouterGroup, studentsGroup *gin.RouterGroup, d Deps, limits *Limits, requireCounselor gin.HandlerFunc) {
+	if d.Accountability != nil {
+		a := &accountabilityAPI{logger: d.Logger, svc: d.Accountability}
+		studentsGroup.GET("/:id/reporting-policy", a.counselorStatus)
+		studentsGroup.PUT("/:id/reporting-policy", a.policy)
+		studentsGroup.GET("/:id/reporting-status", a.counselorStatus)
+		studentsGroup.POST("/:id/reporting-waivers", a.waive)
+	}
 	if d.Students != nil {
 		sa := &studentsAPI{logger: d.Logger, svc: d.Students}
 		studentsGroup.GET("", sa.list)
@@ -35,8 +42,15 @@ func registerWorkspaceRoutes(v1 *gin.RouterGroup, studentsGroup *gin.RouterGroup
 
 	// The plans group also carries the reports and analysis reads, which exist without Deps.Plans.
 	var plansGroup *gin.RouterGroup
-	if d.Plans != nil || d.Reporting != nil || d.Analytics != nil || d.Insights != nil {
+	if d.Plans != nil || d.Reporting != nil || d.Analytics != nil || d.Insights != nil || d.Motivation != nil {
 		plansGroup = v1.Group("/plans", NoStore(), requireCounselor)
+	}
+	if d.Motivation != nil {
+		a := &motivationAPI{logger: d.Logger, svc: d.Motivation}
+		plansGroup.GET("/:id/reports/:date/review", a.review)
+		plansGroup.PUT("/:id/reports/:date/review", a.review)
+		plansGroup.GET("/:id/explanation", a.explanation)
+		plansGroup.PUT("/:id/explanation", a.explanation)
 	}
 
 	if d.Plans != nil {

@@ -1,22 +1,22 @@
--- Task mutations lock the owning plan row FOR SHARE, so they run concurrently with each other but never
--- interleave with an approval (which locks the same row FOR UPDATE). The service then checks status = 'draft'.
+-- Task mutations serialize on the plan row, also excluding report writes (FOR SHARE) and lifecycle changes.
+-- This keeps report-preservation checks and the active plan's minimum task count valid until commit.
 
--- name: LockPlanShareForCounselor :one
+-- name: LockPlanForTaskMutation :one
 SELECT p.* FROM study_plans p
 JOIN students s ON s.id = p.student_id
 WHERE p.id = sqlc.arg(id) AND s.counselor_id = sqlc.arg(counselor_id)
-FOR SHARE OF p;
+FOR UPDATE OF p;
 
--- name: LockTaskPlanShareForCounselor :one
+-- name: LockTaskPlanForMutation :one
 SELECT p.* FROM tasks t
 JOIN study_plans p ON p.id = t.plan_id
 JOIN students s ON s.id = p.student_id
 WHERE t.id = sqlc.arg(task_id) AND s.counselor_id = sqlc.arg(counselor_id)
-FOR SHARE OF p;
+FOR UPDATE OF p;
 
 -- FOR SHARE OF sb keeps the subject rows unarchivable until commit, so a task cannot land on a subject that a
 -- concurrent archive (a single UPDATE, which then waits for this transaction) is retiring. It is taken after the
--- plan row's FOR SHARE and archiving takes no plan lock, so there is no lock-order cycle.
+-- plan row lock and archiving takes no plan lock, so there is no lock-order cycle.
 -- name: ListSubjectsByIDsForStudent :many
 SELECT sb.id, sb.is_archived FROM subjects sb
 JOIN students s ON s.id = sb.student_id
@@ -54,7 +54,7 @@ ORDER BY t.id;
 
 -- FOR NO KEY UPDATE: the row is read to be merged with a patch and written back whole, so concurrent patches
 -- of one task (and a patch racing a delete) must queue here instead of overwriting each other. It is taken after
--- the plan row's FOR SHARE, and nothing locks a task and then its plan, so there is no cycle.
+-- the plan row lock, and nothing locks a task and then its plan, so there is no cycle.
 -- name: GetTaskInPlan :one
 SELECT * FROM tasks
 WHERE tasks.id = sqlc.arg(id) AND tasks.plan_id = sqlc.arg(plan_id)
@@ -76,6 +76,12 @@ WHERE tasks.id = sqlc.arg(id) AND tasks.plan_id = sqlc.arg(plan_id)
 DELETE FROM tasks
 WHERE tasks.id = sqlc.arg(id) AND tasks.plan_id = sqlc.arg(plan_id)
   AND tasks.student_id IN (SELECT s.id FROM students s WHERE s.counselor_id = sqlc.arg(counselor_id));
+
+-- The caller holds the plan FOR UPDATE, excluding student report writes before checking this.
+-- name: TaskHasReports :one
+SELECT EXISTS (
+  SELECT 1 FROM task_progress WHERE task_id = sqlc.arg(task_id) AND plan_id = sqlc.arg(plan_id)
+);
 
 -- name: ListTasksForPlan :many
 SELECT t.id, t.plan_id, t.subject_id, sb.name AS subject_name, t.title, t.task_type, t.target_value,

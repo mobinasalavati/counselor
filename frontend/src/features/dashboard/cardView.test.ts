@@ -90,3 +90,7 @@ describe('describeActivePlan', () => {
     expect(describeActivePlan(plan, TODAY).kind).toBe('not_started');
   });
 });
+it('distinguishes an ended plan awaiting report settlement from a running last day', () => {
+  const plan = anActivePlanStatus({ ready_to_close: false, end_date: '2026-10-07' });
+  expect(describeActivePlan(plan, TODAY).kind).toBe('ended');
+});

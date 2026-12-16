@@ -92,7 +92,7 @@ type GetTaskInPlanParams struct {
 
 // FOR NO KEY UPDATE: the row is read to be merged with a patch and written back whole, so concurrent patches
 // of one task (and a patch racing a delete) must queue here instead of overwriting each other. It is taken after
-// the plan row's FOR SHARE, and nothing locks a task and then its plan, so there is no cycle.
+// the plan row lock, and nothing locks a task and then its plan, so there is no cycle.
 func (q *Queries) GetTaskInPlan(ctx context.Context, arg GetTaskInPlanParams) (Task, error) {
 	row := q.db.QueryRow(ctx, getTaskInPlan, arg.ID, arg.PlanID, arg.CounselorID)
 	var i Task
@@ -169,7 +169,7 @@ type ListSubjectsByIDsForStudentRow struct {
 
 // FOR SHARE OF sb keeps the subject rows unarchivable until commit, so a task cannot land on a subject that a
 // concurrent archive (a single UPDATE, which then waits for this transaction) is retiring. It is taken after the
-// plan row's FOR SHARE and archiving takes no plan lock, so there is no lock-order cycle.
+// plan row lock and archiving takes no plan lock, so there is no lock-order cycle.
 func (q *Queries) ListSubjectsByIDsForStudent(ctx context.Context, arg ListSubjectsByIDsForStudentParams) ([]ListSubjectsByIDsForStudentRow, error) {
 	rows, err := q.db.Query(ctx, listSubjectsByIDsForStudent, arg.Ids, arg.StudentID, arg.CounselorID)
 	if err != nil {
@@ -325,23 +325,23 @@ func (q *Queries) ListTasksWithTotalsForCounselor(ctx context.Context, arg ListT
 	return items, nil
 }
 
-const lockPlanShareForCounselor = `-- name: LockPlanShareForCounselor :one
+const lockPlanForTaskMutation = `-- name: LockPlanForTaskMutation :one
 
 SELECT p.id, p.student_id, p.start_date, p.end_date, p.status, p.previous_plan_id, p.activated_at, p.completed_at, p.created_at, p.updated_at, p.planned_end_date FROM study_plans p
 JOIN students s ON s.id = p.student_id
 WHERE p.id = $1 AND s.counselor_id = $2
-FOR SHARE OF p
+FOR UPDATE OF p
 `
 
-type LockPlanShareForCounselorParams struct {
+type LockPlanForTaskMutationParams struct {
 	ID          int64
 	CounselorID int64
 }
 
-// Task mutations lock the owning plan row FOR SHARE, so they run concurrently with each other but never
-// interleave with an approval (which locks the same row FOR UPDATE). The service then checks status = 'draft'.
-func (q *Queries) LockPlanShareForCounselor(ctx context.Context, arg LockPlanShareForCounselorParams) (StudyPlan, error) {
-	row := q.db.QueryRow(ctx, lockPlanShareForCounselor, arg.ID, arg.CounselorID)
+// Task mutations serialize on the plan row, also excluding report writes (FOR SHARE) and lifecycle changes.
+// This keeps report-preservation checks and the active plan's minimum task count valid until commit.
+func (q *Queries) LockPlanForTaskMutation(ctx context.Context, arg LockPlanForTaskMutationParams) (StudyPlan, error) {
+	row := q.db.QueryRow(ctx, lockPlanForTaskMutation, arg.ID, arg.CounselorID)
 	var i StudyPlan
 	err := row.Scan(
 		&i.ID,
@@ -359,21 +359,21 @@ func (q *Queries) LockPlanShareForCounselor(ctx context.Context, arg LockPlanSha
 	return i, err
 }
 
-const lockTaskPlanShareForCounselor = `-- name: LockTaskPlanShareForCounselor :one
+const lockTaskPlanForMutation = `-- name: LockTaskPlanForMutation :one
 SELECT p.id, p.student_id, p.start_date, p.end_date, p.status, p.previous_plan_id, p.activated_at, p.completed_at, p.created_at, p.updated_at, p.planned_end_date FROM tasks t
 JOIN study_plans p ON p.id = t.plan_id
 JOIN students s ON s.id = p.student_id
 WHERE t.id = $1 AND s.counselor_id = $2
-FOR SHARE OF p
+FOR UPDATE OF p
 `
 
-type LockTaskPlanShareForCounselorParams struct {
+type LockTaskPlanForMutationParams struct {
 	TaskID      int64
 	CounselorID int64
 }
 
-func (q *Queries) LockTaskPlanShareForCounselor(ctx context.Context, arg LockTaskPlanShareForCounselorParams) (StudyPlan, error) {
-	row := q.db.QueryRow(ctx, lockTaskPlanShareForCounselor, arg.TaskID, arg.CounselorID)
+func (q *Queries) LockTaskPlanForMutation(ctx context.Context, arg LockTaskPlanForMutationParams) (StudyPlan, error) {
+	row := q.db.QueryRow(ctx, lockTaskPlanForMutation, arg.TaskID, arg.CounselorID)
 	var i StudyPlan
 	err := row.Scan(
 		&i.ID,
@@ -389,6 +389,25 @@ func (q *Queries) LockTaskPlanShareForCounselor(ctx context.Context, arg LockTas
 		&i.PlannedEndDate,
 	)
 	return i, err
+}
+
+const taskHasReports = `-- name: TaskHasReports :one
+SELECT EXISTS (
+  SELECT 1 FROM task_progress WHERE task_id = $1 AND plan_id = $2
+)
+`
+
+type TaskHasReportsParams struct {
+	TaskID int64
+	PlanID int64
+}
+
+// The caller holds the plan FOR UPDATE, excluding student report writes before checking this.
+func (q *Queries) TaskHasReports(ctx context.Context, arg TaskHasReportsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, taskHasReports, arg.TaskID, arg.PlanID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const updateTaskFields = `-- name: UpdateTaskFields :execrows

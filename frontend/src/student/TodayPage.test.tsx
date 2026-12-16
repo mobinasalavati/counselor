@@ -27,10 +27,26 @@ afterEach(() => {
 });
 
 describe('TodayPage', () => {
+  it('shows genuine recent feedback even without an active plan', async () => {
+    mockApi({ 'GET /s/me': { json: aStudentProfile() }, 'GET /s/me/plan': apiError(409, 'plan_not_active'), 'GET /s/me/reports': { json: { reports: [aReport({ plan_id: 7, report_date: '2026-10-07', revision: 2, feedback: { current: true, report_revision: 2, review: { report_revision: 2, reaction: 'encourage', message: 'خوب پیش رفتی', counselor_name: 'مشاور', reviewed_at: '2026-10-08T10:00:00Z', updated_at: '2026-10-08T10:00:00Z' } } })] } } });
+    renderStudentApp('/me');
+    expect(await screen.findByText('خوب پیش رفتی')).toBeVisible();
+  });
+  it('keeps a single today action during reminders and trusts submitted duty evidence', async () => {
+    const duty = { id: 8, plan_id: 7, report_date: '2026-10-08', due_at: '2026-10-08T23:00:00+03:30', state: 'reminder', submitted_at: null, waiver_reason: null };
+    const status = { server_time: '2026-10-08T22:45:00+03:30', today: '2026-10-08', current_policy: { enabled: true, deadline_minutes: 1380, effective_date: '2026-10-01' }, pending_policy: null, obligations: [duty], blocked: false, overdue_count: 0, on_time_count: 0, due_count: 0, adherence_pct: null, reminder: duty, next_check_at: null };
+    mockApi({ 'GET /s/me': { json: aStudentProfile() }, 'GET /s/me/plan': { json: aStudentPlan() }, 'GET /s/me/reports': { json: { reports: [] } }, 'GET /s/me/reporting-status': { json: status } });
+    const { queryClient } = renderStudentApp('/me');
+    await screen.findByRole('link', { name: 'ثبت گزارش امروز' });
+    expect(screen.getAllByRole('link').filter(link => link.getAttribute('href') === '/me/report/2026-10-08')).toHaveLength(1);
+    queryClient.setQueryData(['student', 'reporting-status'], { ...status, reminder: null, obligations: [{ ...duty, state: 'on_time', submitted_at: status.server_time }] });
+    expect(await screen.findByRole('link', { name: 'ویرایش گزارش امروز' })).toBeVisible();
+  });
   it('offers a clear current-day action using the server date', async () => {
     mockToday();
     renderStudentApp('/me');
     const action = await screen.findByRole('region', { name: 'گزارش امروز' });
+    expect(action.compareDocumentPosition(screen.getByRole('region', { name: 'گزارش‌هات، قدم‌به‌قدم' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(action).getByRole('link', { name: 'ثبت گزارش امروز' }))
       .toHaveAttribute('href', '/me/report/2026-10-08');
   });
@@ -87,12 +103,13 @@ describe('TodayPage', () => {
 
     const [today, yesterday, third] = rows as [HTMLElement, HTMLElement, HTMLElement];
     expect(within(today).getByText('امروز')).toBeInTheDocument();
+    expect(within(today).getByText('پنجشنبه ۱۶ مهر ۱۴۰۵')).toBeInTheDocument();
     expect(within(today).getByText('ثبت نشده')).toBeInTheDocument();
-    const add = within(today).getByRole('link', { name: 'ثبت گزارش' });
-    expect(add).toHaveAttribute('href', '/me/report/2026-10-08');
-    expect(add).not.toHaveClass('btn-primary');
+    expect(within(today).queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'ثبت گزارش امروز' })).toHaveLength(1);
 
     expect(within(yesterday).getByText('دیروز')).toBeInTheDocument();
+    expect(within(yesterday).getByText('چهارشنبه ۱۵ مهر ۱۴۰۵')).toBeInTheDocument();
     expect(within(yesterday).getByText('ثبت شده')).toBeInTheDocument();
     const edit = within(yesterday).getByRole('link', { name: 'ویرایش گزارش' });
     expect(edit).toHaveAttribute('href', '/me/report/2026-10-07');

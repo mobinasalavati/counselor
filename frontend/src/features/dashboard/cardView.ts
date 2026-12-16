@@ -14,7 +14,8 @@ export type CardView =
       todayPending: boolean;
       firstDayWithoutReport: boolean;
     }
-  | { kind: 'ready_to_close'; endedOn: ISODate };
+  | { kind: 'ready_to_close'; endedOn: ISODate }
+  | { kind: 'ended'; endedOn: ISODate };
 
 export function describeActivePlan(
   p: ActivePlanStatus | null,
@@ -23,6 +24,7 @@ export function describeActivePlan(
   if (p === null) return { kind: 'no_plan' };
   if (p.elapsed_days === 0) return { kind: 'not_started', startsOn: p.start_date };
   if (p.ready_to_close) return { kind: 'ready_to_close', endedOn: p.end_date };
+  if (today > p.end_date) return { kind: 'ended', endedOn: p.end_date };
   return {
     kind: 'running',
     day: p.elapsed_days,

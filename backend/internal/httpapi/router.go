@@ -6,9 +6,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"konkoor/internal/accountability"
 	"konkoor/internal/analytics"
 	"konkoor/internal/auth"
 	"konkoor/internal/insights"
+	"konkoor/internal/motivation"
 	"konkoor/internal/plans"
 	"konkoor/internal/reporting"
 	"konkoor/internal/students"
@@ -16,6 +18,8 @@ import (
 )
 
 type Deps struct {
+	Motivation     *motivation.Service
+	Accountability *accountability.Service
 	Logger         *slog.Logger
 	DB             Pinger
 	TrustedProxies []string            // validated by config.Load; empty = trust no proxy
@@ -34,7 +38,7 @@ type Deps struct {
 
 // NewRouter builds the engine. All API routes live under /api/v1 (spec §3-3).
 func NewRouter(d Deps) *gin.Engine {
-	if d.Auth == nil && (d.Students != nil || d.Plans != nil || d.Reporting != nil || d.Analytics != nil || d.Insights != nil || d.Stats != nil) {
+	if d.Auth == nil && (d.Motivation != nil || d.Accountability != nil || d.Students != nil || d.Plans != nil || d.Reporting != nil || d.Analytics != nil || d.Insights != nil || d.Stats != nil) {
 		// Without Auth, no counselor route is registered at all; fail loudly instead of silently serving nothing.
 		panic("httpapi: workspace, student work, analytics, insights and stats services require Deps.Auth")
 	}

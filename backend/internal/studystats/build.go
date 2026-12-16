@@ -41,9 +41,10 @@ type TaskTarget struct {
 
 // ReportFacts is one daily report of a real plan with its progress rows.
 type ReportFacts struct {
-	Date    time.Time
-	PlanID  int64
-	Entries []EntryFacts
+	UnknownTime bool
+	Date        time.Time
+	PlanID      int64
+	Entries     []EntryFacts
 }
 
 // EntryFacts is one progress row. Amount is set for study tasks, the counts for test tasks; Minutes is nil
@@ -177,11 +178,15 @@ type subjectAcc struct {
 // and amounts still count.
 func BuildStats(scale string, from, to, today time.Time, plans []PlanSpan, reports []ReportFacts) Stats {
 	byDate := map[string][]EntryFacts{} // keyed by YYYY-MM-DD, so the zone of a time.Time never matters
+	unknownDates := map[string]bool{}
 	for _, r := range reports {
 		if r.Date.Before(from) || r.Date.After(to) || r.Date.After(today) {
 			continue
 		}
 		key := r.Date.Format(domain.DateLayout)
+		if r.UnknownTime {
+			unknownDates[key] = true
+		}
 		byDate[key] = append(byDate[key], r.Entries...)
 	}
 
@@ -223,7 +228,7 @@ func BuildStats(scale string, from, to, today time.Time, plans []PlanSpan, repor
 			continue
 		}
 
-		known, minutes := true, 0
+		known, minutes := !unknownDates[day.Date], 0
 		var dc counts
 		for _, e := range entries {
 			if e.Minutes == nil {

@@ -55,7 +55,7 @@ function text(n: number | null | undefined): string {
  * day with no report) starts at `'0'`; a value the entry does not have is `''`, and so is the time of
  * a legacy entry (`minutes: null`), which the student must fill in to save.
  */
-export function initialValues(tasks: StudentPlanTask[], report: Report | undefined): FieldValues {
+export function initialValues(tasks: Pick<StudentPlanTask, 'id'>[], report: Report | undefined): FieldValues {
   const entries = new Map<number, ReportEntry>((report?.entries ?? []).map((e) => [e.task_id, e]));
   const values: FieldValues = {};
   for (const task of tasks) {
@@ -134,7 +134,7 @@ function isZero(raw: string): boolean {
  * task needs its values and its time. `input` is set only when there is no error.
  */
 export function buildReportInput(
-  tasks: StudentPlanTask[],
+  tasks: Pick<StudentPlanTask, 'id' | 'task_type'>[],
   values: FieldValues,
 ): { input?: ReportInput; errors: Record<string, string> } {
   const errors: Record<string, string> = {};

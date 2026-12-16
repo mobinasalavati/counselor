@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"konkoor/internal/accountability"
 	"konkoor/internal/ai"
 	"konkoor/internal/analytics"
 	"konkoor/internal/auth"
@@ -21,6 +22,7 @@ import (
 	"konkoor/internal/database"
 	"konkoor/internal/httpapi"
 	"konkoor/internal/insights"
+	"konkoor/internal/motivation"
 	"konkoor/internal/plans"
 	"konkoor/internal/ratelimit"
 	"konkoor/internal/reporting"
@@ -150,10 +152,12 @@ func buildRouter(logger *slog.Logger, cfg config.Config, pool *pgxpool.Pool, aut
 		planOpts.Notes = insightsSvc // a nil *Service in the interface would not be nil: set it only when enabled
 	}
 	return httpapi.NewRouter(httpapi.Deps{
+		Motivation:     motivation.New(pool, motivation.Options{Location: cfg.Location, CutoffHour: cfg.ReportCutoffHour}),
+		Accountability: accountability.New(pool, accountability.Options{Location: cfg.Location}),
 		Logger:         logger,
 		DB:             pool,
 		Auth:           authSvc,
-		Students:       students.New(pool, authSvc),
+		Students:       students.New(pool, authSvc, students.ClockOptions{Location: cfg.Location}),
 		Plans:          plans.New(pool, planOpts),
 		Reporting:      reporting.New(pool, reporting.Options{Location: cfg.Location, CutoffHour: cfg.ReportCutoffHour}),
 		Analytics:      analytics.New(pool, analytics.Options{Location: cfg.Location, Trend: trend}),

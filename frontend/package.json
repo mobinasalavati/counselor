@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --project tsconfig.build.json && vite build",
     "typecheck": "tsc --noEmit",
     "lint": "biome lint ./src",
     "test": "vitest run",

@@ -1,6 +1,7 @@
 import type { Report, ReportEntry, TaskType, Unit } from '../api/types';
 import { formatCount, formatMinutes, formatNumber } from '../lib/format';
 import { UNIT_LABEL } from '../lib/labels';
+import { StudentReportFeedback } from '../components/ReportFeedback';
 
 export interface ReportReadOnlyTask {
   id: number;
@@ -36,9 +37,10 @@ export function ReportReadOnly({
   const hasNote = report.note !== null && report.note !== '';
   return (
     <div className="card student-report-readonly-card">
+      <StudentReportFeedback planId={report.plan_id} date={report.report_date} feedback={report.feedback} />
       {hasNote ? <p className="report-note">{report.note}</p> : null}
       {report.entries.length === 0 ? (
-        <p className="muted">برای این روز موردی ثبت نشده است.</p>
+        <p className="muted">{report.activity_kind === 'no_study' ? 'این روز مطالعه نداشتم؛ زمان مطالعه: صفر.' : report.activity_kind === 'unassigned' ? 'مطالعه خارج از تسک‌ها؛ زمان مطالعه ثبت نشده است.' : 'برای این روز موردی ثبت نشده است.'}</p>
       ) : (
         <ul className="student-report-readonly">
           {report.entries.map((entry) => {

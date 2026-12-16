@@ -1,10 +1,10 @@
 // Package plans implements study plans, their status lifecycle and their tasks (spec §5, §9, §10).
 // The database guarantees one active and one draft plan per student and no overlap of real plans;
 // this package adds what no constraint can: status/activated_at/completed_at coupling, allowed
-// transitions and "tasks are only edited while the plan is a draft".
+// transitions and report-preserving edits to draft/active plans.
 //
-// Lock order (shared with internal/reporting): student FOR SHARE -> plan (FOR SHARE for task edits and
-// report upserts; FOR UPDATE for approve, cancel, update, delete and complete) -> daily_report row -> task
+// Lock order (shared with internal/reporting): student FOR SHARE -> plan (FOR SHARE for report upserts;
+// FOR UPDATE for task edits, approve, cancel, update, delete and complete) -> obligation/report -> task
 // row -> subject FOR SHARE. Approve with replace_active locks the draft and then the student's active plan,
 // both FOR UPDATE, and completes the active plan (completeLocked) while holding both. Completion writes
 // end_date, planned_end_date and the analysis rows under the plan's FOR UPDATE lock, so it adds no lock of

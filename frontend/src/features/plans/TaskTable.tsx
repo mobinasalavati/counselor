@@ -14,7 +14,7 @@ function groupBySubject(tasks: TaskProgress[]): Array<[string, TaskProgress[]]> 
 }
 
 /**
- * The plan's tasks with the API's live progress, one `<tbody>` per subject. With `editable` (a draft)
+ * The plan's tasks with the API's live progress, one `<tbody>` per subject. With `editable`
  * each row gets inline edit and delete.
  */
 export function TaskTable({

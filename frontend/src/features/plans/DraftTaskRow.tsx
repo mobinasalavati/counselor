@@ -40,7 +40,7 @@ function changedFields(task: TaskProgress, input: TaskInput): Partial<TaskInput>
   return diff;
 }
 
-/** A task of a draft: read-only with «ویرایش» and «حذف», or its inline editor. */
+/** An editable plan task: display with «ویرایش» and «حذف», or its inline editor. */
 export function DraftTaskRow({
   task,
   subjects,
@@ -114,7 +114,7 @@ export function DraftTaskRow({
             }}
             onCancel={closeDelete}
           >
-            <p>«{task.title}» از این پیش‌نویس حذف می‌شود.</p>
+            <p>«{task.title}» از این برنامه حذف می‌شود.</p>
           </ConfirmDialog>
         </>
       }

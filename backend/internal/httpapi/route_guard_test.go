@@ -48,13 +48,23 @@ var requiredRoutes = []string{
 // studentRoutes are the routes a student session is meant to open; every other non-public route is
 // for counselors only.
 var studentRoutes = map[string]bool{
-	"GET /api/v1/s/me":               true,
-	"GET /api/v1/s/me/plan":          true,
-	"GET /api/v1/s/me/reports":       true,
-	"PUT /api/v1/s/me/reports/:date": true,
-	"GET /api/v1/s/me/plans":         true,
-	"GET /api/v1/s/me/plans/:id":     true,
-	"GET /api/v1/s/me/stats":         true,
+	"GET /api/v1/s/me/motivation":                     true,
+	"PUT /api/v1/s/me/motivation/goal":                true,
+	"GET /api/v1/s/me/report-drafts":                  true,
+	"GET /api/v1/s/me/report-drafts/:id/:date":        true,
+	"PUT /api/v1/s/me/report-drafts/:id/:date":        true,
+	"GET /api/v1/s/me/plans/:id/reports/:date/review": true,
+	"GET /api/v1/s/me/plans/:id/explanation":          true,
+	"GET /api/v1/s/me/reporting-status":               true,
+	"GET /api/v1/s/me/report-obligations/:id":         true,
+	"PUT /api/v1/s/me/report-obligations/:id":         true,
+	"GET /api/v1/s/me":                                true,
+	"GET /api/v1/s/me/plan":                           true,
+	"GET /api/v1/s/me/reports":                        true,
+	"PUT /api/v1/s/me/reports/:date":                  true,
+	"GET /api/v1/s/me/plans":                          true,
+	"GET /api/v1/s/me/plans/:id":                      true,
+	"GET /api/v1/s/me/stats":                          true,
 }
 
 func TestEveryNonPublicRouteRejectsAnonymousRequests(t *testing.T) {

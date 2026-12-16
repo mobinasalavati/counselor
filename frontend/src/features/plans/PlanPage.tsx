@@ -14,6 +14,8 @@ import { PlanActions } from './PlanActions';
 import { PlanHeader } from './PlanHeader';
 import { TaskEditor } from './TaskEditor';
 import { TaskTable } from './TaskTable';
+import { StudentReportLinks } from '../progress/StudentReportLinks';
+import { PlanExplanationEditor } from './PlanExplanationEditor';
 
 export function PlanPage() {
   const planId = useIdParam('planId');
@@ -40,7 +42,8 @@ function PlanDetailView({ planId }: { planId: number }) {
           <Link to={`/students/${studentId}`}>{name}</Link>
         </nav>
       )}
-      <h1>برنامه</h1>
+      <h1>{name === undefined ? 'برنامه' : `برنامهٔ ${name}`}</h1>
+      {studentId !== undefined && <StudentReportLinks studentId={studentId} planId={planId} />}
       <RouteNotice />
       <QueryState query={plan}>
         {(detail) => (
@@ -55,7 +58,7 @@ function PlanDetailView({ planId }: { planId: number }) {
 
 function PlanBody({ plan, student }: { plan: PlanDetail; student: StudentDetail }) {
   const archived = student.is_archived;
-  const editable = plan.status === 'draft' && !archived;
+  const editable = (plan.status === 'draft' || plan.status === 'active') && !archived;
   const subjects = useQuery({
     queryKey: qk.subjects(plan.student_id, false),
     queryFn: () => listSubjects(plan.student_id, false),
@@ -67,15 +70,19 @@ function PlanBody({ plan, student }: { plan: PlanDetail; student: StudentDetail 
     <>
       <PlanHeader plan={plan} canEdit={!archived} />
       <PlanActions plan={plan} archivedStudent={archived} />
+      <PlanExplanationEditor planId={plan.id} editable={editable} contentVersion={JSON.stringify([plan.start_date, plan.end_date, plan.tasks])} />
       {plan.status === 'active' && <CopyMessagePanel planId={plan.id} />}
-      <p className="row-actions">
-        <Link to={`/plans/${plan.id}/reports`}>گزارش‌های روزانه</Link>
-        {plan.status === 'completed' && (
+      {plan.status === 'completed' && <p className="row-actions">
           <Link to={`/plans/${plan.id}/analysis`}>تحلیل برنامه</Link>
-        )}
-      </p>
+      </p>}
       <section aria-labelledby="tasks-heading" className="card section">
         <h2 id="tasks-heading">تسک‌ها</h2>
+        {editable && plan.status === 'active' && (
+          <p className="muted">
+            تغییرات ذخیره‌شده در برنامهٔ دانش‌آموز هم نمایش داده می‌شوند. تسک دارای گزارش را
+            می‌توانید از نظر عنوان، هدف و وزن ویرایش کنید؛ حذف یا تغییر درس، نوع و واحد آن ممکن نیست.
+          </p>
+        )}
         <TaskTable
           tasks={plan.tasks}
           editable={editable}

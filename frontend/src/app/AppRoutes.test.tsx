@@ -70,6 +70,14 @@ describe('AppRoutes', () => {
     expect(document.title).toBe('داشبورد | دستیار مشاور کنکور');
   });
 
+  it('localizes the default Counselor placeholder while preserving the real-name slot', async () => {
+    mockApi({ 'GET /auth/me': { json: { ...counselor, name: 'Counselor' } }, ...emptyDashboard });
+    renderApp('/');
+    await screen.findByRole('heading', { name: 'داشبورد' });
+    expect(screen.getByText('مشاور')).toBeInTheDocument();
+    expect(screen.queryByText('Counselor')).not.toBeInTheDocument();
+  });
+
   it.each(['/students/abc', '/plans/0', '/students/01', '/students/1/subjects/x/history'])(
     'renders the not-found page for the bad id in %s',
     async (path) => {
@@ -176,7 +184,7 @@ describe('AppRoutes', () => {
     });
     const { queryClient } = renderApp('/');
     await screen.findByRole('heading', { level: 1, name: 'داشبورد' });
-    await screen.findByText('هنوز دانش‌آموزی ثبت نکرده‌اید');
+    await screen.findByText('دانش‌آموز فعالی ندارید');
 
     await act(async () => {
       await queryClient

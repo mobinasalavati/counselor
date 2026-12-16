@@ -8,6 +8,12 @@ import (
 	"konkoor/internal/studystats"
 )
 
+func TestUnassignedReportHasUnknownTimeInsteadOfZero(t *testing.T) {
+ r:=rep("2026-11-25");r.UnknownTime=true
+ s:=build("day",[]studystats.PlanSpan{fixturePlan},r)
+ if s.RecordedDays!=1 || s.TimedDays!=0 || s.TotalMinutes!=nil || s.Days[0].Minutes!=nil {t.Fatalf("unknown time: %+v",s)}
+}
+
 // The pure fixture: one plan 2026-11-21..2026-12-20, today Wednesday 2026-11-25, a study task (unit page,
 // subject «ریاضی») and a test task (subject «فیزیک»).
 const (

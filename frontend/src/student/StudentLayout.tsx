@@ -4,6 +4,8 @@ import { AppIcon } from '../components/AppIcon';
 import { RouteNotice } from '../components/RouteNotice';
 import { STUDENT_HOME, STUDENT_PLANS, STUDENT_STATS } from './paths';
 import { useStudentSession } from './StudentSession';
+import { ReportDraftProvider } from './ReportDrafts';
+import { ReportingGate } from './ReportingGate';
 
 export function StudentLayout() {
   const { profile, signOut } = useStudentSession();
@@ -39,7 +41,7 @@ export function StudentLayout() {
       </nav>
       <main id="main" tabIndex={-1} className="student-main">
         <RouteNotice showSuccessIcon />
-        <Outlet />
+        <ReportDraftProvider><ReportingGate><Outlet /></ReportingGate></ReportDraftProvider>
         <footer className="student-footer"><AppIcon name="leaf" /> قدم‌های کوچک هم بخشی از مسیرند.</footer>
       </main>
     </div>

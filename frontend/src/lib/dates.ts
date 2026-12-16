@@ -31,6 +31,20 @@ export function tehranToday(now: Date = new Date()): string {
   return `${(parts.year ?? '').padStart(4, '0')}-${(parts.month ?? '').padStart(2, '0')}-${(parts.day ?? '').padStart(2, '0')}`;
 }
 
+/** Next local date transition, based on the server instant rather than the device clock. */
+export function nextTehranMidnight(serverTime: string): number {
+  const start = Date.parse(serverTime);
+  if (!Number.isFinite(start)) return Number.NaN;
+  const day = tehranToday(new Date(start));
+  let low = start, high = start + 36 * 3_600_000;
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
+    if (tehranToday(new Date(middle)) === day) low = middle;
+    else high = middle;
+  }
+  return high;
+}
+
 export function addDays(iso: string, n: number): string {
   return toIso(parseIso(iso) + n * DAY_MS);
 }

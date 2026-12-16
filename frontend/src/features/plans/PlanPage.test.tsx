@@ -29,7 +29,9 @@ function optionTexts(select: HTMLElement): string[] {
 
 /** The table row whose inline editor is open. */
 function editRow(): HTMLElement {
-  return screen.getByRole('button', { name: /^ذخیره/ }).closest('tr') as HTMLElement;
+  return within(screen.getByRole('table', { name: 'تسک‌های برنامه' }))
+    .getByRole('button', { name: /^ذخیره/ })
+    .closest('tr') as HTMLElement;
 }
 
 describe('PlanPage', () => {
@@ -226,7 +228,7 @@ describe('PlanPage', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('shows an active plan without the editor and with the live columns from the API', async () => {
+  it('shows an active plan with editing controls and the live columns from the API', async () => {
     setupPlanPage({
       plan: {
         status: 'active',
@@ -262,24 +264,55 @@ describe('PlanPage', () => {
         ],
       },
     });
-    const study = (await screen.findByText('حل تمرین مشتق')).closest('tr') as HTMLElement;
+    const study = (await screen.findByRole('rowheader', { name: 'حل تمرین مشتق' })).closest('tr') as HTMLElement;
     expect(screen.getByRole('table')).toHaveAccessibleName('تسک‌های برنامه');
     expect(within(study).getByText('۶۰٪')).toBeInTheDocument();
     expect(within(study).getByText('۲۴ صفحه')).toBeInTheDocument();
     expect(within(study).getByText('۴۰ صفحه')).toBeInTheDocument();
     expect(within(study).getByLabelText('تستی زده نشده')).toHaveTextContent('—');
 
-    const zero = screen.getByText('تست حرکت').closest('tr') as HTMLElement;
+    const zero = screen.getByRole('rowheader', { name: 'تست حرکت' }).closest('tr') as HTMLElement;
     expect(within(zero).getByText('۰٪')).not.toHaveClass('num-negative');
     expect(within(zero).queryByLabelText('تستی زده نشده')).not.toBeInTheDocument();
 
-    const negative = screen.getByText('تست نیرو').closest('tr') as HTMLElement;
+    const negative = screen.getByRole('rowheader', { name: 'تست نیرو' }).closest('tr') as HTMLElement;
     expect(within(negative).getByText('−۲۰٪')).toHaveClass('num-negative');
 
-    expect(screen.queryByRole('heading', { name: 'افزودن تسک' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^ویرایش حل/ })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'افزودن تسک' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^ویرایش حل/ })).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'منبع' })).not.toBeInTheDocument();
     expect(screen.getByText('فعال')).toBeInTheDocument();
+  });
+
+  it('saves an active task edit and retains its live progress', async () => {
+    const task = { ...MATH_TASK, done_so_far: 10, progress_pct: 25 };
+    const { api, state, user } = setupPlanPage(
+      { plan: { status: 'active', tasks: [task] } },
+      { 'PATCH /tasks/11': ({ body }) => {
+        state.plan = { ...state.plan, tasks: [{ ...task, ...(body as object), progress_pct: 50 }] };
+        return { json: state.plan.tasks[0] };
+      } },
+    );
+    await user.click(await screen.findByRole('button', { name: 'ویرایش حل تمرین مشتق' }));
+    const target = within(editRow()).getByLabelText('هدف');
+    await user.clear(target);
+    await user.type(target, '20');
+    await user.click(within(editRow()).getByRole('button', { name: /^ذخیره/ }));
+    const row = (await screen.findByRole('button', { name: 'ویرایش حل تمرین مشتق' })).closest('tr') as HTMLElement;
+    expect(within(row).getByText('۱۰ صفحه')).toBeInTheDocument();
+    expect(within(row).getByText('۵۰٪')).toBeInTheDocument();
+    expect(writes(api)[0]?.body).toEqual({ target_value: 20 });
+    expect(screen.getByText('فعال')).toBeInTheDocument();
+  });
+
+  it.each(['completed', 'cancelled', 'archived'] as const)('keeps task editing hidden for %s', async (state) => {
+    setupPlanPage({
+      plan: { status: state === 'archived' ? 'active' : state, tasks: [MATH_TASK] },
+      student: { is_archived: state === 'archived' },
+    });
+    await screen.findByText('حل تمرین مشتق');
+    expect(screen.queryByRole('button', { name: 'ویرایش حل تمرین مشتق' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'افزودن تسک' })).not.toBeInTheDocument();
   });
 
   it('offers the copy message panel for an active plan only, without asking the server on open', async () => {
@@ -298,9 +331,9 @@ describe('PlanPage', () => {
     setupPlanPage({
       plan: { status: 'active', tasks: [MATH_TASK, { ...MATH_TASK, id: 14, title: 'مرور', source: 'ai' }] },
     });
-    await screen.findByText('مرور');
+    await screen.findByRole('rowheader', { name: 'مرور' });
     expect(screen.getByRole('columnheader', { name: 'منبع' })).toBeInTheDocument();
-    const row = screen.getByText('مرور').closest('tr') as HTMLElement;
+    const row = screen.getByRole('rowheader', { name: 'مرور' }).closest('tr') as HTMLElement;
     expect(within(row).getByText('هوش مصنوعی')).toBeInTheDocument();
   });
 
@@ -332,7 +365,8 @@ describe('PlanPage', () => {
     );
     await user.click(await screen.findByRole('button', { name: 'ویرایش تاریخ‌ها' }));
     const endGroup = screen.getByRole('group', { name: 'تاریخ پایان' });
-    await user.selectOptions(within(endGroup).getByLabelText('روز'), '۲۰');
+    await user.click(within(endGroup).getByRole('button', { name: 'تاریخ پایان' }));
+    await user.click(screen.getByRole('button', { name: 'دوشنبه ۲۰ مهر ۱۴۰۵' }));
     await user.click(screen.getByRole('button', { name: 'ذخیرهٔ تاریخ‌ها' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'با این تغییر، گزارش‌های ثبت‌شده بیرون از بازهٔ برنامه می‌افتند.',
@@ -346,7 +380,7 @@ describe('PlanPage', () => {
       },
     ]);
     // The form stays open with the chosen dates.
-    expect(within(endGroup).getByLabelText('روز')).toHaveDisplayValue('۲۰');
+    expect(within(endGroup).getByRole('button', { name: 'تاریخ پایان' })).toHaveTextContent('۲۰ مهر ۱۴۰۵');
   });
 
   it('saves new dates and closes the form', async () => {
@@ -361,7 +395,8 @@ describe('PlanPage', () => {
     );
     await user.click(await screen.findByRole('button', { name: 'ویرایش تاریخ‌ها' }));
     const endGroup = screen.getByRole('group', { name: 'تاریخ پایان' });
-    await user.selectOptions(within(endGroup).getByLabelText('روز'), '۲۰');
+    await user.click(within(endGroup).getByRole('button', { name: 'تاریخ پایان' }));
+    await user.click(screen.getByRole('button', { name: 'دوشنبه ۲۰ مهر ۱۴۰۵' }));
     await user.click(screen.getByRole('button', { name: 'ذخیرهٔ تاریخ‌ها' }));
     expect(await screen.findByRole('button', { name: 'ویرایش تاریخ‌ها' })).toBeInTheDocument();
     expect(screen.getByText('۲۰ مهر ۱۴۰۵')).toBeInTheDocument();

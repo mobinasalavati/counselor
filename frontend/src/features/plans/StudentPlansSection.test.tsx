@@ -127,8 +127,9 @@ describe('StudentPlansSection', () => {
     const { user } = setup({ plans: [] });
     const form = await openForm(user);
     const endGroup = within(form).getByRole('group', { name: 'تاریخ پایان' });
-    await user.selectOptions(within(endGroup).getByLabelText('ماه'), '');
-    expect(form).not.toHaveTextContent('۱۴ روز');
+    await user.click(within(endGroup).getByRole('button', { name: 'تاریخ پایان' }));
+    await user.click(screen.getByRole('button', { name: 'امروز' }));
+    expect(form).toHaveTextContent('۱ روز');
   });
 
   it('shows a 409 draft_plan_exists message', async () => {
@@ -157,16 +158,17 @@ describe('StudentPlansSection', () => {
     const message = await within(form).findByText('طول برنامه حداکثر ۳۶۶ روز است');
     const endGroup = within(form).getByRole('group', { name: 'تاریخ پایان' });
     expect(endGroup).toContainElement(message);
-    expect(within(endGroup).getByLabelText('روز')).toHaveAttribute('aria-invalid', 'true');
+    expect(within(endGroup).getByRole('button', { name: 'تاریخ پایان' })).toHaveAttribute('aria-invalid', 'true');
     const startGroup = within(form).getByRole('group', { name: 'تاریخ شروع' });
-    expect(within(startGroup).getByLabelText('روز')).toHaveAttribute('aria-invalid', 'false');
+    expect(within(startGroup).getByRole('button', { name: 'تاریخ شروع' })).toHaveAttribute('aria-invalid', 'false');
   });
 
   it('asks for both dates before sending', async () => {
     const { api, user } = setup({ plans: [] });
     const form = await openForm(user);
     const endGroup = within(form).getByRole('group', { name: 'تاریخ پایان' });
-    await user.selectOptions(within(endGroup).getByLabelText('روز'), '');
+    await user.click(within(endGroup).getByRole('button', { name: 'تاریخ پایان' }));
+    await user.click(screen.getByRole('button', { name: 'پاک کردن تاریخ' }));
     await user.click(within(form).getByRole('button', { name: 'ساخت برنامه' }));
     expect(within(endGroup).getByText('این فیلد الزامی است')).toBeInTheDocument();
     expect(writes(api)).toHaveLength(0);

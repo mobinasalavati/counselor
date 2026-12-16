@@ -3,6 +3,7 @@ package analytics
 import (
 	"context"
 	"fmt"
+	"github.com/jackc/pgx/v5/pgtype"
 	"time"
 
 	"konkoor/internal/domain"
@@ -32,14 +33,16 @@ type ActivePlanStatus struct {
 
 // DashboardCard is one student of the dashboard. DaysToExam is negative once the exam date has passed.
 type DashboardCard struct {
-	StudentID  int64             `json:"student_id"`
-	Name       string            `json:"name"`
-	Track      string            `json:"track"`
-	Grade      string            `json:"grade"`
-	TargetRank *int32            `json:"target_rank"`
-	ExamDate   *string           `json:"exam_date"`
-	DaysToExam *int              `json:"days_to_exam"`
-	ActivePlan *ActivePlanStatus `json:"active_plan"`
+	OverdueReports   int64             `json:"overdue_reports"`
+	UnsettledReports int64             `json:"unsettled_reports"`
+	StudentID        int64             `json:"student_id"`
+	Name             string            `json:"name"`
+	Track            string            `json:"track"`
+	Grade            string            `json:"grade"`
+	TargetRank       *int32            `json:"target_rank"`
+	ExamDate         *string           `json:"exam_date"`
+	DaysToExam       *int              `json:"days_to_exam"`
+	ActivePlan       *ActivePlanStatus `json:"active_plan"`
 }
 
 // Dashboard is the counselor's overview: one card per non-archived student, by name then id.
@@ -84,8 +87,17 @@ func (s *Service) Dashboard(ctx context.Context, counselorID int64) (Dashboard, 
 	}
 
 	out := Dashboard{Today: today.Format(domain.DateLayout), Students: make([]DashboardCard, 0, len(rows))}
+	duties, err := s.q.CountCounselorObligations(ctx, store.CountCounselorObligationsParams{CounselorID: counselorID, Today: domain.PgDate(today), AtTime: pgtype.Timestamptz{Time: s.now(), Valid: true}})
+	if err != nil {
+		return Dashboard{}, err
+	}
+	byStudent := map[int64]store.CountCounselorObligationsRow{}
+	for _, d := range duties {
+		byStudent[d.StudentID] = d
+	}
 	for _, r := range rows {
 		card := DashboardCard{
+			OverdueReports: byStudent[r.StudentID].Overdue, UnsettledReports: byStudent[r.StudentID].Unsettled,
 			StudentID: r.StudentID,
 			Name:      r.Name,
 			Track:     r.Track,
@@ -107,6 +119,9 @@ func (s *Service) Dashboard(ctx context.Context, counselorID int64) (Dashboard, 
 			}
 			card.ActivePlan = activePlanStatus(r.PlanID.Int64, r.StartDate.Time, r.EndDate.Time, today,
 				facts[r.PlanID.Int64], reported[r.PlanID.Int64], last)
+			if card.UnsettledReports > 0 {
+				card.ActivePlan.ReadyToClose = false
+			}
 		}
 		out.Students = append(out.Students, card)
 	}

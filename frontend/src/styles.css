@@ -286,7 +286,7 @@ main:focus {
 }
 
 .field [aria-invalid='true'],
-.date-field select[aria-invalid='true'] {
+.date-field-trigger[aria-invalid='true'] {
   border-color: var(--danger-ink);
 }
 
@@ -305,6 +305,7 @@ main:focus {
 }
 
 .date-field {
+  position: relative;
   margin: 0;
   padding: 0;
   border: 0;
@@ -317,14 +318,17 @@ main:focus {
   font-weight: 700;
 }
 
-.date-field-parts {
+.date-field-trigger {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+  background: var(--surface);
 }
 
-.date-field select {
+.date-calendar select {
   font: inherit;
   color: inherit;
   padding-block: 0.5rem;
@@ -334,10 +338,88 @@ main:focus {
   background: var(--surface);
 }
 
-.date-field .field label {
-  font-weight: 400;
-  font-size: 0.875rem;
+.date-calendar {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  z-index: 10;
+  inline-size: min(21rem, 100%);
+  padding: 0.65rem;
+  margin-block-start: 0.35rem;
+  border: 1px solid var(--ink-muted);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 8px 24px #0002;
+}
+
+.date-calendar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+}
+
+.date-calendar-header select {
+  min-inline-size: 0;
+  padding-inline: 0.25rem;
+}
+
+.date-calendar-grid {
+  inline-size: 100%;
+  table-layout: fixed;
+  border-spacing: 0;
+  margin-block: 0.5rem;
+  text-align: center;
+}
+
+.date-calendar-grid th {
+  padding-block: 0.4rem;
   color: var(--ink-muted);
+}
+
+.date-calendar-grid td {
+  padding: 0.1rem;
+}
+
+.date-calendar-day {
+  inline-size: 100%;
+  min-block-size: 2.5rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.date-calendar-day:hover {
+  background: var(--green);
+  color: var(--green-ink);
+}
+
+.date-calendar-day[aria-current='date'] {
+  border-color: var(--ink-muted);
+}
+
+.date-calendar-day[aria-pressed='true'] {
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+
+.date-calendar-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem;
+  border-block-start: 1px solid var(--ink-muted);
+  padding-block-start: 0.5rem;
+}
+
+.date-calendar-footer .btn {
+  padding-inline: 0.4rem;
+  font-size: 0.875rem;
 }
 
 .modal-backdrop {
@@ -712,6 +794,10 @@ a.btn {
   gap: var(--gap);
 }
 
+.date-range .date-field {
+  flex: 1 1 16rem;
+}
+
 .date-range-length {
   margin: 0;
   font-weight: 700;
@@ -724,6 +810,10 @@ a.btn {
 .plan-new,
 .plan-dates {
   margin-block: var(--gap);
+}
+
+.task-table {
+  position: relative;
 }
 
 .task-table tbody.task-group + tbody.task-group {
@@ -1293,4 +1383,107 @@ a.btn {
     inline-size: auto;
     align-self: flex-start;
   }
+}
+/* Nightly reporting controls share the existing RTL form and card layout. */
+.reporting-policy-form, .reporting-waiver { display: grid; gap: 1rem; margin-block: 1rem; }
+.reporting-policy-form input[type="time"] { max-width: 12rem; }
+.report-obligation-list { display: flex; flex-wrap: wrap; gap: .75rem; padding: 0; margin-block: 1rem; list-style: none; }
+.report-obligation-list li { flex: 1 1 15rem; padding: .75rem; border: 1px solid var(--line, #ddd); border-radius: .75rem; }
+.nightly-report { margin-block: 1rem; }
+.student-report-actions { margin-block: 1rem 1.5rem; display: flex; flex-wrap: wrap; gap: .75rem; }
+.student-report-actions .btn { white-space: normal; text-align: center; }
+.student-workspace-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
+.student-workspace-header h1 { margin-block-end: .4rem; }
+.student-workspace-nav { display: flex; gap: .5rem; overflow-x: auto; padding-block: .6rem; margin-block: 1rem 1.5rem; border-block-end: 1px solid #d8e2ef; }
+.student-workspace-nav a { white-space: nowrap; padding: .7rem 1rem; border-radius: .8rem; text-decoration: none; }
+.student-workspace-nav a[aria-current="page"] { background: #e8f0fb; color: #24476b; font-weight: 700; }
+.student-workspace-panel[hidden] { display: none !important; }
+.student-management { position: relative; max-width: 25rem; }
+.student-management summary { cursor: pointer; padding: .65rem; }
+.student-overview-metrics, .cohort-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 1rem; margin-block: 1rem; }
+.cohort-summary dl { margin: 0; padding: 1rem; }
+.student-overview-metrics dd, .cohort-summary dd { margin: .65rem 0; font-size: 1.25rem; font-weight: 700; }
+.cohort-summary small { color: var(--ink-muted, #63748b); }
+.cohort-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 1rem; margin-block: 1rem; }
+.cohort-controls .field { min-width: 0; }
+.student-report-state { font-weight: 700; }
+.dashboard-summary-item { display: block; padding: 1rem; color: inherit; text-decoration: none; }
+.dashboard-summary-item dl { margin: 0; }
+.dashboard-summary-item:hover { border-color: var(--primary); }
+.dashboard-summary-item:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+.student-followup-actions > * { display: block; margin-block: .3rem; }
+.report-receipt-summary, .report-feedback, .draft-status { padding: .8rem; margin-block: .8rem; border-inline-start: 3px solid var(--primary); border-radius: .6rem; background: var(--surface, #f5f8fc); overflow-wrap: anywhere; }
+.report-feedback .muted, .draft-status .muted { font-size: .85rem; }
+.draft-preview { padding: .5rem; max-height: 22rem; overflow: auto; }
+.motivation-panel progress { inline-size: 100%; max-inline-size: 30rem; height: .8rem; accent-color: var(--primary); }
+.motivation-badges { display: flex; flex-wrap: wrap; gap: .5rem; padding: 0; list-style: none; }
+.motivation-success { color: #236843; font-weight: 700; }
+.counselor-report-review { margin-block: .8rem; border-block-start: 1px solid var(--border); padding-block-start: .6rem; }
+.motivation-panel { line-height: 1.9; }
+.motivation-panel .motivation-intro { margin-block-end: 1.4rem; }
+.motivation-goal { padding: 1rem 1.2rem; border-radius: 1rem; background: #f0f5fb; }
+.motivation-panel h3 { margin-block: 0 .6rem; font-size: 1rem; }
+.motivation-goal p { margin-block: .5rem; }
+.motivation-goal-count { font-size: 1.15rem; font-weight: 700; }
+.motivation-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .75rem; margin-block: 1.2rem; }
+.motivation-stats dl { margin: 0; padding: .9rem; border: 1px solid var(--border); border-radius: .8rem; }
+.motivation-stats dt { color: var(--ink-muted, #63748b); font-size: .9rem; }
+.motivation-stats dd { margin: .4rem 0 0; font-size: 1.35rem; font-weight: 700; }
+.motivation-week-summary { margin-block: 1.3rem; }
+.motivation-week-summary p { margin-block: .6rem; }
+.motivation-goal-form { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; margin-block: 1.2rem; }
+.motivation-goal-form .field { flex: 1 1 14rem; min-width: 0; }
+.motivation-help { margin-block-start: 1rem; font-size: .9rem; color: var(--ink-muted, #63748b); }
+.motivation-help summary { cursor: pointer; padding-block: .5rem; }
+
+.step-guide { border-inline-start: 4px solid var(--primary); background: #f7faff; }
+.guide-steps { display: flex; flex-wrap: wrap; gap: .5rem 1rem; padding-inline-start: 1.4rem; margin-block: .8rem; font-size: .85rem; }
+.guide-steps li { padding: .3rem; color: var(--ink-muted); }
+.guide-steps [aria-current="step"] { color: var(--primary); font-weight: 700; text-decoration: underline; text-underline-offset: .4rem; }
+.guide-step-done { color: #236843; }
+.guide-copy { padding: .5rem 0; line-height: 1.9; }
+.guide-copy h3 { margin-block: .3rem; }
+.guide-controls { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .75rem; margin-block-start: 1rem; }
+.guide-replay { margin-block: .75rem; }
+.guide-replay .btn { font-size: .85rem; }
+.motivation-panel .motivation-goal { padding: .5rem 1rem; }
+.motivation-panel .motivation-goal-count { font-size: 1rem; }
+.motivation-details > summary, .week-legend > summary { cursor: pointer; padding-block: .6rem; color: var(--link); }
+.reporting-week { margin-block: 1rem .25rem; }
+.reporting-week-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .3rem; padding: 0; list-style: none; }
+.week-day { display: flex; flex-direction: column; align-items: center; gap: .25rem; padding: .5rem .1rem; border: 1px solid var(--border); border-radius: .6rem; background: #fff; }
+.week-day[aria-current="date"] { outline: 2px solid var(--primary); outline-offset: 1px; }
+.week-weekday { font-size: clamp(.55rem, 2.2vw, .75rem); white-space: nowrap; }
+.week-state-glyph { font-size: 1rem; line-height: 1.4; }
+.week-day-on_time, .week-day-recorded { background: #edf8f1; color: #235d3b; }
+.week-day-late, .week-day-pending { background: #fff7df; color: #715013; }
+.week-day-overdue { background: #fff0ec; color: #a43828; }
+.week-day-waived, .week-day-cancelled, .week-day-no_plan { background: #edf1f6; }
+.week-day-future { border-style: dashed; color: var(--ink-muted); }
+.week-legend { font-size: .8rem; }
+.week-legend ul { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; padding-inline-start: 1.1rem; }
+.today-action { margin-block: 1rem; }
+.today-action h2 { margin: 0; font-size: 1.2rem; }
+.today-deadline { font-weight: 700; }
+.latest-report-feedback h2 { font-size: 1rem; }
+.counselor-spotlight-root { position: fixed; inset: 0; z-index: 1000; pointer-events: none; }
+.spotlight-shade { position: fixed; background: rgb(16 28 44 / 48%); pointer-events: auto; }
+.spotlight-ring { position: fixed; outline: 3px solid #f7c66a; outline-offset: 3px; border-radius: .5rem; pointer-events: none; }
+.spotlight-panel { position: fixed; background: #fff; color: var(--ink); border: 1px solid var(--border); border-radius: 1rem; padding: 1rem; box-shadow: 0 12px 40px rgb(0 0 0 / 22%); pointer-events: auto; overflow: auto; overscroll-behavior: contain; line-height: 1.9; }
+.spotlight-panel h2 { font-size: 1.1rem; margin-block: .4rem; }
+.spotlight-panel p { margin-block: .3rem .8rem; }
+.spotlight-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.spotlight-controls .btn { padding: .5rem .7rem; font-size: .8rem; }
+.spotlight-pointer { position: fixed; inline-size: 12px; block-size: 12px; background: #fff; transform: rotate(45deg); pointer-events: none; }
+.study-artwork-counselor, .study-artwork-student, .study-artwork-report, .study-artwork-progress { border-radius: 1rem; }
+.counselor-login-aside > .login-workspace-art { inline-size: 100%; block-size: 15rem; object-fit: cover; border-radius: 0; }
+.stats-artwork-intro { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-block-end: 1rem; }
+.stats-artwork-intro > div { min-inline-size: 0; }
+.stats-artwork-intro .study-artwork { inline-size: 9rem; flex: 0 0 auto; }
+@media (max-width: 30rem) {
+  .stats-artwork-intro .study-artwork { inline-size: 4.5rem; }
+  .stats-artwork-intro h1 { font-size: 1.4rem; }
+  .stats-artwork-intro .muted { font-size: .85rem; }
+  .layout .counselor-welcome-art { display: block; padding: 0; transform: none; max-block-size: 6rem; overflow: hidden; }
+  .layout .counselor-welcome-art .study-artwork { inline-size: 100%; block-size: 6rem; object-fit: cover; object-position: center 55%; }
 }

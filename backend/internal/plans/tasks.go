@@ -222,35 +222,45 @@ func loadSubjects(ctx context.Context, q *store.Queries, counselorID, studentID 
 	return known, nil
 }
 
-// lockDraftPlan locks the plan FOR SHARE (before looking at its status) and requires it to be a draft.
-// Approve counts the plan's tasks under FOR UPDATE on the same row; FOR SHARE conflicts with that lock,
-// so a task mutation either commits before the approval's count or sees the approved plan and is refused.
-// TestTaskMutations_WaitForAnApprovalLockAndThenSeeTheNewStatus pins the ordering.
-func lockDraftPlan(ctx context.Context, q *store.Queries, counselorID, planID int64) (store.StudyPlan, error) {
-	p, err := q.LockPlanShareForCounselor(ctx, store.LockPlanShareForCounselorParams{ID: planID, CounselorID: counselorID})
-	return requireDraft(p, err)
+// Task edits hold the plan FOR UPDATE before inspecting its status or reports. This serializes them
+// with lifecycle changes, other task edits and report writes, which hold the same plan FOR SHARE.
+func lockEditablePlan(ctx context.Context, q *store.Queries, counselorID, planID int64) (store.StudyPlan, error) {
+	p, err := lockPlan(ctx, q, counselorID, planID)
+	return requireEditablePlan(ctx, q, counselorID, p, err)
 }
 
-// lockDraftPlanOfTask is lockDraftPlan for a plan reached through one of its tasks.
-func lockDraftPlanOfTask(ctx context.Context, q *store.Queries, counselorID, taskID int64) (store.StudyPlan, error) {
-	p, err := q.LockTaskPlanShareForCounselor(ctx, store.LockTaskPlanShareForCounselorParams{TaskID: taskID, CounselorID: counselorID})
-	return requireDraft(p, err)
+func lockEditablePlanOfTask(ctx context.Context, q *store.Queries, counselorID, taskID int64) (store.StudyPlan, error) {
+	p, err := q.GetTaskPlanForCounselor(ctx, store.GetTaskPlanForCounselorParams{TaskID: taskID, CounselorID: counselorID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return store.StudyPlan{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return store.StudyPlan{}, err
+	}
+	return lockEditablePlan(ctx, q, counselorID, p.ID)
 }
 
-func requireDraft(p store.StudyPlan, err error) (store.StudyPlan, error) {
+func requireEditablePlan(ctx context.Context, q *store.Queries, counselorID int64, p store.StudyPlan, err error) (store.StudyPlan, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return store.StudyPlan{}, domain.ErrNotFound
 	}
 	if err != nil {
 		return store.StudyPlan{}, fmt.Errorf("lock plan: %w", err)
 	}
-	if p.Status != StatusDraft {
-		return store.StudyPlan{}, ErrPlanNotDraft.With(map[string]any{"status": p.Status})
+	if p.Status != StatusDraft && p.Status != StatusActive {
+		return store.StudyPlan{}, ErrPlanNotEditable.With(map[string]any{"status": p.Status})
+	}
+	archived, err := q.GetOwnedStudentState(ctx, store.GetOwnedStudentStateParams{ID: p.StudentID, CounselorID: counselorID})
+	if err != nil {
+		return store.StudyPlan{}, fmt.Errorf("get student state: %w", err)
+	}
+	if archived {
+		return store.StudyPlan{}, domain.ErrStudentArchived
 	}
 	return p, nil
 }
 
-// CreateTasks inserts the whole batch into a draft plan in one transaction (spec section 9 step 2).
+// CreateTasks inserts the whole batch into a draft or active plan in one transaction.
 func (s *Service) CreateTasks(ctx context.Context, counselorID, planID int64, in []TaskInput) ([]Task, error) {
 	if len(in) == 0 {
 		return nil, &domain.ValidationError{Fields: map[string]string{"body": "empty"}}
@@ -275,7 +285,7 @@ func (s *Service) CreateTasks(ctx context.Context, counselorID, planID int64, in
 
 	out := make([]Task, 0, len(in))
 	err := txn.Run(ctx, s.pool, func(q *store.Queries) error {
-		p, err := lockDraftPlan(ctx, q, counselorID, planID)
+		p, err := lockEditablePlan(ctx, q, counselorID, planID)
 		if err != nil {
 			return err
 		}
@@ -320,7 +330,8 @@ func (s *Service) CreateTasks(ctx context.Context, counselorID, planID int64, in
 	return out, nil
 }
 
-// UpdateTask changes some fields of a task of a draft plan; the merged result is validated as a whole.
+// UpdateTask edits a draft or active task. Reported tasks retain their subject, type and unit so that
+// existing progress remains meaningful; their title, target and weight may still change.
 func (s *Service) UpdateTask(ctx context.Context, counselorID, taskID int64, in TaskUpdate) (Task, error) {
 	if in.empty() {
 		return Task{}, &domain.ValidationError{Fields: map[string]string{"body": "no_fields"}}
@@ -332,7 +343,7 @@ func (s *Service) UpdateTask(ctx context.Context, counselorID, taskID int64, in 
 	}
 	var out Task
 	err := txn.Run(ctx, s.pool, func(q *store.Queries) error {
-		p, err := lockDraftPlanOfTask(ctx, q, counselorID, taskID)
+		p, err := lockEditablePlanOfTask(ctx, q, counselorID, taskID)
 		if err != nil {
 			return err
 		}
@@ -359,6 +370,15 @@ func (s *Service) UpdateTask(ctx context.Context, counselorID, taskID int64, in 
 		}
 		if err := fe.Err(); err != nil {
 			return err
+		}
+		if c.subjectID != cur.SubjectID || c.taskType != cur.TaskType || c.unit != cur.Unit {
+			hasReports, err := q.TaskHasReports(ctx, store.TaskHasReportsParams{TaskID: taskID, PlanID: p.ID})
+			if err != nil {
+				return fmt.Errorf("check task reports: %w", err)
+			}
+			if hasReports {
+				return ErrTaskHasReports
+			}
 		}
 		n, err := q.UpdateTaskFields(ctx, store.UpdateTaskFieldsParams{
 			SubjectID: c.subjectID, Title: c.title, TaskType: c.taskType, TargetValue: c.target, Unit: c.unit, Weight: c.weight,
@@ -387,12 +407,28 @@ func (s *Service) UpdateTask(ctx context.Context, counselorID, taskID int64, in 
 	return out, nil
 }
 
-// DeleteTask removes a task of a draft plan.
+// DeleteTask removes an unreported task, keeping at least one task on an active plan.
 func (s *Service) DeleteTask(ctx context.Context, counselorID, taskID int64) error {
 	return txn.Run(ctx, s.pool, func(q *store.Queries) error {
-		p, err := lockDraftPlanOfTask(ctx, q, counselorID, taskID)
+		p, err := lockEditablePlanOfTask(ctx, q, counselorID, taskID)
 		if err != nil {
 			return err
+		}
+		hasReports, err := q.TaskHasReports(ctx, store.TaskHasReportsParams{TaskID: taskID, PlanID: p.ID})
+		if err != nil {
+			return fmt.Errorf("check task reports: %w", err)
+		}
+		if hasReports {
+			return ErrTaskHasReports
+		}
+		if p.Status == StatusActive {
+			count, err := q.CountTasksForPlan(ctx, store.CountTasksForPlanParams{PlanID: p.ID, CounselorID: counselorID})
+			if err != nil {
+				return fmt.Errorf("count plan tasks: %w", err)
+			}
+			if count <= 1 {
+				return ErrLastActiveTask
+			}
 		}
 		n, err := q.DeleteTaskInPlan(ctx, store.DeleteTaskInPlanParams{ID: taskID, PlanID: p.ID, CounselorID: counselorID})
 		if err != nil {

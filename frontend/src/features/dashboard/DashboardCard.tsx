@@ -103,7 +103,7 @@ export function DashboardCard({
       <div className="dash-no-plan">
         <span className="dash-no-plan-icon"><AppIcon name="book" /></span>
         <p className="muted">برنامهٔ فعالی ندارد</p>
-        <Link className="btn btn-quiet" to={`/students/${card.student_id}`}>ساخت برنامه<AppIcon name="arrow" /></Link>
+        <Link className="btn btn-quiet" to={`/students/${card.student_id}/plans`}>ساخت برنامه<AppIcon name="arrow" /></Link>
       </div>
     );
   } else if (view.kind === 'not_started') {
@@ -120,6 +120,8 @@ export function DashboardCard({
         </p>
       </>
     );
+  } else if (view.kind === 'ended') {
+    body = <><p className="badge">بازهٔ برنامه تمام شده؛ منتظر تعیین تکلیف گزارش‌ها</p><p className="muted">پایان برنامه: <JalaliDate iso={view.endedOn} /></p><Link className="btn btn-quiet" to={`/students/${card.student_id}/reports?settings=1`}>تعیین تکلیف گزارش‌ها</Link></>;
   } else if (view.kind === 'ready_to_close') {
     body = (
       <>
@@ -158,6 +160,8 @@ export function DashboardCard({
           {pinLocked ? <span className="badge badge-locked">PIN قفل است</span> : null}
         </p>
       )}
+      {(card.overdue_reports ?? 0) > 0 && <p className="alert">{formatCount(card.overdue_reports ?? 0)} گزارش معوق · <Link to={`/students/${card.student_id}/reports?settings=1`}>پیگیری گزارش‌ها</Link></p>}
+      {(card.unsettled_reports ?? 0) > 0 && plan !== null && today > plan.end_date && <p className="muted">پیش از بستن برنامه، گزارش‌های منتظر را تعیین تکلیف کنید.</p>}
       {body}
     </li>
   );

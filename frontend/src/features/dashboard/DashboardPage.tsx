@@ -1,15 +1,19 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router';
+import { useEffect } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import { getDashboard } from '../../api/analytics';
 import { qk } from '../../api/queryKeys';
 import { listStudents } from '../../api/students';
-import type { StudentListItem } from '../../api/types';
+import type { Dashboard, StudentListItem } from '../../api/types';
 import { useDocumentTitle } from '../../app/useDocumentTitle';
 import { JalaliDate } from '../../components/JalaliDate';
 import { QueryState } from '../../components/QueryState';
 import { AppIcon } from '../../components/AppIcon';
 import { StudyArtwork } from '../../components/StudyArtwork';
 import { DashboardCard } from './DashboardCard';
+import { DashboardSummary } from './DashboardSummary';
+import { CounselorSpotlight } from '../../components/CounselorSpotlight';
+import { dashboardEntries, type CohortEntry } from '../students/cohort';
 
 /** Ids of students whose PIN is locked right now (`Date.now()`, never a calendar-date parse). */
 function lockedStudentIds(students: StudentListItem[] | undefined): Set<number> {
@@ -25,6 +29,11 @@ function lockedStudentIds(students: StudentListItem[] | undefined): Set<number> 
 
 export function DashboardPage() {
   useDocumentTitle('داشبورد');
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    if (!['q', 'track', 'status', 'sort'].some(key => params.has(key))) return;
+    setParams(old => { const next = new URLSearchParams(old); for (const key of ['q', 'track', 'status', 'sort']) next.delete(key); return next; }, { replace: true });
+  }, [params, setParams]);
   const dashboard = useQuery({
     queryKey: qk.dashboard,
     queryFn: getDashboard,
@@ -46,20 +55,26 @@ export function DashboardPage() {
           <p>نگاهی روشن به مسیر دانش‌آموزانتان.</p>
           <p className="counselor-welcome-hint">گزارش‌ها را مرور کنید و قدم بعدی هر برنامه را با اطمینان بردارید.</p>
           {dashboard.data?.students.length !== 0 ? (
-            <Link className="btn counselor-welcome-action" to="/students/new">
+            <Link data-tour="counselor-add-student" className="btn counselor-welcome-action" to="/students/new">
               <AppIcon name="users" /> دانش‌آموز جدید
             </Link>
           ) : null}
         </div>
-        <div className="counselor-welcome-art"><StudyArtwork /></div>
+        <div className="counselor-welcome-art"><StudyArtwork variant="counselor" /></div>
       </section>
       <QueryState query={dashboard}>
-        {(data) =>
+        {(data) => <>
+          <CounselorSpotlight id="counselor-start" title="راهنمای شروع مشاور" autoShow={data.students.length === 0} steps={[
+            { id: 'summary', target: '[data-tour="counselor-summary"]', title: 'خلاصهٔ وضعیت', body: 'اینجا تعداد دانش‌آموزان فعال رو می‌بینی. با کلیک روی این کارت، فهرستشون باز می‌شه.' },
+            { id: 'students', target: '[data-tour="counselor-students"]', title: 'دانش‌آموزان', body: 'از این بخش دانش‌آموزت رو پیدا و پرونده‌اش رو انتخاب کن؛ جست‌وجو، فیلتر رشته و مرتب‌سازی هم همین‌جاست.' },
+            { id: 'add', target: '[data-tour="counselor-add-student"]', title: 'افزودن دانش‌آموز', body: 'با این دکمه پروندهٔ تازه بساز. بعد از ثبت، لینک و PIN ورود نمایش داده می‌شن؛ اون‌ها رو فقط به همون دانش‌آموز بده. بعدش درس‌ها رو اضافه کن و برنامه بساز.' },
+          ]} />
+          {
           data.students.length === 0 ? (
             <div className="page-status">
-              <StudyArtwork />
-              <p>هنوز دانش‌آموزی ثبت نکرده‌اید</p>
-              <Link className="btn btn-primary" to="/students/new">
+              <StudyArtwork variant="progress" />
+              <p>دانش‌آموز فعالی ندارید</p>
+              <Link data-tour="counselor-add-student" className="btn btn-primary" to="/students/new">
                 افزودن دانش‌آموز
               </Link>
             </div>
@@ -69,16 +84,7 @@ export function DashboardPage() {
                 <h2><AppIcon name="users" /> مسیر دانش‌آموزان</h2>
                 <p className="dash-today"><AppIcon name="calendar" /> امروز: <JalaliDate iso={data.today} weekday /></p>
               </div>
-              <ul className="dash-grid">
-                {data.students.map((card) => (
-                  <DashboardCard
-                    key={card.student_id}
-                    card={card}
-                    today={data.today}
-                    pinLocked={locked.has(card.student_id)}
-                  />
-                ))}
-              </ul>
+              <DashboardCohort data={data} students={students.data} locked={locked} />
               <aside className="dashboard-guide" aria-labelledby="dashboard-guide-title">
                 <span className="dashboard-guide-icon"><AppIcon name="chart" /></span>
                 <div>
@@ -92,9 +98,20 @@ export function DashboardPage() {
                 </div>
               </aside>
             </>
-          )
+          )}</>
         }
       </QueryState>
     </>
   );
+}
+
+function DashboardCohort({ data, students, locked }: { data: Dashboard; students: StudentListItem[] | undefined; locked: Set<number> }) {
+  const dates = new Map(students?.map(student => [student.id, student.created_at]));
+  const entries: CohortEntry[] = data.students.map(card => ({ id: card.student_id, name: card.name, track: card.track, createdAt: dates.get(card.student_id), card }));
+  const visible = dashboardEntries(entries, data.today);
+  return <>
+    <DashboardSummary entries={entries} today={data.today} />
+    <p><Link className="btn btn-quiet" to="/students">همهٔ دانش‌آموزان و جست‌وجو<AppIcon name="users" /></Link></p>
+    <ul className="dash-grid">{visible.map(entry => entry.card && <DashboardCard key={entry.id} card={entry.card} today={data.today} pinLocked={locked.has(entry.id)} />)}</ul>
+  </>;
 }

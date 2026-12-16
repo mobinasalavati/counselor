@@ -14,7 +14,7 @@ export function invalidateStudent(
     qk.dashboard,
     ...(studentId === undefined
       ? []
-      : [qk.student(studentId), ['subjects', studentId]]),
+      : [qk.student(studentId), ['subjects', studentId], ['studentStats', studentId]]),
   ];
   return Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
 }

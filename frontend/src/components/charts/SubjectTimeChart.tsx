@@ -7,7 +7,7 @@ const WIDTH = 640;
 const ROW_HEIGHT = 36;
 const PAD_Y = 12;
 const NAME_COLUMN = 150;
-const VALUE_COLUMN = 110; // room for the time label at the end of the longest bar
+const VALUE_COLUMN = 130; // room for the time label at the end of the longest bar
 const BAR_HEIGHT = 16;
 const MAX_NAME_LENGTH = 18;
 
@@ -40,6 +40,7 @@ export function SubjectTimeChart({ subjects }: { subjects: SubjectTime[] }) {
       <figure className="chart">
         <svg
           className="chart-svg"
+          direction="rtl"
           viewBox={`0 0 ${WIDTH} ${height}`}
           role="img"
           aria-label={`زمان مطالعهٔ هر درس: ${subjects.map(describe).join('؛ ')}`}
@@ -76,7 +77,7 @@ export function SubjectTimeChart({ subjects }: { subjects: SubjectTime[] }) {
                   className="chart-label"
                   x={barRight - length - 6}
                   y={middle}
-                  textAnchor="end"
+                  textAnchor="start"
                   dominantBaseline="middle"
                 >
                   {formatMinutes(subject.minutes)}

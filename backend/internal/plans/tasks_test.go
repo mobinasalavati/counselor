@@ -126,27 +126,158 @@ func TestCreateTasks_SubjectMustBelongToTheStudentAndBeLive(t *testing.T) {
 	}
 }
 
-func TestTaskEdits_AreOnlyAllowedOnDraftPlans(t *testing.T) {
+func TestTaskEdits_RejectClosedPlans(t *testing.T) {
 	e := newEnv(t)
 	cid := e.counselor()
-	for _, status := range []string{"active", "completed", "cancelled"} {
+	for _, status := range []string{"completed", "cancelled"} {
 		sid := e.student(cid)
 		subj := e.subject(sid, "Math")
 		planID := e.plan(sid, status, "2026-01-01", "2026-01-14")
 		taskID := e.task(planID, sid, subj)
 
-		if _, err := e.svc.CreateTasks(ctx, cid, planID, []plans.TaskInput{testTask(subj)}); !errors.Is(err, plans.ErrPlanNotDraft) {
-			t.Errorf("%s create: err = %v, want ErrPlanNotDraft", status, err)
+		if _, err := e.svc.CreateTasks(ctx, cid, planID, []plans.TaskInput{testTask(subj)}); !errors.Is(err, plans.ErrPlanNotEditable) {
+			t.Errorf("%s create: err = %v, want ErrPlanNotEditable", status, err)
 		}
-		if _, err := e.svc.UpdateTask(ctx, cid, taskID, plans.TaskUpdate{Title: set("renamed")}); !errors.Is(err, plans.ErrPlanNotDraft) {
-			t.Errorf("%s update: err = %v, want ErrPlanNotDraft", status, err)
+		if _, err := e.svc.UpdateTask(ctx, cid, taskID, plans.TaskUpdate{Title: set("renamed")}); !errors.Is(err, plans.ErrPlanNotEditable) {
+			t.Errorf("%s update: err = %v, want ErrPlanNotEditable", status, err)
 		}
-		if err := e.svc.DeleteTask(ctx, cid, taskID); !errors.Is(err, plans.ErrPlanNotDraft) {
-			t.Errorf("%s delete: err = %v, want ErrPlanNotDraft", status, err)
+		if err := e.svc.DeleteTask(ctx, cid, taskID); !errors.Is(err, plans.ErrPlanNotEditable) {
+			t.Errorf("%s delete: err = %v, want ErrPlanNotEditable", status, err)
 		}
 		if n := e.count(`SELECT count(*) FROM tasks WHERE plan_id = $1 AND title = 'Tests'`, planID); n != 1 {
 			t.Errorf("%s: the task must be untouched", status)
 		}
+	}
+}
+
+func TestTaskEdits_ActivePlanRemainsActiveAndPreservesProgress(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	subj := e.subject(sid, "Math")
+	pid := e.plan(sid, "active", "2026-10-01", "2026-10-31")
+	id := e.namedTask(pid, sid, subj, "Reading", "study", 10, "page", 1, "counselor")
+	e.progressRow(pid, sid, id, "2026-10-03", ptr(4.0), nil, nil, nil)
+
+	updated, err := e.svc.UpdateTask(ctx, cid, id, plans.TaskUpdate{Title: set("Revised reading"), TargetValue: set(20.0), Weight: set(2)})
+	if err != nil || updated.Title != "Revised reading" || updated.TargetValue != 20 || updated.Weight != 2 {
+		t.Fatalf("edit active task: %+v, %v", updated, err)
+	}
+	made, err := e.svc.CreateTasks(ctx, cid, pid, []plans.TaskInput{testTask(subj)})
+	if err != nil || len(made) != 1 {
+		t.Fatalf("add active task: %+v, %v", made, err)
+	}
+	if err := e.svc.DeleteTask(ctx, cid, made[0].ID); err != nil {
+		t.Fatalf("delete unreported active task: %v", err)
+	}
+	detail, err := e.svc.Detail(ctx, cid, pid)
+	if err != nil || detail.Status != "active" || len(detail.Tasks) != 1 || detail.Tasks[0].DoneSoFar != 4 || detail.Tasks[0].ProgressPct != 20 {
+		t.Fatalf("active detail: %+v, %v", detail, err)
+	}
+}
+
+func TestTaskEdits_ReportedTaskCannotBeDeletedOrReinterpreted(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	subj, other := e.subject(sid, "Math"), e.subject(sid, "Physics")
+	pid := e.plan(sid, "active", "2026-10-01", "2026-10-31")
+	id := e.namedTask(pid, sid, subj, "Reading", "study", 10, "page", 1, "counselor")
+	e.task(pid, sid, subj)
+	// Even zero progress is an existing report and must be retained.
+	e.progressRow(pid, sid, id, "2026-10-03", ptr(0.0), nil, nil, nil)
+	for _, patch := range []plans.TaskUpdate{
+		{Unit: set("chapter")}, {SubjectID: set(other)},
+		{TaskType: set("test"), Unit: set("question")},
+	} {
+		_, err := e.svc.UpdateTask(ctx, cid, id, patch)
+		if !errors.Is(err, domain.Conflict("task_has_reports", "")) {
+			t.Errorf("reinterpret reported task: %v", err)
+		}
+	}
+	if err := e.svc.DeleteTask(ctx, cid, id); !errors.Is(err, domain.Conflict("task_has_reports", "")) {
+		t.Errorf("delete reported task: %v", err)
+	}
+	if n := e.count(`SELECT count(*) FROM task_progress WHERE task_id = $1`, id); n != 1 {
+		t.Fatalf("report was lost: %d", n)
+	}
+}
+
+func TestDeleteTask_ActivePlanKeepsAtLeastOneTask(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	subj := e.subject(sid, "Math")
+	pid := e.plan(sid, "active", "2026-10-01", "2026-10-31")
+	ids := []int64{e.task(pid, sid, subj), e.task(pid, sid, subj)}
+	results := make(chan error, 2)
+	for _, id := range ids {
+		go func() { results <- e.svc.DeleteTask(ctx, cid, id) }()
+	}
+	a, b := <-results, <-results
+	if !((a == nil && errors.Is(b, plans.ErrLastActiveTask)) || (b == nil && errors.Is(a, plans.ErrLastActiveTask))) {
+		t.Fatalf("concurrent deletions: %v, %v", a, b)
+	}
+	if n := e.count(`SELECT count(*) FROM tasks WHERE plan_id = $1`, pid); n != 1 {
+		t.Fatalf("active plan has %d tasks", n)
+	}
+}
+
+func TestTaskEdits_WaitForReportBeforeCheckingProgress(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	subj := e.subject(sid, "Math")
+	pid := e.plan(sid, "active", "2026-10-01", "2026-10-31")
+	id := e.namedTask(pid, sid, subj, "Reading", "study", 10, "page", 1, "counselor")
+	e.task(pid, sid, subj)
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT id FROM study_plans WHERE id = $1 FOR SHARE`, pid); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- e.svc.DeleteTask(ctx, cid, id) }()
+	e.waitForLockWaiter()
+	var rid int64
+	if err := tx.QueryRow(ctx, `INSERT INTO daily_reports (plan_id, student_id, report_date) VALUES ($1, $2, '2026-10-03') RETURNING id`, pid, sid).Scan(&rid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO task_progress (plan_id, task_id, daily_report_id, amount) VALUES ($1, $2, $3, 0)`, pid, id, rid); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, domain.Conflict("task_has_reports", "")) {
+			t.Fatalf("delete after report: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("delete still blocked after report commit")
+	}
+}
+
+func TestTaskEdits_ArchivedStudentIsReadOnly(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	subj := e.subject(sid, "Math")
+	pid := e.plan(sid, "active", "2026-10-01", "2026-10-31")
+	id := e.task(pid, sid, subj)
+	e.exec(`UPDATE students SET is_archived = true WHERE id = $1`, sid)
+	if _, err := e.svc.CreateTasks(ctx, cid, pid, []plans.TaskInput{testTask(subj)}); !errors.Is(err, domain.ErrStudentArchived) {
+		t.Errorf("create: %v", err)
+	}
+	if _, err := e.svc.UpdateTask(ctx, cid, id, plans.TaskUpdate{Title: set("changed")}); !errors.Is(err, domain.ErrStudentArchived) {
+		t.Errorf("update: %v", err)
+	}
+	if err := e.svc.DeleteTask(ctx, cid, id); !errors.Is(err, domain.ErrStudentArchived) {
+		t.Errorf("delete: %v", err)
 	}
 }
 
@@ -232,9 +363,8 @@ func TestDeleteTask_RemovesOnlyThatTask(t *testing.T) {
 	}
 }
 
-// A task batch racing an approval must either land before it or be refused after it: the plan row is
-// locked FOR SHARE by the batch and FOR UPDATE by the approval.
-func TestCreateTasks_RacingAnApprovalNeverLeavesALateTask(t *testing.T) {
+// Approval and task edits serialize on the plan; edits may now also follow approval.
+func TestCreateTasks_RacingAnApprovalSucceeds(t *testing.T) {
 	e := newEnv(t)
 	cid := e.counselor()
 	sid := e.student(cid)
@@ -255,13 +385,10 @@ func TestCreateTasks_RacingAnApprovalNeverLeavesALateTask(t *testing.T) {
 	if approveErr != nil {
 		t.Fatalf("approve: %v", approveErr)
 	}
-	if createErr != nil && !errors.Is(createErr, plans.ErrPlanNotDraft) {
+	if createErr != nil {
 		t.Fatalf("create: %v", createErr)
 	}
-	want := 1
-	if createErr == nil {
-		want = 2
-	}
+	want := 2
 	if n := e.count(`SELECT count(*) FROM tasks WHERE plan_id = $1`, draft); n != want {
 		t.Fatalf("tasks = %d, want %d (create err: %v)", n, want, createErr)
 	}
@@ -353,11 +480,8 @@ func TestCreateTasks_AcceptsExactlyTheBatchLimit(t *testing.T) {
 	}
 }
 
-// Deterministic proof that every task mutation takes its FOR SHARE lock on the plan row BEFORE it reads the
-// status: while another transaction holds the row FOR UPDATE (what Approve does), the mutation must block,
-// and once that transaction activates the plan and commits, the mutation must see 'active' and be refused.
-// A lock taken after (or without) the status check would let a task slip into an approved plan.
-func TestTaskMutations_WaitForAnApprovalLockAndThenSeeTheNewStatus(t *testing.T) {
+// Task mutations wait for lifecycle changes, then check the committed status.
+func TestTaskMutations_WaitForACancellationLockAndThenSeeTheNewStatus(t *testing.T) {
 	ops := map[string]func(e *env, cid, planID, taskID, subj int64) error{
 		"create": func(e *env, cid, planID, _, subj int64) error {
 			_, err := e.svc.CreateTasks(ctx, cid, planID, []plans.TaskInput{testTask(subj)})
@@ -396,7 +520,7 @@ func TestTaskMutations_WaitForAnApprovalLockAndThenSeeTheNewStatus(t *testing.T)
 			default:
 			}
 
-			if _, err := tx.Exec(ctx, `UPDATE study_plans SET status = 'active', activated_at = now() WHERE id = $1`, draft); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE study_plans SET status = 'cancelled' WHERE id = $1`, draft); err != nil {
 				t.Fatal(err)
 			}
 			if err := tx.Commit(ctx); err != nil {
@@ -405,8 +529,8 @@ func TestTaskMutations_WaitForAnApprovalLockAndThenSeeTheNewStatus(t *testing.T)
 			select {
 			case err := <-done:
 				var ce *domain.ConflictError
-				if !errors.Is(err, plans.ErrPlanNotDraft) || !errors.As(err, &ce) || ce.Details["status"] != "active" {
-					t.Fatalf("%s after the approval: err = %v", name, err)
+				if !errors.Is(err, plans.ErrPlanNotEditable) || !errors.As(err, &ce) || ce.Details["status"] != "cancelled" {
+					t.Fatalf("%s after cancellation: err = %v", name, err)
 				}
 			case <-time.After(5 * time.Second):
 				t.Fatalf("%s is still blocked after the lock holder committed", name)

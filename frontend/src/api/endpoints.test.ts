@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ACCESS_TOKEN, aStats, aCopyMessage, aNextPlan, aPlan, aStudent, aStudentDetail, aStudentPlan, aStudentPlanDetail, aStudentPlanItem, aStudentProfile, aSubject, aTaskProgress, anAnalysis, aDashboardCard, aReport } from '../test/fixtures';
 import { getMyPlan, getMyPlanDetail, getMyStats, getStudentMe, listMyPlans, listMyReports, putMyReport, sqk, studentLogout, verifyPin } from './student';
 import { mockApi } from '../test/mockApi';
-import { getAnalysis, getDashboard, getPlanReports, getSubjectHistory, regenerateNotes } from './analytics';
+import { getAnalysis, getDashboard, getPlanReports, getStudentStats, getSubjectHistory, regenerateNotes } from './analytics';
 import { login, logout, me } from './auth';
 import {
   approvePlan,
@@ -100,6 +100,8 @@ const rows: Row[] = [
   { name: 'getAnalysis', call: () => getAnalysis(5), route: 'GET /plans/5/analysis', path: '/plans/5/analysis', body: undefined, reply: { json: analysis }, result: analysis },
   { name: 'getPlanReports', call: () => getPlanReports(5), route: 'GET /plans/5/reports', path: '/plans/5/reports', body: undefined, reply: { json: { reports: [aReport()] } }, result: [aReport()] },
   { name: 'getSubjectHistory', call: () => getSubjectHistory(2, 9), route: 'GET /students/2/subjects/9/history', path: '/students/2/subjects/9/history', body: undefined, reply: { json: history }, result: history },
+  { name: 'getStudentStats(week)', call: () => getStudentStats(3, 'week'), route: 'GET /students/3/stats', path: '/students/3/stats?scale=week', body: undefined, reply: { json: aStats() }, result: aStats() },
+  { name: 'getStudentStats(day, date)', call: () => getStudentStats(3, 'day', '2026-10-07'), route: 'GET /students/3/stats', path: '/students/3/stats?scale=day&date=2026-10-07', body: undefined, reply: { json: aStats({ scale: 'day' }) }, result: aStats({ scale: 'day' }) },
   { name: 'regenerateNotes', call: () => regenerateNotes(5), route: 'POST /plans/5/analysis/regenerate-notes', path: '/plans/5/analysis/regenerate-notes', body: undefined, reply: { json: regenerated }, result: regenerated },
   { name: 'getCopyMessage', call: () => getCopyMessage(5), route: 'GET /plans/5/copy-message', path: '/plans/5/copy-message', body: undefined, reply: { json: copyMessage }, result: copyMessage },
 ];
@@ -175,5 +177,7 @@ describe('qk', () => {
     expect(qk.analysis(5)).toEqual(['analysis', 5]);
     expect(qk.reports(5)).toEqual(['reports', 5]);
     expect(qk.history(2, 9)).toEqual(['history', 2, 9]);
+    expect(qk.studentStats(3, 'week')).toEqual(['studentStats', 3, 'week', 'today']);
+    expect(qk.studentStats(3, 'day', '2026-10-07')).toEqual(['studentStats', 3, 'day', '2026-10-07']);
   });
 });

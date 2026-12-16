@@ -8,6 +8,22 @@ import (
 	"konkoor/internal/analytics"
 )
 
+func TestDashboardSeparatesOverdueAndReadinessFromLegacyCompletion(t *testing.T) {
+	e := newEnv(t)
+	cid := e.counselor()
+	sid := e.student(cid)
+	sub := e.subject(sid, "Math", "medium")
+	pid := e.plan(sid, "active", "2026-10-01", "2026-10-07")
+	e.studyTask(pid, sid, sub, 14, 1)
+	if _, err := e.pool.Exec(ctx, `INSERT INTO report_obligations(student_id,plan_id,report_date,due_at) VALUES($1,$2,'2026-10-07','2026-10-07T23:00:00+03:30')`, sid, pid); err != nil {
+		t.Fatal(err)
+	}
+	c := dashboardCard(t, e.service("2026-10-08"), cid)
+	if c.OverdueReports != 1 || c.UnsettledReports != 1 || c.ActivePlan.ReadyToClose {
+		t.Fatalf("unsettled dashboard: %+v / %+v", c, c.ActivePlan)
+	}
+}
+
 // dashboardCard returns the only card of a one-student counselor's dashboard.
 func dashboardCard(t *testing.T, svc *analytics.Service, cid int64) analytics.DashboardCard {
 	t.Helper()

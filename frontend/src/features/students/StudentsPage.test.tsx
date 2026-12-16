@@ -2,8 +2,8 @@ import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { StudentListItem } from '../../api/types';
 import { tehranToday } from '../../lib/dates';
-import { isoToJalali, jalaliToIso } from '../../lib/jalali';
-import { aCounselor, aStudent, aStudentDetail } from '../../test/fixtures';
+import { formatJalali, isoToJalali, jalaliToIso } from '../../lib/jalali';
+import { aCounselor, aStats, aStudent, aStudentDetail } from '../../test/fixtures';
 import { apiError, mockApi } from '../../test/mockApi';
 import { renderApp } from '../../test/render';
 
@@ -13,9 +13,13 @@ function item(over: Partial<StudentListItem> = {}): StudentListItem {
 
 const HOUR = 3_600_000;
 
+function mockStudentApi(routes: Parameters<typeof mockApi>[0]) {
+  return mockApi({ 'GET /dashboard': { json: { today: '2026-10-08', students: [] } }, 'GET /students/9/stats': { json: aStats() }, ...routes });
+}
+
 describe('StudentsPage', () => {
   it('lists students linked to their page with track, grade, plan range and the PIN lock', async () => {
-    const api = mockApi({
+    const api = mockStudentApi({
       'GET /auth/me': { json: aCounselor() },
       'GET /students': {
         json: {
@@ -83,7 +87,7 @@ describe('StudentsPage', () => {
   });
 
   it('fetches the archived students from the «بایگانی‌شده‌ها» toggle', async () => {
-    const api = mockApi({
+    const api = mockStudentApi({
       'GET /auth/me': { json: aCounselor() },
       'GET /students': ({ url }) =>
         url.searchParams.get('archived') === 'true'
@@ -107,7 +111,7 @@ describe('StudentsPage', () => {
   });
 
   it('shows an explicit empty state and still offers the new-student link', async () => {
-    mockApi({
+    mockStudentApi({
       'GET /auth/me': { json: aCounselor() },
       'GET /students': { json: { students: [] } },
     });
@@ -117,7 +121,7 @@ describe('StudentsPage', () => {
   });
 
   it('shows a retryable error when the list fails', async () => {
-    mockApi({
+    mockStudentApi({
       'GET /auth/me': { json: aCounselor() },
       'GET /students': apiError(500, 'internal_error'),
     });
@@ -129,7 +133,7 @@ describe('StudentsPage', () => {
 
 describe('NewStudentPage', () => {
   function setup(reply: ReturnType<typeof apiError> | { status: number; json: unknown }) {
-    const api = mockApi({
+    const api = mockStudentApi({
       'GET /auth/me': { json: aCounselor() },
       'POST /students': reply,
       'GET /students/9': { json: aStudentDetail({ id: 9, name: 'سارا احمدی' }) },
@@ -206,9 +210,10 @@ describe('NewStudentPage', () => {
     const { api, user } = setup(created);
     await user.type(await screen.findByLabelText('نام'), 'سارا');
     const nextYear = isoToJalali(tehranToday()).jy + 1;
-    await user.selectOptions(screen.getByLabelText('روز'), '1');
-    await user.selectOptions(screen.getByLabelText('ماه'), '1');
-    await user.selectOptions(screen.getByLabelText('سال'), String(nextYear));
+    await user.click(screen.getByRole('button', { name: 'تاریخ کنکور' }));
+    await user.selectOptions(screen.getByLabelText('سال تقویم'), String(nextYear));
+    await user.selectOptions(screen.getByLabelText('ماه تقویم'), '1');
+    await user.click(screen.getByRole('button', { name: formatJalali(jalaliToIso({ jy: nextYear, jm: 1, jd: 1 }), { weekday: true }) }));
     await user.click(screen.getByRole('button', { name: 'ثبت دانش‌آموز' }));
     await screen.findByRole('dialog');
     expect(posts(api)[0]?.body).toMatchObject({

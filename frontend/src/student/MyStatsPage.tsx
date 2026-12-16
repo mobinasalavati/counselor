@@ -9,6 +9,9 @@ import { StudyStatsView } from '../components/charts/StudyStatsView';
 import { isIsoDate } from '../lib/dates';
 import { STUDENT_HOME } from './paths';
 import { studentErrorMessage } from './studentErrors';
+import { MotivationPanel } from './MotivationPanel';
+import { SavedDrafts } from './SavedDrafts';
+import { StudyArtwork } from '../components/StudyArtwork';
 
 const HOME = { to: STUDENT_HOME, label: 'بازگشت به برنامه' };
 
@@ -37,8 +40,9 @@ export function MyStatsPage() {
 
   return (
     <>
-      <h1>گزارش‌های من</h1>
-      <p className="muted">زمان مطالعه و درصد تست‌هایت در هر روز، هفته یا ماه.</p>
+      <header className="stats-artwork-intro"><div><h1>گزارش‌های من</h1><p className="muted">زمان مطالعه و درصد تست‌هایت در هر روز، هفته یا ماه.</p></div><StudyArtwork variant="progress" /></header>
+      <MotivationPanel showWeek={false} />
+      <SavedDrafts />
       <QueryState query={stats} home={HOME} errorText={studentErrorMessage}>
         {(data) => (
           <div aria-busy={stats.isPlaceholderData}>

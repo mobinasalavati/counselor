@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"konkoor/internal/accountability"
 	"konkoor/internal/domain"
 	"konkoor/internal/store"
 	"konkoor/internal/txn"
@@ -294,6 +295,21 @@ func (s *Service) Update(ctx context.Context, counselorID, id int64, in UpdateIn
 // (VerifyStudentPin and StudentBySession already refuse them). Idempotent.
 func (s *Service) Archive(ctx context.Context, counselorID, id int64) (Student, error) {
 	err := txn.Run(ctx, s.pool, func(q *store.Queries) error {
+		if _, err := accountability.LockOwnedStudent(ctx, q, counselorID, id, true); err != nil {
+			return err
+		}
+		today := s.now().In(s.loc).Format(domain.DateLayout)
+		if err := accountability.CheckStudentSettlement(ctx, q, id, today); err != nil {
+			return err
+		}
+		p, err := q.LockActivePlanForStudentUpdate(ctx, store.LockActivePlanForStudentUpdateParams{StudentID: id, CounselorID: counselorID})
+		if err == nil {
+			if err := accountability.CancelFuture(ctx, q, p.ID, today); err != nil {
+				return err
+			}
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
 		n, err := q.ArchiveStudentForCounselor(ctx, store.ArchiveStudentForCounselorParams{ID: id, CounselorID: counselorID})
 		if err != nil {
 			return err

@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
+	"sort"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"konkoor/internal/accountability"
 	"konkoor/internal/domain"
 	"konkoor/internal/numeric"
 	"konkoor/internal/store"
@@ -29,12 +32,48 @@ type Entry struct {
 // Report is a student's daily report as the student sees it. Entries is never nil and is ordered by
 // task_id. It carries neither the student id nor the report row id.
 type Report struct {
-	PlanID     int64     `json:"plan_id"`
-	ReportDate string    `json:"report_date"`
-	Note       *string   `json:"note"`
-	Entries    []Entry   `json:"entries"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	Feedback     *ReportFeedback `json:"feedback,omitempty"`
+	ActivityKind string          `json:"activity_kind"`
+	Revision     int64           `json:"revision"`
+	PlanID       int64           `json:"plan_id"`
+	ReportDate   string          `json:"report_date"`
+	Note         *string         `json:"note"`
+	Entries      []Entry         `json:"entries"`
+	CreatedAt    time.Time       `json:"created_at"`
+	UpdatedAt    time.Time       `json:"updated_at"`
+}
+
+type ReviewReceipt struct {
+	ReportRevision int64     `json:"report_revision"`
+	Reaction       string    `json:"reaction"`
+	Message        string    `json:"message"`
+	CounselorName  string    `json:"counselor_name"`
+	ReviewedAt     time.Time `json:"reviewed_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+type ReportFeedback struct {
+	Review         *ReviewReceipt `json:"review"`
+	Current        bool           `json:"current"`
+	ReportRevision int64          `json:"report_revision"`
+}
+
+// ReadReceipt returns one authenticated report's accepted version for conflict review.
+func ReadReceipt(ctx context.Context, q *store.Queries, r store.DailyReport) (*Report, error) {
+	rows, err := q.ListProgressForReports(ctx, store.ListProgressForReportsParams{ReportIds: []int64{r.ID}, StudentID: r.StudentID})
+	if err != nil {
+		return nil, err
+	}
+	out := reportView(r, rows)
+	view := &ReportFeedback{ReportRevision: r.Revision}
+	review, err := q.GetReportReview(ctx, r.ID)
+	if err == nil {
+		view.Review = &ReviewReceipt{ReportRevision: review.ReportRevision, Reaction: review.Reaction, Message: review.Message, CounselorName: review.CounselorName, ReviewedAt: review.ReviewedAt.Time, UpdatedAt: review.UpdatedAt.Time}
+		view.Current = review.ReportRevision == r.Revision
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	out.Feedback = view
+	return &out, nil
 }
 
 // Upsert writes the student's report for date on their active plan, replacing that day's entries in
@@ -50,6 +89,13 @@ func (s *Service) Upsert(ctx context.Context, studentID int64, date string, in U
 	earliest := earliestWritable(now, s.loc, s.cutoff)
 	fe := domain.FieldErrors{}
 	d, ok := domain.ParseDate(date)
+	if ok {
+		if _, err := s.q.FindActiveReportObligation(ctx, store.FindActiveReportObligationParams{StudentID: studentID, ReportDate: domain.PgDate(d)}); err == nil {
+			return Report{}, accountability.ErrUpdatedForm
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return Report{}, err
+		}
+	}
 	if !ok {
 		fe.Add("date", "invalid_date")
 	} else if code := dateProblem(d, today, earliest); code != "" {
@@ -83,11 +129,47 @@ func (s *Service) Upsert(ctx context.Context, studentID int64, date string, in U
 		if d.Before(plan.StartDate.Time) || d.After(plan.EndDate.Time) {
 			return &domain.ValidationError{Fields: map[string]string{"date": "outside_plan_range"}}
 		}
+		if _, err := q.FindActiveReportObligation(ctx, store.FindActiveReportObligationParams{StudentID: studentID, ReportDate: domain.PgDate(d)}); err == nil {
+			return accountability.ErrUpdatedForm
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		blocked, err := q.HasOverdueReports(ctx, store.HasOverdueReportsParams{StudentID: studentID, AtTime: pgtype.Timestamptz{Time: s.now(), Valid: true}})
+		if err != nil {
+			return err
+		}
+		if blocked {
+			return accountability.ErrReportRequired
+		}
 
 		if err := checkEntries(ctx, q, plan.ID, studentID, clean.entries); err != nil {
 			return err
 		}
+		sort.Slice(clean.entries, func(i, j int) bool { return clean.entries[i].taskID < clean.entries[j].taskID })
 
+		if err := q.LockReportDay(ctx, store.LockReportDayParams{PlanID: plan.ID, ReportDate: domain.PgDate(d)}); err != nil {
+			return err
+		}
+		previous, readErr := q.LockReportForDay(ctx, store.LockReportForDayParams{PlanID: plan.ID, StudentID: studentID, ReportDate: domain.PgDate(d)})
+		if readErr != nil && !errors.Is(readErr, pgx.ErrNoRows) {
+			return readErr
+		}
+		if readErr == nil {
+			rows, err := q.ListProgressForReports(ctx, store.ListProgressForReportsParams{ReportIds: []int64{previous.ID}, StudentID: studentID})
+			if err != nil {
+				return err
+			}
+			saved := reportView(previous, rows)
+			if reflect.DeepEqual(normalizedReceipt(saved), clean) {
+				out = saved
+				return q.ConsumeReportDraft(ctx, store.ConsumeReportDraftParams{StudentID: studentID, PlanID: plan.ID, ReportDate: domain.PgDate(d)})
+			}
+			if in.ReportRevision != nil && *in.ReportRevision != previous.Revision {
+				return accountability.ErrReportRevision
+			}
+		} else if in.ReportRevision != nil && *in.ReportRevision != 0 {
+			return accountability.ErrReportRevision
+		}
 		rep, err := q.UpsertDailyReport(ctx, store.UpsertDailyReportParams{
 			PlanID:     plan.ID,
 			StudentID:  studentID,
@@ -128,7 +210,7 @@ func (s *Service) Upsert(ctx context.Context, studentID int64, date string, in U
 			return fmt.Errorf("list task progress: %w", err)
 		}
 		out = reportView(rep, rows)
-		return nil
+		return q.ConsumeReportDraft(ctx, store.ConsumeReportDraftParams{StudentID: studentID, PlanID: plan.ID, ReportDate: domain.PgDate(d)})
 	})
 	if err != nil {
 		return Report{}, err
@@ -181,6 +263,7 @@ func progressParams(reportID, planID, studentID int64, e cleanedEntry) store.Ups
 // ordered by task_id by ListProgressForReports).
 func reportView(r store.DailyReport, rows []store.ListProgressForReportsRow) Report {
 	out := Report{
+		ActivityKind: r.ActivityKind, Revision: r.Revision,
 		PlanID:     r.PlanID,
 		ReportDate: domain.DateString(r.ReportDate),
 		Entries:    make([]Entry, 0, len(rows)),

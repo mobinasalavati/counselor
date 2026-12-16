@@ -52,6 +52,7 @@ JOIN study_plans p ON p.id = r.plan_id
 JOIN students s ON s.id = p.student_id
 WHERE r.plan_id = sqlc.arg(plan_id) AND s.counselor_id = sqlc.arg(counselor_id)
   AND r.student_id = p.student_id AND btrim(COALESCE(r.note, ''), E' \t\r\n') <> ''
+  AND r.activity_kind NOT IN ('no_study','unassigned')
 ORDER BY r.report_date DESC, r.id DESC
 LIMIT 30;
 

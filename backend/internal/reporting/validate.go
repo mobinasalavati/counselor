@@ -31,8 +31,9 @@ type EntryInput struct {
 
 // UpsertInput is the body of a daily-report write: an optional note and the entries to record.
 type UpsertInput struct {
-	Note    *string      `json:"note"`
-	Entries []EntryInput `json:"entries"`
+	ReportRevision *int64       `json:"report_revision,omitempty"`
+	Note           *string      `json:"note"`
+	Entries        []EntryInput `json:"entries"`
 }
 
 type cleanedEntry struct {
@@ -42,6 +43,7 @@ type cleanedEntry struct {
 	correct, wrong, blank int32
 	hasCounts             bool
 	minutes               int32
+	hasMinutes            bool
 }
 
 type cleanedReport struct {
@@ -101,6 +103,7 @@ func cleanEntry(i int, e EntryInput, seen map[int64]bool, fe domain.FieldErrors)
 		fe.Add(key+".minutes", "invalid_minutes")
 	default:
 		c.minutes = int32(*e.Minutes)
+		c.hasMinutes = true
 	}
 
 	anyCount := e.Correct != nil || e.Wrong != nil || e.Blank != nil

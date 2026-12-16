@@ -11,7 +11,9 @@ import (
 var (
 	ErrPlanNotDraft        = domain.Conflict("plan_not_draft", "این عملیات فقط روی برنامهٔ پیش‌نویس مجاز است")
 	ErrPlanNotCancellable  = domain.Conflict("plan_not_cancellable", "فقط برنامهٔ پیش‌نویس یا فعال قابل لغو است")
-	ErrPlanNotEditable     = domain.Conflict("plan_not_editable", "فقط تاریخ برنامهٔ پیش‌نویس یا فعال قابل ویرایش است")
+	ErrPlanNotEditable     = domain.Conflict("plan_not_editable", "فقط برنامهٔ پیش‌نویس یا فعال قابل ویرایش است")
+	ErrTaskHasReports      = domain.Conflict("task_has_reports", "تسک دارای گزارش را نمی‌توان حذف کرد یا درس، نوع و واحد آن را تغییر داد؛ عنوان، هدف و وزن قابل ویرایش است")
+	ErrLastActiveTask      = domain.Conflict("last_active_task", "برنامهٔ فعال باید دست‌کم یک تسک داشته باشد؛ ابتدا تسک جدید اضافه کنید")
 	ErrPlanEmpty           = domain.Conflict("plan_empty", "برنامهٔ بدون تسک قابل تأیید نیست")
 	ErrActivePlanExists    = domain.Conflict("active_plan_exists", "این دانش‌آموز هم‌اکنون یک برنامهٔ فعال دارد")
 	ErrDraftPlanExists     = domain.Conflict("draft_plan_exists", "این دانش‌آموز هم‌اکنون یک برنامهٔ پیش‌نویس دارد")

@@ -1,13 +1,13 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { StudentDetail } from '../../api/types';
-import { aCounselor, aStudentDetail } from '../../test/fixtures';
+import { aCounselor, aStats, aStudentDetail } from '../../test/fixtures';
 import { apiError, mockApi } from '../../test/mockApi';
 import { renderApp } from '../../test/render';
 
 const OLD_TOKEN = 'tok_oldoldoldoldoldoldoldoldoldold00';
 
-function setup(over: Partial<StudentDetail> = {}, extra: Parameters<typeof mockApi>[0] = {}) {
+function setup(over: Partial<StudentDetail> = {}, extra: Parameters<typeof mockApi>[0] = {}, path = '/students/4') {
   const state = {
     failGet: false,
     student: aStudentDetail({
@@ -29,10 +29,14 @@ function setup(over: Partial<StudentDetail> = {}, extra: Parameters<typeof mockA
     'PATCH /students/4': () => ({ json: state.student }),
     'GET /students/4/subjects': { json: { subjects: [] } },
     'GET /students/4/plans': { json: { plans: [] } },
+    'GET /students/4/stats': { json: aStats() },
+    'GET /dashboard': { json: { today: '2026-10-08', students: [] } },
     ...extra,
   });
-  return { api, state, ...renderApp('/students/4') };
+  return { api, state, ...renderApp(path) };
 }
+
+function setupAccess(over: Partial<StudentDetail> = {}, extra: Parameters<typeof mockApi>[0] = {}) { return setup(over, extra, '/students/4/access'); }
 
 function posts(api: ReturnType<typeof mockApi>) {
   return api.calls.filter((c) => c.method !== 'GET');
@@ -51,7 +55,7 @@ describe('StudentPage', () => {
     expect(screen.queryByText(/2027/)).not.toBeInTheDocument();
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent),
-    ).toEqual(['مشخصات', 'برنامه‌ها', 'درس‌ها', 'دسترسی دانش‌آموز', 'بایگانی']);
+    ).toEqual(['وضعیت امروز', 'آخرین برنامهٔ ارسال‌شده', 'مشخصات']);
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(document.title).toContain('سارا احمدی');
   });
@@ -73,6 +77,7 @@ describe('StudentPage', () => {
     expect(screen.getByLabelText('رتبهٔ هدف')).toHaveValue('۱۲۰۰');
     await user.clear(name);
     await user.type(name, ' سارا محمدی ');
+    await user.click(screen.getByRole('button', { name: 'تاریخ کنکور' }));
     await user.click(screen.getByRole('button', { name: 'بدون تاریخ' }));
 
     state.student = { ...state.student, name: 'سارا محمدی', exam_date: null };
@@ -129,7 +134,7 @@ describe('StudentPage', () => {
   });
 
   it('shows the access link as origin + access_path with a copy button', async () => {
-    setup();
+    setupAccess();
     expect(
       await screen.findByText(`http://localhost:3000/s/${OLD_TOKEN}`),
     ).toBeInTheDocument();
@@ -137,12 +142,12 @@ describe('StudentPage', () => {
   });
 
   it('shows the PIN lock badge only while the lock is in the future', async () => {
-    setup({ pin_locked_until: new Date(Date.now() + 3_600_000).toISOString() });
+    setupAccess({ pin_locked_until: new Date(Date.now() + 3_600_000).toISOString() });
     expect(await screen.findByText('PIN قفل است')).toBeInTheDocument();
   });
 
   it('confirms a random PIN, shows it once in a dialog and then forgets it', async () => {
-    const { api, user, queryClient } = setup(
+    const { api, user, queryClient } = setupAccess(
       {},
       { 'POST /students/4/pin': { json: { generated: true, pin: '7391' } } },
     );
@@ -170,7 +175,7 @@ describe('StudentPage', () => {
   });
 
   it('keeps the one-time PIN dialog open when the refetch after the PIN fails', async () => {
-    const { state, user } = setup(
+    const { state, user } = setupAccess(
       {},
       { 'POST /students/4/pin': { json: { generated: true, pin: '7391' } } },
     );
@@ -193,7 +198,7 @@ describe('StudentPage', () => {
   });
 
   it('does not send anything when the random PIN confirmation is cancelled', async () => {
-    const { api, user } = setup();
+    const { api, user } = setupAccess();
     await user.click(await screen.findByRole('button', { name: 'PIN تصادفی جدید' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'انصراف' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -201,7 +206,7 @@ describe('StudentPage', () => {
   });
 
   it('validates a chosen PIN (Latin or Persian digits) before sending it', async () => {
-    const { api, user, queryClient } = setup(
+    const { api, user, queryClient } = setupAccess(
       {},
       { 'POST /students/4/pin': { json: { generated: false } } },
     );
@@ -233,7 +238,7 @@ describe('StudentPage', () => {
   });
 
   it('shows a server error of the chosen PIN inline', async () => {
-    const { user } = setup(
+    const { user } = setupAccess(
       {},
       {
         'POST /students/4/pin': apiError(400, 'validation_failed', {
@@ -247,7 +252,7 @@ describe('StudentPage', () => {
   });
 
   it('regenerates the link after a confirmation and replaces the old one', async () => {
-    const { api, state, user } = setup(
+    const { api, state, user } = setupAccess(
       {},
       { 'POST /students/4/regenerate-token': { json: { access_token: 'tok_brandnew' } } },
     );
@@ -272,7 +277,7 @@ describe('StudentPage', () => {
   });
 
   it('shows the new link even before the student is refetched', async () => {
-    const { user } = setup(
+    const { user } = setupAccess(
       {},
       { 'POST /students/4/regenerate-token': { json: { access_token: 'tok_brandnew' } } },
     );
@@ -285,7 +290,7 @@ describe('StudentPage', () => {
   });
 
   it('keeps showing the new link when the refetch after regeneration fails', async () => {
-    const { state, user } = setup(
+    const { state, user } = setupAccess(
       {},
       { 'POST /students/4/regenerate-token': { json: { access_token: 'tok_brandnew' } } },
     );
@@ -299,7 +304,7 @@ describe('StudentPage', () => {
   });
 
   it('shows a failed regeneration inside its dialog', async () => {
-    const { user } = setup({}, { 'POST /students/4/regenerate-token': apiError(500, 'internal_error') });
+    const { user } = setupAccess({}, { 'POST /students/4/regenerate-token': apiError(500, 'internal_error') });
     await user.click(await screen.findByRole('button', { name: 'ساخت لینک جدید' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'تأیید و ساخت لینک' }));
@@ -313,6 +318,7 @@ describe('StudentPage', () => {
         'POST /students/4/archive': () => ({ json: { ...state.student, is_archived: true } }),
       },
     );
+    await user.click(await screen.findByText('مدیریت دانش‌آموز'));
     await user.click(await screen.findByRole('button', { name: 'بایگانی دانش‌آموز' }));
     const dialog = await screen.findByRole('dialog');
     expect(posts(api)).toHaveLength(0);
@@ -333,6 +339,7 @@ describe('StudentPage', () => {
 
   it('shows a failed archive inside its dialog', async () => {
     const { user } = setup({}, { 'POST /students/4/archive': apiError(409, 'student_archived') });
+    await user.click(await screen.findByText('مدیریت دانش‌آموز'));
     await user.click(await screen.findByRole('button', { name: 'بایگانی دانش‌آموز' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'تأیید بایگانی' }));

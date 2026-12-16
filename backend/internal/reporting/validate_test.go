@@ -168,7 +168,7 @@ func TestEntryInputWireNames(t *testing.T) {
 	if got, want := names(EntryInput{}), []string{"task_id", "amount", "correct", "wrong", "blank", "minutes"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("EntryInput json names = %v, want %v", got, want)
 	}
-	if got, want := names(UpsertInput{}), []string{"note", "entries"}; !reflect.DeepEqual(got, want) {
+	if got, want := names(UpsertInput{}), []string{"report_revision,omitempty", "note", "entries"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("UpsertInput json names = %v, want %v", got, want)
 	}
 }

@@ -37,13 +37,51 @@ type CounselorSession struct {
 }
 
 type DailyReport struct {
-	ID         int64
-	PlanID     int64
+	ID           int64
+	PlanID       int64
+	StudentID    int64
+	ReportDate   pgtype.Date
+	Note         pgtype.Text
+	CreatedAt    pgtype.Timestamptz
+	UpdatedAt    pgtype.Timestamptz
+	ActivityKind string
+	Revision     int64
+}
+
+type MotivationBadge struct {
+	StudentID int64
+	Code      string
+	EarnedAt  pgtype.Timestamptz
+}
+
+type MotivationConfig struct {
+	ID        bool
+	RolloutAt pgtype.Timestamptz
+}
+
+type MotivationEnrollment struct {
+	StudentID   int64
+	EnrolledAt  pgtype.Timestamptz
+	RuleVersion int32
+}
+
+type MotivationGoal struct {
+	StudentID       int64
+	WeekStart       pgtype.Date
+	RequestedTarget int32
+	UpdatedAt       pgtype.Timestamptz
+}
+
+type MotivationPoint struct {
 	StudentID  int64
 	ReportDate pgtype.Date
-	Note       pgtype.Text
-	CreatedAt  pgtype.Timestamptz
-	UpdatedAt  pgtype.Timestamptz
+	EarnedAt   pgtype.Timestamptz
+}
+
+type MotivationWeek struct {
+	StudentID int64
+	WeekStart pgtype.Date
+	Result    []byte
 }
 
 type PlanAnalysis struct {
@@ -59,6 +97,15 @@ type PlanAnalysis struct {
 	RegeneratedCount     int32
 }
 
+type PlanExplanation struct {
+	PlanID      int64
+	StudentID   int64
+	CounselorID int64
+	ContentHash string
+	Message     string
+	UpdatedAt   pgtype.Timestamptz
+}
+
 type PlanSubjectAnalysis struct {
 	PlanID         int64
 	SubjectID      int64
@@ -68,6 +115,46 @@ type PlanSubjectAnalysis struct {
 	Trend          string
 	Priority       string
 	AiNotes        pgtype.Text
+}
+
+type ReportDraft struct {
+	StudentID          int64
+	PlanID             int64
+	ReportDate         pgtype.Date
+	Revision           int64
+	BaseReportRevision int64
+	TaskRevision       string
+	Data               []byte
+	UpdatedAt          pgtype.Timestamptz
+	ExpiresAt          pgtype.Timestamptz
+}
+
+type ReportObligation struct {
+	ID           int64
+	StudentID    int64
+	PlanID       int64
+	ReportDate   pgtype.Date
+	DueAt        pgtype.Timestamptz
+	State        string
+	ReportID     pgtype.Int8
+	SubmittedAt  pgtype.Timestamptz
+	WaivedAt     pgtype.Timestamptz
+	WaivedBy     pgtype.Int8
+	WaiverReason pgtype.Text
+	CreatedAt    pgtype.Timestamptz
+}
+
+type ReportReview struct {
+	ReportID       int64
+	PlanID         int64
+	StudentID      int64
+	ReportDate     pgtype.Date
+	ReportRevision int64
+	CounselorID    int64
+	Reaction       string
+	Message        string
+	ReviewedAt     pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
 }
 
 type Student struct {
@@ -85,6 +172,15 @@ type Student struct {
 	IsArchived        bool
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
+}
+
+type StudentReportingPolicy struct {
+	StudentID       int64
+	EffectiveDate   pgtype.Date
+	Enabled         bool
+	DeadlineMinutes int32
+	UpdatedBy       int64
+	UpdatedAt       pgtype.Timestamptz
 }
 
 type StudentSession struct {

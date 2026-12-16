@@ -13,7 +13,7 @@ WHERE t.plan_id = ANY(sqlc.arg(plan_ids)::bigint[]) AND t.student_id = sqlc.arg(
 ORDER BY t.plan_id, t.id;
 
 -- name: ListRealReportsForStudentInRange :many
-SELECT r.id, r.plan_id, r.report_date FROM daily_reports r
+SELECT r.id, r.plan_id, r.report_date, r.activity_kind FROM daily_reports r
 JOIN study_plans p ON p.id = r.plan_id AND p.student_id = r.student_id
 WHERE r.student_id = sqlc.arg(student_id) AND p.status IN ('active', 'completed')
   AND r.report_date BETWEEN sqlc.arg(from_date)::date AND sqlc.arg(to_date)::date

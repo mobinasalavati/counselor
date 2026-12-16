@@ -15,6 +15,8 @@ import { STUDENT_HOME } from './paths';
 import { dayLabel, isReportable, reportFor } from './planView';
 import { ReportReadOnly } from './ReportReadOnly';
 import { ReportTaskFields } from './ReportTaskFields';
+import { FirstReportGuide } from './FirstReportGuide';
+import { useFirstReport } from './useFirstReport';
 import {
   buildReportInput,
   initialValues,
@@ -22,6 +24,13 @@ import {
   type FieldValues,
 } from './reportForm';
 import { studentErrorMessage } from './studentErrors';
+import { useReportingStatus } from './ReportingStatusContext';
+import { ObligationReport } from './ObligationReport';
+import { useReportDrafts, type ReportDraft } from './ReportDrafts';
+import { usePersistentReportDraft } from './usePersistentReportDraft';
+import { DraftStatus } from './DraftStatus';
+import { FeedbackReceipt } from '../components/ReportFeedback';
+import { motivationKey } from '../api/motivation';
 
 const HOME = { to: STUDENT_HOME, label: 'بازگشت به برنامه' };
 const GENERIC_TITLE = 'گزارش روزانه';
@@ -34,6 +43,13 @@ function dayTitle(date: string, today: string): string {
 }
 
 export function ReportPage() {
+  const { date = '' } = useParams();
+  const status = useReportingStatus();
+  const obligation = status?.obligations.find(o => o.report_date === date && o.state !== 'cancelled');
+  return obligation ? <ObligationReport id={obligation.id} key={obligation.id} /> : <LegacyReportPage />;
+}
+
+function LegacyReportPage() {
   const { date = '' } = useParams();
   const plan = useQuery({ queryKey: sqk.plan, queryFn: getMyPlan });
   const reports = useQuery({ queryKey: sqk.reports, queryFn: listMyReports });
@@ -70,7 +86,7 @@ export function ReportPage() {
           <h1>{title}</h1>
           <p className="muted">این روز را مرور کن؛ همین قدم‌های کوچک ارزشمندند.</p>
         </div>
-        <StudyArtwork />
+        <StudyArtwork variant="report" />
       </div>
       {noPlan ? (
         <div className="page-status">
@@ -137,13 +153,19 @@ function ReportForm({
   /** Hands the message of a failed save (or `null` when a new save starts) to the page. */
   onSaveFailed: (message: string | null) => void;
 }) {
+  const firstReport = useFirstReport(reports.length === 0);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const existing = reportFor(reports, plan.plan.id, date);
-  const [values, setValues] = useState<FieldValues>(() => initialValues(plan.tasks, existing));
+  const { drafts, put, drop } = useReportDrafts();
+  const draftKey = `${plan.plan.id}/${date}`;
+  const [draft, setLocalDraft] = useState<ReportDraft>(() => drafts[draftKey] ?? { values: initialValues(plan.tasks, existing), reportRevision: existing?.revision ?? (existing ? 1 : 0), tasks: plan.tasks });
+  const values = draft.values;
+  function setValues(update: FieldValues | ((old: FieldValues) => FieldValues)) { const next = { ...draft, values: typeof update === 'function' ? update(values) : update }; setLocalDraft(next); put(draftKey, next); }
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const persistence = usePersistentReportDraft({ planId: plan.plan.id, date, draft, onRestore: restored => { setLocalDraft(restored); put(draftKey, restored); }, active: !pending, hasLocalDraft: drafts[draftKey] !== undefined });
   const [confirming, setConfirming] = useState<ReportInput | null>(null);
   const sending = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -175,8 +197,11 @@ function ReportForm({
     setFormError(null);
     setErrors({});
     onSaveFailed(null);
+    let saved: Report;
     try {
-      await putMyReport(date, input);
+      saved = await putMyReport(date, { ...input, report_revision: draft.reportRevision ?? 0 });
+      persistence.markSubmitted({ ...draft, values: initialValues(plan.tasks, saved), reportRevision: saved.revision ?? 1 }, saved.revision ?? 1);
+      drop(draftKey);
     } catch (err) {
       const mapped = mapServerErrors(err, input);
       setFocusRequest((n) => n + 1);
@@ -199,7 +224,8 @@ function ReportForm({
       // The charts page: its totals and bars change with this report.
       queryClient.invalidateQueries({ queryKey: ['student', 'stats'] }),
     ]);
-    navigate(STUDENT_HOME, { state: { notice: `گزارش ${formatJalali(date)} ثبت شد.` } });
+    void queryClient.invalidateQueries({ queryKey: motivationKey });
+    navigate(STUDENT_HOME, { state: { notice: `گزارش ${formatJalali(date)} ثبت شد.`, reportReceipt: saved } });
   }
 
   function onSubmit(e: FormEvent) {
@@ -233,7 +259,10 @@ function ReportForm({
           این روز قبلاً ثبت شده؛ با ذخیره، گزارش قبلی جایگزین می‌شود.
         </p>
       ) : null}
-      <form ref={formRef} className="form student-report-form" onSubmit={onSubmit} noValidate>
+      {existing?.feedback?.review ? <FeedbackReceipt value={existing.feedback} /> : null}
+      <FirstReportGuide first={firstReport} />
+      <form ref={formRef} className="form student-report-form" onSubmit={onSubmit} onBlur={() => void persistence.save()} noValidate>
+        <DraftStatus persistence={persistence} draft={draft} />
         {plan.tasks.map((task) => (
           <ReportTaskFields
             key={task.id}

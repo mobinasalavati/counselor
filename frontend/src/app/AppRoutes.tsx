@@ -26,7 +26,7 @@ export function AppRoutes() {
         <Route path="/" element={<DashboardPage />} />
         <Route path="/students" element={<StudentsPage />} />
         <Route path="/students/new" element={<NewStudentPage />} />
-        <Route path="/students/:studentId" element={<StudentPage />} />
+        <Route path="/students/:studentId/:section?" element={<StudentPage />} />
         <Route
           path="/students/:studentId/subjects/:subjectId/history"
           element={<SubjectHistoryPage />}

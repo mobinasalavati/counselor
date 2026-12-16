@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { isApiError } from '../api/errors';
 import { getMyPlan, listMyReports, sqk } from '../api/student';
 import { STUDENT_APP_NAME, useDocumentTitle } from '../app/useDocumentTitle';
@@ -14,14 +14,33 @@ import { isReportable, planPhase, reportableDays, reportFor } from './planView';
 import { planArchivePath, reportPath } from './paths';
 import { useStudentSession } from './StudentSession';
 import { studentErrorMessage } from './studentErrors';
+import { MotivationPanel } from './MotivationPanel';
+import { ReportSummary } from './ReportSummary';
+import { StudentPlanExplanation } from '../components/PlanExplanation';
+import type { Report } from '../api/types';
+import { deadlineLabel } from '../api/accountability';
+import { useReportingStatus } from './ReportingStatusContext';
+import { LatestReportFeedback } from './LatestReportFeedback';
 
 const HOME = { to: '/me', label: 'بازگشت به برنامه' };
 
 export function TodayPage() {
+  const location = useLocation();
+  const receipt = (location.state as { reportReceipt?: Report } | null)?.reportReceipt;
   const { profile } = useStudentSession();
   useDocumentTitle('برنامهٔ من', STUDENT_APP_NAME);
   const plan = useQuery({ queryKey: sqk.plan, queryFn: getMyPlan });
   const reports = useQuery({ queryKey: sqk.reports, queryFn: listMyReports });
+  const status = useReportingStatus();
+  const p = !plan.isError ? plan.data : undefined;
+  const list = !reports.isError ? reports.data : undefined;
+  const showToday = !!p && !!list && planPhase(p) === 'open' && isReportable(p, p.today);
+  const todayReport = p && list ? reportFor(list, p.plan.id, p.today) : undefined;
+  const duty = status?.today === p?.today ? status?.obligations.find(item => item.report_date === p?.today && item.plan_id === p?.plan.id && item.state !== 'cancelled') : undefined;
+  const submitted = !!todayReport || !!duty && (duty.submitted_at !== null || duty.state === 'on_time' || duty.state === 'late');
+  const finalized = !!duty && (duty.state === 'late' || !!status && Date.parse(duty.due_at) <= Date.parse(status.server_time));
+  const serverToday = status?.today ?? p?.today;
+  const latest = list ? [...list].filter(report => !serverToday || report.report_date <= serverToday).sort((a, b) => b.report_date.localeCompare(a.report_date) || Number(b.plan_id === p?.plan.id) - Number(a.plan_id === p?.plan.id) || b.updated_at.localeCompare(a.updated_at))[0] : undefined;
 
   // No active plan is a normal state for a student, not a failure. It wins over any cached plan: a
   // plan that closed while the student was using the app must not stay on screen.
@@ -40,11 +59,25 @@ export function TodayPage() {
           </p>
           <p className="muted">هر روز یک قدم؛ با ریتم خودت جلو برو.</p>
         </div>
-        <StudyArtwork variant="photo" className="welcome-photo" />
+        <StudyArtwork variant="student" className="welcome-photo" />
       </section>
+      {receipt && <ReportSummary report={receipt} tasks={plan.data?.tasks ?? []} />}
+      {showToday && p && <section className="today-action" aria-labelledby="today-action-title">
+        <span className="today-action-icon"><AppIcon name="edit" /></span>
+        <div>
+          <h2 id="today-action-title">گزارش امروز</h2>
+          <p><JalaliDate iso={p.today} weekday /></p>
+          <p>{duty?.state === 'waived' ? 'امروز از گزارش معافی.' : submitted ? 'گزارش امروزت ثبت شده؛ اگر لازم بود، می‌تونی مرورش کنی.' : 'امروزت هرطور گذشته، از همین‌جا ثبتش کن.'}</p>
+          {duty && !['waived', 'cancelled'].includes(duty.state) ? <p className="today-deadline">مهلت این گزارش: ساعت <bdi>{deadlineLabel(duty.due_at)}</bdi> به وقت تهران</p> : !duty && status?.today === p.today && !status.current_policy.enabled ? <p className="muted">گزارش امروز اختیاریه.</p> : null}
+        </div>
+        {duty?.state !== 'waived' && <Link className="btn btn-primary" to={reportPath(p.today)}>{submitted ? finalized ? 'مشاهدهٔ گزارش امروز' : 'ویرایش گزارش امروز' : 'ثبت گزارش امروز'}<AppIcon name="arrow" /></Link>}
+      </section>}
+      {!showToday && status?.reminder && status.reminder.report_date === status.today && <p className="alert"><Link to={reportPath(status.reminder.report_date)}>ثبت گزارش امروز</Link></p>}
+      {latest && <LatestReportFeedback key={`${latest.plan_id}/${latest.report_date}/${latest.revision ?? 0}`} report={latest} />}
+      <MotivationPanel />
       {noPlan ? (
         <div className="page-status">
-          <StudyArtwork />
+          <StudyArtwork variant="progress" />
           <p>هنوز برنامهٔ فعالی برای شما ثبت نشده است.</p>
         </div>
       ) : (
@@ -65,6 +98,8 @@ export function TodayPage() {
                   </div>
                 </div>
 
+                <StudentPlanExplanation planId={p.plan.id} />
+
                 <section className="student-section" aria-labelledby="student-days-title">
                   <div className="student-section-heading">
                     <h2 id="student-days-title"><AppIcon name="edit" /> گزارش روزانه</h2>
@@ -74,26 +109,12 @@ export function TodayPage() {
                     <QueryState query={reports} home={HOME} errorText={studentErrorMessage}>
                       {(list) => (
                         <>
-                          {isReportable(p, p.today) ? (
-                            <section className="today-action" aria-labelledby="today-action-title">
-                              <span className="today-action-icon"><AppIcon name="edit" /></span>
-                              <div>
-                                <h3 id="today-action-title">گزارش امروز</h3>
-                                <p>امروزت هرطور گذشته، از همین‌جا ثبتش کن.</p>
-                              </div>
-                              <Link className="btn btn-primary" to={reportPath(p.today)}>
-                                {reportFor(list, p.plan.id, p.today)
-                                  ? 'ویرایش گزارش امروز'
-                                  : 'ثبت گزارش امروز'}
-                                <AppIcon name="arrow" />
-                              </Link>
-                            </section>
-                          ) : null}
                           <DayList
                             days={reportableDays(p)}
                             today={p.today}
                             planId={p.plan.id}
                             reports={list}
+                            todayActionElsewhere={showToday}
                           />
                         </>
                       )}

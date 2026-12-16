@@ -10,6 +10,7 @@ import { planStatusLabel } from './planView';
 import { ReportReadOnly } from './ReportReadOnly';
 import { studentErrorMessage } from './studentErrors';
 import { TaskProgressList } from './TaskProgressList';
+import { StudentPlanExplanation } from '../components/PlanExplanation';
 
 const HOME = { to: STUDENT_PLANS, label: 'بازگشت به برنامه‌های قبلی' };
 
@@ -55,6 +56,8 @@ export function PlanArchivePage() {
                   </span>
                 </div>
               </div>
+
+              <StudentPlanExplanation planId={d.plan.id} />
 
               <section className="student-section" aria-labelledby="archive-tasks-title">
                 <div className="student-section-heading">

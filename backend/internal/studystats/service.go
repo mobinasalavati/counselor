@@ -166,7 +166,7 @@ func (s *Service) load(ctx context.Context, studentID int64, from, to time.Time)
 	byReport := make(map[int64]int, len(reportRows))
 	for _, r := range reportRows {
 		byReport[r.ID] = len(reports)
-		reports = append(reports, ReportFacts{Date: r.ReportDate.Time, PlanID: r.PlanID, Entries: []EntryFacts{}})
+		reports = append(reports, ReportFacts{Date: r.ReportDate.Time, PlanID: r.PlanID, Entries: []EntryFacts{}, UnknownTime: r.ActivityKind == "unassigned"})
 		reportIDs = append(reportIDs, r.ID)
 	}
 	if len(reportIDs) > 0 {

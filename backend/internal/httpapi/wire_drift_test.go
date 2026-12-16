@@ -68,7 +68,7 @@ func TestReportingWireStructsAreDecodedDirectly(t *testing.T) {
 		v    any
 		want []string
 	}{
-		{"UpsertInput", reporting.UpsertInput{}, []string{"entries", "note"}},
+		{"UpsertInput", reporting.UpsertInput{}, []string{"entries", "note", "report_revision"}},
 		{"EntryInput", reporting.EntryInput{}, []string{"amount", "blank", "correct", "minutes", "task_id", "wrong"}},
 	} {
 		if got := jsonTags(t, tc.v); !reflect.DeepEqual(got, tc.want) {
@@ -93,7 +93,7 @@ func TestAnalyticsWireNames(t *testing.T) {
 			"ai_notes", "attempted_total", "baseline_level", "completion_pct", "priority", "score_pct", "subject_id", "subject_name", "trend",
 		}},
 		{"DashboardCard", analytics.DashboardCard{}, []string{
-			"active_plan", "days_to_exam", "exam_date", "grade", "name", "student_id", "target_rank", "track",
+			"active_plan", "days_to_exam", "exam_date", "grade", "name", "overdue_reports", "student_id", "target_rank", "track", "unsettled_reports",
 		}},
 		{"ActivePlanStatus", analytics.ActivePlanStatus{}, []string{
 			"adherence_pct", "days_to_end", "elapsed_days", "end_date", "expected_pct", "last_report_date", "overall_completion_pct", "plan_days", "plan_id",
@@ -114,7 +114,7 @@ func TestAnalyticsWireNames(t *testing.T) {
 		{"Dashboard", analytics.Dashboard{}, []string{"students", "today"}},
 		{"SubjectHistory", analytics.SubjectHistory{}, []string{"points", "subject_id", "subject_name"}},
 		{"Report (GET /plans/:id/reports element)", reporting.Report{}, []string{
-			"created_at", "entries", "note", "plan_id", "report_date", "updated_at",
+			"activity_kind", "created_at", "entries", "feedback", "note", "plan_id", "report_date", "revision", "updated_at",
 		}},
 		{"StudentPlanItem", reporting.StudentPlanItem{}, []string{
 			"activated_at", "completed_at", "current", "end_date", "id", "planned_end_date", "start_date", "status",

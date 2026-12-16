@@ -24,6 +24,7 @@ export function invalidatePlan(
     ...(opts.skipPlan ? [] : [qk.plan(planId)]),
     qk.studentPlans(studentId),
     qk.student(studentId),
+    ['studentStats', studentId],
     ['students'],
     qk.dashboard,
     ...(opts.analysis ? [qk.analysis(planId)] : []),

@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, datesInRange, daysInclusive, isIsoDate, tehranToday } from './dates';
+import { addDays, datesInRange, daysInclusive, isIsoDate, nextTehranMidnight, tehranToday } from './dates';
 
 describe('dates', () => {
+  it('finds the next Tehran midnight from server time across year boundaries', () => {
+    expect(nextTehranMidnight('2026-12-31T23:59:50+03:30')).toBe(Date.parse('2027-01-01T00:00:00+03:30'));
+    expect(nextTehranMidnight('2026-10-08T00:00:00+03:30')).toBe(Date.parse('2026-10-09T00:00:00+03:30'));
+  });
   it('tehranToday uses UTC+03:30', () => {
     expect(tehranToday(new Date('2026-10-08T20:30:00Z'))).toBe('2026-10-09');
     expect(tehranToday(new Date('2026-10-08T20:29:59Z'))).toBe('2026-10-08');

@@ -53,10 +53,10 @@ export function LoginPage() {
           <p className="counselor-login-title">هر مسیر روشن،<br />با همراهی شروع می‌شود.</p>
           <p>برای برنامه‌ریزی دقیق‌تر و همراهی نزدیک‌تر با دانش‌آموزانتان.</p>
         </div>
-        <StudyArtwork variant="photo" />
+        <StudyArtwork variant="counselor" className="login-workspace-art" />
       </aside>
       <div className="login counselor-login-form">
-        <StudyArtwork />
+        <StudyArtwork variant="report" />
         <p className="eyebrow"><AppIcon name="book" /> همراه مسیر یادگیری</p>
         <h1>ورود</h1>
         <p className="muted">برای ادامه با حساب مشاور وارد شوید.</p>

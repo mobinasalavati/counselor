@@ -3,6 +3,7 @@ package students
 
 import (
 	"github.com/jackc/pgx/v5/pgxpool"
+	"time"
 
 	"konkoor/internal/auth"
 	"konkoor/internal/store"
@@ -21,8 +22,25 @@ type Service struct {
 	pool  *pgxpool.Pool
 	q     *store.Queries
 	creds CredentialIssuer
+	loc   *time.Location
+	now   func() time.Time
 }
 
-func New(pool *pgxpool.Pool, creds CredentialIssuer) *Service {
-	return &Service{pool: pool, q: store.New(pool), creds: creds}
+type ClockOptions struct {
+	Location *time.Location
+	Now      func() time.Time
+}
+
+func New(pool *pgxpool.Pool, creds CredentialIssuer, options ...ClockOptions) *Service {
+	loc := time.FixedZone("Asia/Tehran", 12600)
+	now := time.Now
+	if len(options) > 0 {
+		if options[0].Location != nil {
+			loc = options[0].Location
+		}
+		if options[0].Now != nil {
+			now = options[0].Now
+		}
+	}
+	return &Service{pool: pool, q: store.New(pool), creds: creds, loc: loc, now: now}
 }

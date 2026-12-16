@@ -5,6 +5,8 @@
  *   ['students'], qk.dashboard, and on completion also qk.analysis(id).
  */
 export const qk = {
+  studentStats: (id: number, scale: 'day' | 'week' | 'month', date?: string) =>
+    ['studentStats', id, scale, date ?? 'today'] as const,
   me: ['me'],
   dashboard: ['dashboard'],
   students: (archived: boolean) => ['students', { archived }],

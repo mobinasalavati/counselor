@@ -1,5 +1,11 @@
 import { apiRequest } from './client';
-import type { Dashboard, PlanAnalysis, Report, SubjectHistory } from './types';
+import type { Dashboard, ISODate, PlanAnalysis, Report, Stats, StatsScale, SubjectHistory } from './types';
+
+/** The same server-computed charts as the student view, scoped to a counselor-owned student. */
+export function getStudentStats(studentId: number, scale: StatsScale, date?: ISODate): Promise<Stats> {
+  const query = date === undefined ? `scale=${scale}` : `scale=${scale}&date=${date}`;
+  return apiRequest<Stats>('GET', `/students/${studentId}/stats?${query}`);
+}
 
 export function getDashboard(): Promise<Dashboard> {
   return apiRequest<Dashboard>('GET', '/dashboard');

@@ -6,6 +6,8 @@ import { AppIcon } from '../components/AppIcon';
 
 export function Layout() {
   const { counselor, signOut } = useAuth();
+  const counselorName = counselor?.name?.trim();
+  const displayedName = counselorName?.toLowerCase() === 'counselor' ? 'مشاور' : counselorName;
   const [leaving, setLeaving] = useState(false);
 
   async function onSignOut() {
@@ -28,10 +30,10 @@ export function Layout() {
           <NavLink to="/" end>
             <AppIcon name="home" />داشبورد
           </NavLink>
-          <NavLink to="/students"><AppIcon name="users" />دانش‌آموزان</NavLink>
+          <NavLink data-tour="counselor-students" to="/students"><AppIcon name="users" />دانش‌آموزان</NavLink>
         </nav>
         <div className="app-user">
-          <span className="counselor-name">{counselor?.name}</span>
+          <span className="counselor-name">{displayedName}</span>
           <button
             type="button"
             className="btn btn-quiet"

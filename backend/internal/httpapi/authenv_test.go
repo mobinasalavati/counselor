@@ -15,9 +15,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 
+	"konkoor/internal/accountability"
 	"konkoor/internal/analytics"
 	"konkoor/internal/auth"
 	"konkoor/internal/httpapi"
+	"konkoor/internal/motivation"
 	"konkoor/internal/plans"
 	"konkoor/internal/ratelimit"
 	"konkoor/internal/reporting"
@@ -93,16 +95,18 @@ func newAuthEnvWith(t *testing.T, tweak func(d *httpapi.Deps, clock *fakeClock))
 	}
 	logger, logs := newLogger()
 	deps := httpapi.Deps{
-		Logger:       logger,
-		DB:           pool,
-		Auth:         svc,
-		Students:     students.New(pool, svc),
-		Plans:        plans.New(pool, plans.Options{Location: tehran, Now: clock.Now}),
-		Reporting:    reporting.New(pool, reporting.Options{Location: tehran, CutoffHour: 10, Now: clock.Now}),
-		Analytics:    analytics.New(pool, analytics.Options{Location: tehran, Now: clock.Now}),
-		Stats:        studystats.New(pool, studystats.Options{Location: tehran, Now: clock.Now}),
-		CookieSecure: true,
-		Limits:       httpapi.NewLimits(ratelimit.WithClock(clock.Now)),
+		Motivation:     motivation.New(pool, motivation.Options{Location: tehran, CutoffHour: 10, Now: clock.Now}),
+		Accountability: accountability.New(pool, accountability.Options{Location: tehran, Now: clock.Now}),
+		Logger:         logger,
+		DB:             pool,
+		Auth:           svc,
+		Students:       students.New(pool, svc),
+		Plans:          plans.New(pool, plans.Options{Location: tehran, Now: clock.Now}),
+		Reporting:      reporting.New(pool, reporting.Options{Location: tehran, CutoffHour: 10, Now: clock.Now}),
+		Analytics:      analytics.New(pool, analytics.Options{Location: tehran, Now: clock.Now}),
+		Stats:          studystats.New(pool, studystats.Options{Location: tehran, Now: clock.Now}),
+		CookieSecure:   true,
+		Limits:         httpapi.NewLimits(ratelimit.WithClock(clock.Now)),
 	}
 	if tweak != nil {
 		tweak(&deps, clock)

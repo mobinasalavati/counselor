@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"konkoor/internal/accountability"
 	"konkoor/internal/analytics"
 	"konkoor/internal/domain"
 	"konkoor/internal/store"
@@ -50,11 +51,12 @@ func (s *Service) Complete(ctx context.Context, counselorID, id int64) (Completi
 		if !CanTransition(p.Status, StatusCompleted) {
 			return ErrPlanNotCompletable.With(map[string]any{"status": p.Status})
 		}
-		cutoff := s.today()
+		reference := s.now()
+		cutoff := domain.TodayIn(reference, s.loc)
 		if cutoff.Before(p.StartDate.Time) {
 			return ErrPlanNotStarted
 		}
-		row, a, err := s.completeLocked(ctx, q, counselorID, p, cutoff, aiStatus)
+		row, a, err := s.completeLocked(ctx, q, counselorID, p, cutoff, reference, aiStatus)
 		if err != nil {
 			return err
 		}
@@ -88,7 +90,14 @@ func (s *Service) Complete(ctx context.Context, counselorID, id int64) (Completi
 // already refused cutoff < start_date. A report of the plan dated after cutoff makes the UPDATE match no
 // row: ErrReportsOutsideRange. Then the analysis is computed on the updated row and written; the returned
 // analysis is the stored one (Stored true, AIStatus aiStatus).
-func (s *Service) completeLocked(ctx context.Context, q *store.Queries, counselorID int64, p store.StudyPlan, cutoff time.Time, aiStatus string) (store.StudyPlan, analytics.PlanAnalysis, error) {
+func (s *Service) completeLocked(ctx context.Context, q *store.Queries, counselorID int64, p store.StudyPlan, cutoff, reference time.Time, aiStatus string) (store.StudyPlan, analytics.PlanAnalysis, error) {
+	today := reference.In(s.loc).Format(domain.DateLayout)
+	if err := accountability.CheckClosure(ctx, q, p.ID, today); err != nil {
+		return store.StudyPlan{}, analytics.PlanAnalysis{}, err
+	}
+	if err := accountability.CancelFuture(ctx, q, p.ID, today); err != nil {
+		return store.StudyPlan{}, analytics.PlanAnalysis{}, err
+	}
 	row, err := q.CompletePlanForCounselor(ctx, store.CompletePlanForCounselorParams{
 		Cutoff: domain.PgDate(cutoff), ID: p.ID, CounselorID: counselorID,
 	})
