@@ -17,7 +17,9 @@ import (
 	"konkoor/internal/testdb"
 )
 
-var wantTables = []string{
+// wantTablesThrough11 is the schema after migration 00011, before the nightly-reporting
+// (00012) and report-motivation (00013) migrations.
+var wantTablesThrough11 = []string{
 	"ai_generations",
 	"counselor_sessions",
 	"counselors",
@@ -32,7 +34,42 @@ var wantTables = []string{
 	"tasks",
 }
 
+var wantTables = []string{
+	"ai_generations",
+	"counselor_sessions",
+	"counselors",
+	"daily_reports",
+	"motivation_badges",
+	"motivation_config",
+	"motivation_enrollments",
+	"motivation_goals",
+	"motivation_points",
+	"motivation_weeks",
+	"plan_analyses",
+	"plan_explanations",
+	"plan_subject_analyses",
+	"report_drafts",
+	"report_obligations",
+	"report_reviews",
+	"student_reporting_policies",
+	"student_sessions",
+	"students",
+	"study_plans",
+	"subjects",
+	"task_progress",
+	"tasks",
+}
+
 var wantFunctions = []string{
+	"detach_plan_report_drafts",
+	"enforce_plan_subject_analysis_same_student",
+	"enforce_progress_matches_task_type",
+	"guard_task_type_after_progress",
+	"set_updated_at",
+	"settle_obligation_report_draft",
+}
+
+var wantFunctionsThrough11 = []string{
 	"enforce_plan_subject_analysis_same_student",
 	"enforce_progress_matches_task_type",
 	"guard_task_type_after_progress",
@@ -199,7 +236,7 @@ func TestMigrations_AIGenerationsCreatedAtIndex(t *testing.T) {
 	if _, found := aiCreatedAtIndexDef(t, db); found {
 		t.Fatal("index still present after down to 9")
 	}
-	if got := publicTables(t, db); !slices.Equal(got, wantTables) {
+	if got := publicTables(t, db); !slices.Equal(got, wantTablesThrough11) {
 		t.Fatalf("tables after down to 9 = %v", got)
 	}
 
@@ -257,7 +294,7 @@ func TestMigration00011_MinutesColumn(t *testing.T) {
 	if _, found := progressMinutesNullable(t, db); found {
 		t.Fatal("minutes column still present after down to 10")
 	}
-	if got := publicTables(t, db); !slices.Equal(got, wantTables) {
+	if got := publicTables(t, db); !slices.Equal(got, wantTablesThrough11) {
 		t.Fatalf("tables after down to 10 = %v", got)
 	}
 
@@ -266,5 +303,49 @@ func TestMigration00011_MinutesColumn(t *testing.T) {
 	}
 	if _, found := progressMinutesNullable(t, db); !found {
 		t.Fatal("minutes column missing after the second up")
+	}
+}
+
+// Migrations 00012 and 00013 add the reporting and motivation tables plus two trigger
+// functions; rolling back to 11 must restore exactly the earlier schema.
+func TestMigrations_00012And00013_DownToElevenRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("pgx", testdb.NewEmpty(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	migrations, err := fs.Sub(dbassets.Migrations, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	if got := ourFunctions(t, db); !slices.Equal(got, wantFunctions) {
+		t.Fatalf("functions after up = %v, want %v", got, wantFunctions)
+	}
+
+	if _, err := provider.DownTo(ctx, 11); err != nil {
+		t.Fatalf("down to 11: %v", err)
+	}
+	if got := publicTables(t, db); !slices.Equal(got, wantTablesThrough11) {
+		t.Fatalf("tables after down to 11 = %v, want %v", got, wantTablesThrough11)
+	}
+	if got := ourFunctions(t, db); !slices.Equal(got, wantFunctionsThrough11) {
+		t.Fatalf("functions after down to 11 = %v, want %v", got, wantFunctionsThrough11)
+	}
+
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("second up: %v", err)
+	}
+	if got := publicTables(t, db); !slices.Equal(got, wantTables) {
+		t.Fatalf("tables after second up = %v", got)
 	}
 }
