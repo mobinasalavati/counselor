@@ -45,6 +45,8 @@ docker compose -f docker-compose.dev.yml run --rm --no-deps frontend npm test --
 
 Integration tests read `TEST_DATABASE_URL` and create/drop a fresh database per test (`internal/testdb`).
 
+Frontend `npm run build` checks production sources with `tsconfig.build.json` before bundling. `npm run typecheck` continues to check the whole frontend, including tests and their helpers.
+
 ## Database workflow
 
 ```bash
@@ -96,7 +98,7 @@ All routes are under `/api/v1`, need the `cs_session` cookie (401 otherwise), se
 - Subjects are archived, never deleted, and there is no unarchive endpoint, so an archived subject's name stays reserved for that student (creating or renaming another subject to it answers `409 subject_name_taken`). Archived students cannot receive subjects or plans (`409 student_archived`).
 
 **Plans and tasks**
-- Plan states: `draft -> active` (approve), `draft|active -> cancelled` (cancel), `active -> completed` (`POST /plans/:id/complete`, below). Only drafts can be deleted or have tasks created, edited or deleted (otherwise `409 plan_not_draft`); `PATCH` on a completed or cancelled plan is `409 plan_not_editable` and `cancel` on one is `409 plan_not_cancellable`. `PATCH /plans/:id` (dates) works on draft and active plans; on an active plan the range may not move so that an existing daily report falls outside it. A student has at most one draft and one active plan, and plan date ranges may not overlap.
+- Plan states: `draft -> active` (approve), `draft|active -> cancelled` (cancel), `active -> completed` (`POST /plans/:id/complete`, below). Only drafts can be deleted (otherwise `409 plan_not_draft`); tasks can be created, edited and deleted on a draft **or an active** plan, while a completed or cancelled plan answers `409 plan_not_editable`. On an active plan a task that already has progress entries cannot be deleted or have its subject, type or unit changed (`409 task_has_reports`), and the last remaining task cannot be deleted (`409 last_active_task`); every task write locks the plan row `FOR UPDATE` first; `PATCH` on a completed or cancelled plan is `409 plan_not_editable` and `cancel` on one is `409 plan_not_cancellable`. `PATCH /plans/:id` (dates) works on draft and active plans; on an active plan the range may not move so that an existing daily report falls outside it. A student has at most one draft and one active plan, and plan date ranges may not overlap.
 - Task fields: `subject_id`, `title`, `task_type` (`study` or `test`), `target_value`, `unit` (`question` exactly for `test`, one of `page`/`session`/`chapter`/`item` for `study`), optional `weight` (integer, defaults to `1`). A missing or `null` `target_value` is treated as `0` and is reported as `must_be_positive`; a target that rounds to zero is rejected the same way. `source` is always `counselor` through the API.
 - `POST /plans/:id/approve` needs at least one task. Its body is optional: absent, blank, `null` and `{}` all mean "do not replace". If the student already has an active plan it answers `409 active_plan_exists`; send `{"replace_active": true}` to close the old plan and activate the draft in one transaction. An old plan that **has started** (today is on or after its `start_date`) is completed exactly like `POST /plans/:id/complete` (below, analysis included) at the cutoff `min(today, draft.start_date - 1)`: its `end_date` becomes `min(end_date, cutoff)`, so its range ends before the draft starts and the ranges never overlap. That answers `409 plan_overlap` only when the draft starts on or before the old plan's first day (cancel the old plan instead), and `409 reports_outside_range` when a report of the old plan is dated after the cutoff (a draft starting today or in the past); in both cases everything rolls back. An old plan that **has not started yet** never ran, so it is **cancelled**, not completed: no analysis is stored, its dates are kept, and any draft range is accepted (cancelled plans never count as overlapping). Approving a draft for an archived student answers `409 student_archived` (also with `replace_active`); cancel and delete still work for such plans.
 - `POST /plans/:id/complete` (empty or absent body) closes an active plan and answers `200 {"plan", "analysis"}`: the plan with `status: "completed"` and the stored analysis (shape in "Analytics and dashboard"). The cutoff is **today in Tehran**: the plan's `end_date` becomes `min(end_date, today)`. A plan that is not active is `409 plan_not_active` with `details.status` (the current status); an active plan whose `start_date` is after today is `409 plan_not_started` (it never ran: cancel it instead). Completing the plan of an archived student is allowed. The analysis is computed and stored in the same transaction as the status change. Completion is final: no report can be written for the plan afterwards, including today's and, before the cutoff, yesterday's: completion closes the window at once, even before `REPORT_CUTOFF_HOUR` (the student's `PUT /s/me/reports/:date` answers `plan_not_active`).
@@ -109,7 +111,7 @@ All routes are under `/api/v1`, need the `cs_session` cookie (401 otherwise), se
 **Errors** use the spec §3-3 envelope `{"error": {"code", "message", "details"}}`:
 - `400 validation_failed` with `details.fields` (`{"<field>": "<reason>"}`; batch items are reported as `tasks[<index>].<field>`, `subjects[<index>].<field>`). Malformed JSON, a wrong type or a wrong-shaped body is also a 400.
 - `413 payload_too_large` for bodies over 64 KiB.
-- `409` with one of: `plan_not_draft`, `plan_not_cancellable`, `plan_not_editable`, `plan_empty`, `active_plan_exists`, `draft_plan_exists`, `plan_overlap`, `plan_referenced` (a plan that another plan builds on cannot be deleted: cancel it), `reports_outside_range`, `plan_not_active` (complete: only an active plan can be completed; `details.status`), `plan_not_started` (complete: the plan starts after today), `plan_not_completed` (generate-next and the analysis read: the plan is not completed; `details.status`), `plan_not_latest` (generate-next: a later plan of the student exists), `subject_name_taken`, `student_archived`.
+- `409` with one of: `task_has_reports`, `last_active_task`, `plan_not_draft`, `plan_not_cancellable`, `plan_not_editable`, `plan_empty`, `active_plan_exists`, `draft_plan_exists`, `plan_overlap`, `plan_referenced` (a plan that another plan builds on cannot be deleted: cancel it), `reports_outside_range`, `plan_not_active` (complete: only an active plan can be completed; `details.status`), `plan_not_started` (complete: the plan starts after today), `plan_not_completed` (generate-next and the analysis read: the plan is not completed; `details.status`), `plan_not_latest` (generate-next: a later plan of the student exists), `subject_name_taken`, `student_archived`.
 
 ## Student daily reporting (student API)
 
@@ -153,6 +155,34 @@ Five routes under `/api/v1/s/me`, all behind the student session: the `st_sessio
 
 The counselor reads these reports with `GET /plans/:id/reports` (see "Students, subjects and plans"); the analysis is described next.
 
+## Nightly reporting and motivation (migrations 00012 and 00013)
+
+Each day of an active plan can carry a **report obligation** (`report_obligations`, one per plan day, state `open`, `submitted`, `waived` or `cancelled`) with a deadline in Tehran time. Both the obligation `due_at` check and the date rules assume `Asia/Tehran`, so keep `APP_TIMEZONE` at that value. A counselor sets a per-student **reporting policy** (enabled flag, deadline as minutes after midnight, 1-1439, effective from a date); a student with an overdue open obligation is blocked from the other student routes (`409 report_required`) until the report is submitted or the counselor waives it. Specification: `docs/superpowers/specs/2026-12-13-nightly-report-accountability-design.md`.
+
+Counselor routes (under `/api/v1`, the `cs_session` cookie, `no-store`, another counselor's data is `404`):
+
+| Route | Purpose |
+|---|---|
+| `GET/PUT /students/:id/reporting-policy` | Read or change the student's policy. |
+| `GET /students/:id/reporting-status` | The student's reporting state and obligations as the counselor sees them. |
+| `POST /students/:id/reporting-waivers` | Waive one obligation; a non-blank reason (at most 1000 characters) is required. |
+| `GET/PUT /plans/:id/reports/:date/review` | Read or write the counselor's reaction (`seen`, `encourage` or `discuss`) and a message of at most 1000 characters on one report. |
+| `GET/PUT /plans/:id/explanation` | Read or write the counselor's plan explanation (1-2000 characters) shown to the student. |
+
+Student routes (under `/api/v1/s/me`, the `st_session` cookie):
+
+| Route | Purpose |
+|---|---|
+| `GET /reporting-status` | The student's own obligations; reachable even while reports are overdue. |
+| `GET/PUT /report-obligations/:id` | Load and submit the nightly form of one obligation. |
+| `GET /report-drafts`, `GET/PUT /report-drafts/:plan_id/:date` | Autosaved server-side draft of an unsent report. |
+| `GET /motivation`, `PUT /motivation/goal` | Points, badges and the weekly goal (1-7 reported days). |
+| `GET /plans/:id/reports/:date/review`, `GET /plans/:id/explanation` | What the counselor wrote. |
+
+Draft rules: a draft is optimistic-concurrency controlled (`revision`, `base_report_revision`, `task_revision`), its `data` may not exceed 60 KiB (a validation error `data`: `invalid`, because the request body limit is 64 KiB) and each value 16 KiB; the table allows 128 KiB of stored jsonb. A draft of a cancelled or completed plan, or of a waived or cancelled obligation, expires 7 days after that event; it is purged when it is next read, there is no background cleanup.
+
+New `409` codes: `report_required` (finish the overdue reports first), `report_obligations_unresolved` (a plan cannot be completed or replaced while required reports are unsettled), `report_obligations_outside_range` (a date change would drop unsettled days), `report_finalized` (the report can no longer change), `report_tasks_changed` (the plan's tasks changed since the form was loaded), `report_changed` (the report was changed elsewhere), `report_form_updated` (use the nightly form for that day instead of `PUT /s/me/reports/:date`), `draft_changed` (the draft was saved from another device) and `plan_content_changed` (the plan changed since the explanation was written).
+
 ## Analytics and dashboard (counselor API)
 
 Every number is computed in Go from the raw reports and pinned by tests; no LLM is involved (Phase 9 adds the AI notes on top of these numbers). The routes sit behind the counselor session like the rest of the counselor API (read-only apart from `POST /plans/:id/complete`; `no-store`); another counselor's data is `404`. The formulas are those of spec §6 (`docs/superpowers/specs/2026-10-07-exam-counselor-assistant-design-v2.md`), in one line each:
@@ -183,7 +213,7 @@ Every number is computed in Go from the raw reports and pinned by tests; no LLM 
 
 **Subject history.** `points[]` has one point per completed plan of the student that has a task of the subject, oldest `end_date` first: `plan_id`, `start_date`, `end_date`, `completion_pct`, `score_pct`, `attempted_total`. An archived subject keeps its history; a subject of another student is `404`.
 
-**Concurrency.** `complete` takes only the plan row `FOR UPDATE`, while a report upsert holds the same row `FOR SHARE` (the global lock order is student `FOR SHARE` -> plan -> report row -> task -> subject `FOR SHARE`). A report racing a completion is therefore either committed first and counted in the stored analysis, or it waits and is refused with `plan_not_active`; it is never lost silently, and a double-clicked complete stores exactly one analysis. `replace_active` locks the draft and then the old active plan, both `FOR UPDATE`; `generate-next` takes the student `FOR SHARE` and then the subjects `FOR SHARE`.
+**Concurrency.** `complete` takes only the plan row `FOR UPDATE`, while a report upsert holds the same row `FOR SHARE` (the global lock order is student -> plan -> report obligation -> report row -> task -> subject `FOR SHARE`; the student and subject locks are `FOR SHARE`, task edits take the plan `FOR UPDATE`). A report racing a completion is therefore either committed first and counted in the stored analysis, or it waits and is refused with `plan_not_active`; it is never lost silently, and a double-clicked complete stores exactly one analysis. `replace_active` locks the draft and then the old active plan, both `FOR UPDATE`; `generate-next` takes the student `FOR SHARE` and then the subjects `FOR SHARE`.
 
 ## Study statistics (student and counselor API)
 
@@ -330,7 +360,7 @@ The production stack is `docker-compose.yml` (compose project `konkoor-prod`) pl
 
 | Service | What it is |
 |---|---|
-| `nginx` | The only public service: ports 80 and 443. Serves the built frontend, proxies `/api/v1/` and `/s/` to the backend, terminates TLS, adds the security headers and the edge rate limits. Fixed address `172.31.250.10` on the network `konkoor-prod_edge` (`172.31.250.0/24`). |
+| `nginx` | The only public service: HTTP on `${HTTP_PORT:-80}`, plus port 443 with the TLS overlay. Serves the built frontend, proxies `/api/v1/` and `/s/` to the backend, terminates TLS, adds the security headers and the edge rate limits. Fixed address `172.31.250.10` on the network `konkoor-prod_edge` (`172.31.250.0/24`). |
 | `backend` | The Go API. Publishes nothing; reachable only from nginx. Read-only filesystem, no capabilities, no `env_file`: only the variables listed in `docker-compose.yml` reach it. |
 | `postgres` | PostgreSQL 16, data in the `pgdata` volume. Publishes nothing. |
 | `backup` | Opt-in (profile `backup`): nightly `pg_dump` into a restic repository off the host, with a freshness healthcheck. |
