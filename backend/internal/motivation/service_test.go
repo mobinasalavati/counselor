@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -152,5 +154,26 @@ func TestSchemaRejectsCrossStudentDraftAndZeroRevision(t *testing.T) {
 		if !errors.As(err, &pg) || (pg.Code != "23514" && pg.Code != "23503") {
 			t.Fatalf("constraint missing %v", err)
 		}
+	}
+}
+
+// A draft too big for the 64 KiB request body is a validation error from the service, never
+// a bare 413 from the HTTP layer, and the largest allowed draft is still accepted.
+func TestSaveDraftRejectsOversizedDataAsValidation(t *testing.T) {
+	e := setup(t)
+	big := func(n int) DraftInput {
+		parts := make([]string, 0, n)
+		for i := 0; i < n; i++ {
+			parts = append(parts, fmt.Sprintf(`"k%d":"%s"`, i, strings.Repeat("x", 15000)))
+		}
+		return DraftInput{TaskRevision: "fixture", Data: json.RawMessage(`{"values":{` + strings.Join(parts, ",") + `}}`)}
+	}
+	if _, err := e.svc.SaveDraft(ctx, e.sid, e.pid, "2026-10-08", big(4)); err != nil { // ~60,070 bytes
+		t.Fatalf("a draft just under the limit must be accepted: %v", err)
+	}
+	_, err := e.svc.SaveDraft(ctx, e.sid, e.pid, "2026-10-08", big(5)) // ~75,090 bytes
+	var verr *domain.ValidationError
+	if !errors.As(err, &verr) || verr.Fields["data"] != "invalid" {
+		t.Fatalf("an oversized draft must be a validation error on data, got %v", err)
 	}
 }

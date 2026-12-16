@@ -16,6 +16,11 @@ import (
 	"konkoor/internal/txn"
 )
 
+// maxDraftDataBytes keeps a draft (plus its small envelope) under the 64 KiB request-body limit,
+// so an oversized draft is a validation error rather than a 413. The report_drafts table allows
+// 128 KiB because jsonb normalises whitespace, so the stored text can be a little longer.
+const maxDraftDataBytes = 60 << 10
+
 type DraftInput struct {
 	Revision           int64           `json:"revision"`
 	BaseReportRevision int64           `json:"base_report_revision"`
@@ -159,7 +164,7 @@ func (s *Service) SaveDraft(ctx context.Context, sid, pid int64, day string, in 
 		Values map[string]string `json:"values"`
 		Kind   string            `json:"kind"`
 	}
-	if in.Revision < 0 || in.BaseReportRevision < 0 || len(in.TaskRevision) > 128 || len(in.Data) > 131072 || json.Unmarshal(in.Data, &data) != nil || data.Values == nil || len(data.Values) > 1000 || (data.Kind != "" && data.Kind != "tasks" && data.Kind != "no_study" && data.Kind != "unassigned") {
+	if in.Revision < 0 || in.BaseReportRevision < 0 || len(in.TaskRevision) > 128 || len(in.Data) > maxDraftDataBytes || json.Unmarshal(in.Data, &data) != nil || data.Values == nil || len(data.Values) > 1000 || (data.Kind != "" && data.Kind != "tasks" && data.Kind != "no_study" && data.Kind != "unassigned") {
 		return DraftEnvelope{}, &domain.ValidationError{Fields: map[string]string{"data": "invalid"}}
 	}
 	for _, v := range data.Values {
