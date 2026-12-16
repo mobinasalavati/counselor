@@ -66,7 +66,14 @@ func (s *Service) studentPlan(ctx context.Context, q *store.Queries, sid, pid in
 		return store.StudyPlan{}, domain.ErrStudentArchived
 	}
 	p, err := q.LockAccountabilityPlanShare(ctx, store.LockAccountabilityPlanShareParams{ID: pid, StudentID: sid})
-	return p, missing(err)
+	if err != nil {
+		return p, missing(err)
+	}
+	// A plan that was never activated is invisible to the student, exactly like the plan detail route.
+	if !p.ActivatedAt.Valid {
+		return store.StudyPlan{}, domain.ErrNotFound
+	}
+	return p, nil
 }
 func (s *Service) counselorPlan(ctx context.Context, q *store.Queries, cid, pid int64) (store.StudyPlan, error) {
 	p, err := q.GetPlanForCounselor(ctx, store.GetPlanForCounselorParams{ID: pid, CounselorID: cid})

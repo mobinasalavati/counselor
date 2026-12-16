@@ -177,3 +177,17 @@ func TestSaveDraftRejectsOversizedDataAsValidation(t *testing.T) {
 		t.Fatalf("an oversized draft must be a validation error on data, got %v", err)
 	}
 }
+
+// A plan that was never activated is not the student's to see: its draft routes answer not found.
+func TestDraftOfNeverActivatedPlanIsNotFound(t *testing.T) {
+	e := setup(t)
+	if _, err := e.pool.Exec(ctx, `UPDATE study_plans SET status='draft',activated_at=NULL WHERE id=$1`, e.pid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.GetDraft(ctx, e.sid, e.pid, "2026-10-08"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("GetDraft = %v, want not found", err)
+	}
+	if _, err := e.svc.SaveDraft(ctx, e.sid, e.pid, "2026-10-08", inputDraft(0, 0, "x")); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("SaveDraft = %v, want not found", err)
+	}
+}

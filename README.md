@@ -175,7 +175,7 @@ Student routes (under `/api/v1/s/me`, the `st_session` cookie):
 |---|---|
 | `GET /reporting-status` | The student's own obligations; reachable even while reports are overdue. |
 | `GET/PUT /report-obligations/:id` | Load and submit the nightly form of one obligation. |
-| `GET /report-drafts`, `GET/PUT /report-drafts/:plan_id/:date` | Autosaved server-side draft of an unsent report. |
+| `GET /report-drafts`, `GET/PUT /report-drafts/:plan_id/:date` | Autosaved server-side draft of an unsent report; a plan that was never activated is `404`, like its detail route. |
 | `GET /motivation`, `PUT /motivation/goal` | Points, badges and the weekly goal (1-7 reported days). |
 | `GET /plans/:id/reports/:date/review`, `GET /plans/:id/explanation` | What the counselor wrote. |
 
