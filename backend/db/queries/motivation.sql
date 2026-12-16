@@ -35,6 +35,9 @@ ON CONFLICT(plan_id,report_date) DO UPDATE SET revision=report_drafts.revision+1
 task_revision=EXCLUDED.task_revision,data=EXCLUDED.data,updated_at=EXCLUDED.updated_at,expires_at=EXCLUDED.expires_at
 RETURNING *;
 
+-- name: PurgeExpiredReportDrafts :execrows
+DELETE FROM report_drafts WHERE expires_at IS NOT NULL AND expires_at <= sqlc.arg(now_time)::timestamptz;
+
 -- name: ConsumeReportDraft :exec
 DELETE FROM report_drafts WHERE student_id=sqlc.arg(student_id) AND plan_id=sqlc.arg(plan_id) AND report_date=sqlc.arg(report_date)::date;
 

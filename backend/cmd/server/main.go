@@ -89,9 +89,17 @@ func run(logger *slog.Logger) error {
 		defer close(purgeDone)
 		authSvc.RunPurgeLoop(purgeCtx, logger, sessionPurgeInterval)
 	}()
+	// Expired report drafts are deleted by the same cadence; reads only hide them.
+	draftPurgeDone := make(chan struct{})
+	go func() {
+		defer close(draftPurgeDone)
+		motivation.New(pool, motivation.Options{Location: cfg.Location, CutoffHour: cfg.ReportCutoffHour}).
+			RunPurgeLoop(purgeCtx, logger, sessionPurgeInterval)
+	}()
 	defer func() {
 		cancelPurge()
 		<-purgeDone
+		<-draftPurgeDone
 	}()
 
 	srv := &http.Server{

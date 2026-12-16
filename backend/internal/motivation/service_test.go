@@ -191,3 +191,26 @@ func TestDraftOfNeverActivatedPlanIsNotFound(t *testing.T) {
 		t.Fatalf("SaveDraft = %v, want not found", err)
 	}
 }
+
+// Expired drafts are hidden on read without a write, and the purge job deletes them.
+func TestExpiredDraftIsHiddenOnReadAndRemovedByPurge(t *testing.T) {
+	e := setup(t)
+	if _, err := e.svc.SaveDraft(ctx, e.sid, e.pid, "2026-10-08", inputDraft(0, 0, "keep")); err != nil {
+		t.Fatal(err)
+	}
+	count := func() (n int) {
+		if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM report_drafts`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n, err := e.svc.PurgeExpiredDrafts(ctx); err != nil || n != 0 || count() != 1 {
+		t.Fatalf("live draft purged: n=%d err=%v rows=%d", n, err, count())
+	}
+	if _, err := e.pool.Exec(ctx, `UPDATE report_drafts SET expires_at=$1`, e.now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := e.svc.PurgeExpiredDrafts(ctx); err != nil || n != 1 || count() != 0 {
+		t.Fatalf("expired draft kept: n=%d err=%v rows=%d", n, err, count())
+	}
+}

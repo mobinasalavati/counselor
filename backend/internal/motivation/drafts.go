@@ -146,7 +146,8 @@ func (s *Service) GetDraft(ctx context.Context, sid, pid int64, day string) (Dra
 			out.ExpiresAt = &v
 		}
 		if !out.Editable && out.ExpiresAt != nil && !s.now().Before(*out.ExpiresAt) {
-			return q.ConsumeReportDraft(ctx, store.ConsumeReportDraftParams{StudentID: sid, PlanID: pid, ReportDate: date(day)})
+			// Expired: hide it. The periodic PurgeExpiredDrafts job deletes the row, so a GET never writes.
+			return nil
 		}
 		if row.BaseReportRevision < out.ReportRevision {
 			return nil

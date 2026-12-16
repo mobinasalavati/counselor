@@ -485,6 +485,18 @@ func (q *Queries) PlanContentHash(ctx context.Context, arg PlanContentHashParams
 	return content_hash, err
 }
 
+const purgeExpiredReportDrafts = `-- name: PurgeExpiredReportDrafts :execrows
+DELETE FROM report_drafts WHERE expires_at IS NOT NULL AND expires_at <= $1::timestamptz
+`
+
+func (q *Queries) PurgeExpiredReportDrafts(ctx context.Context, nowTime pgtype.Timestamptz) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeExpiredReportDrafts, nowTime)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const saveMotivationBadge = `-- name: SaveMotivationBadge :exec
 INSERT INTO motivation_badges(student_id,code,earned_at) VALUES($1,$2,$3) ON CONFLICT DO NOTHING
 `
