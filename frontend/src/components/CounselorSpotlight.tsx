@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router';
 import { formatCount } from '../lib/format';
 
-export interface SpotlightStep { id: string; target: string; title: string; body: string; yieldOnClick?: boolean }
+export interface SpotlightStep { id: string; target: string; title: string; body: string; yieldOnClick?: boolean; /** true = the counselor already finished what this step explains */ done?: boolean }
 type TargetStep = SpotlightStep & { element: HTMLElement };
 const focusable = 'button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 function visible(element: HTMLElement | null): element is HTMLElement {
@@ -41,7 +41,7 @@ export function CounselorSpotlight({ id, title, steps, autoShow = false }: { id:
         return element ? [{ ...step, element }] : [];
       });
       if (activeElement.current) { const selected = next.findIndex(item => item.element === activeElement.current); if (selected >= 0) setIndex(selected); }
-      setTargets(old => old.length === next.length && old.every((item, n) => item.id === next[n]?.id && item.element === next[n]?.element && item.title === next[n]?.title && item.body === next[n]?.body && item.yieldOnClick === next[n]?.yieldOnClick) ? old : next);
+      setTargets(old => old.length === next.length && old.every((item, n) => item.id === next[n]?.id && item.element === next[n]?.element && item.title === next[n]?.title && item.body === next[n]?.body && item.yieldOnClick === next[n]?.yieldOnClick && item.done === next[n]?.done) ? old : next);
       const blocking = realModalOpen(); setModal(blocking); if (blocking) setOpen(false);
     };
     update();
@@ -157,7 +157,7 @@ function SpotlightLayer({ step, index, count, onNext, onPrevious, onClose, opene
     <span className="spotlight-pointer" aria-hidden="true" style={{ left: left + Math.max(16, Math.min(width - 24, rect.left + rect.width / 2 - left)), top: top > rect.top ? top - 6 : top + Math.min(panel.current?.offsetHeight || 240, maxHeight) - 6 }} />
     <div ref={panel} role="dialog" aria-labelledby={titleId} aria-describedby={descriptionId} className="spotlight-panel" style={{ left, top, width, maxHeight }}>
       <p className="muted">مرحلهٔ {formatCount(index + 1)} از {formatCount(count)}</p>
-      <h2 ref={heading} tabIndex={-1} id={titleId}>{step.title}</h2><p id={descriptionId}>{step.body}</p>
+      <h2 ref={heading} tabIndex={-1} id={titleId}>{step.title}</h2>{step.done && <p className="spotlight-status"><span aria-hidden="true">✓ </span>این مرحله انجام شده است.</p>}<p id={descriptionId}>{step.body}</p>
       <div className="spotlight-controls"><button className="btn btn-quiet" type="button" onClick={() => onClose()}>رد کردن راهنما</button><button className="btn btn-quiet" type="button" disabled={index === 0} onClick={onPrevious}>قبلی</button>{index + 1 < count ? <button className="btn" type="button" onClick={onNext}>بعدی</button> : <button className="btn" type="button" onClick={() => onClose()}>پایان راهنما</button>}</div>
     </div>
   </div>, document.body);

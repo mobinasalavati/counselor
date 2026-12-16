@@ -1472,6 +1472,7 @@ a.btn {
 .spotlight-panel { position: fixed; background: #fff; color: var(--ink); border: 1px solid var(--border); border-radius: 1rem; padding: 1rem; box-shadow: 0 12px 40px rgb(0 0 0 / 22%); pointer-events: auto; overflow: auto; overscroll-behavior: contain; line-height: 1.9; }
 .spotlight-panel h2 { font-size: 1.1rem; margin-block: .4rem; }
 .spotlight-panel p { margin-block: .3rem .8rem; }
+.spotlight-panel .spotlight-status { color: #236843; font-weight: 600; margin-block: 0 .3rem; }
 .spotlight-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
 .spotlight-controls .btn { padding: .5rem .7rem; font-size: .8rem; }
 .spotlight-pointer { position: fixed; inline-size: 12px; block-size: 12px; background: #fff; transform: rotate(45deg); pointer-events: none; }

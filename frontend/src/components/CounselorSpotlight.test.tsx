@@ -61,3 +61,12 @@ it('replays updated instructions after the target opens settings', async () => {
   await user.click(screen.getByRole('button', { name: 'نمایش راهنمای تنظیمات' }));
   expect(await screen.findByText('فرم باز است')).toBeVisible();
 });
+it('marks a step the counselor has already finished and not an unfinished one', async () => {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ x: 30, y: 80, left: 30, top: 80, right: 150, bottom: 120, width: 120, height: 40, toJSON() {} });
+  const done = [{ ...steps[0]!, done: true }, { ...steps[1]!, done: false }];
+  const { user } = renderWithProviders(<><button data-tour="one" type="button">کنترل اول</button><button data-tour="two" type="button">کنترل دوم</button><CounselorSpotlight id="done-tour" title="راهنمای مشاور" steps={done} autoShow /></>);
+  expect(await screen.findByText('این مرحله انجام شده است.')).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'بعدی' }));
+  expect(await screen.findByText('توضیح دوم')).toBeVisible();
+  expect(screen.queryByText('این مرحله انجام شده است.')).not.toBeInTheDocument();
+});
