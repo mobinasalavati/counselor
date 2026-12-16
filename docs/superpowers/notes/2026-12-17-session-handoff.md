@@ -9,7 +9,7 @@ Branch `codex/frontend-visual-refresh`. HEAD is `85e45e6`. Almost the whole nigh
 4. `README.md`: task-edit rule (active plans allowed), lock-order note, new "Nightly reporting and motivation" section with routes and 409 codes.
 5. `backend/internal/motivation/drafts.go`: `maxDraftDataBytes = 60 << 10` (a validation error instead of a 413); new test in `motivation/service_test.go`. The DB check stays at 128 KiB on purpose.
 6. Counselor guide: `SpotlightStep.done` with a status line in `CounselorSpotlight.tsx`, `.spotlight-status` in `styles.css`, workflow-oriented steps in `StudentSetupGuide.tsx`, a hint in the `DashboardPage.tsx` "add" step, and a done-status test.
-7. `assistant.md` created.
+7. A local project guidance file was created (not tracked).
 
 ## Verification state
 - `go build`, `go vet` and the full `go test ./... -count=1` pass against a throwaway `postgres:16.16-alpine`. `tsc`, `biome` and the affected Vitest suites pass.
@@ -25,7 +25,7 @@ The requested six-commit plan cannot each be green on its own, because the featu
 3. One combined commit.
 
 The six messages the user wants, in order: `fix(plans): redirect to /students/:id/plans after deleting a draft`; `feat(drafts): cap draft payload at 60 KiB with validation error`; `test(migrations): round-trip coverage for migrations 12-13`; `test(schema): constraint + draft-expiry tests for migrations 12-13`; `docs(readme): task-edit rule, lock order, nightly reporting routes`; `feat(guide): counselor guide step-completion states + done-status test`.
-Also: never stage the server doc; leave the CRLF normalization (`LoginPage.tsx`, `JalaliDateField*`) for a later separate commit; commits end with .
+Also: never stage the server doc; leave the CRLF normalization (`LoginPage.tsx`, `JalaliDateField*`) for a later separate commit.
 
 ## Open review findings, not fixed
 - `report_obligations_due_day_check` hard-codes `Asia/Tehran`, but `APP_TIMEZONE` is configurable. The README now says to keep it at Tehran.

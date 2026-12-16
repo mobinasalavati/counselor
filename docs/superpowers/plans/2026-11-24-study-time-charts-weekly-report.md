@@ -27,7 +27,7 @@
 - Nothing here depends on AI; everything works with `AI_API_KEY` empty. Nothing from these features is logged (no student data in logs).
 - Charts: hand-written inline SVG (no library), RTL, each with an equivalent text table, Persian digits via `lib/format.ts`, logical CSS properties in `frontend/src/styles.css`.
 - Go: `gofmt`. TS: two-space indent, single quotes, semicolons, PascalCase components; Biome lint.
-- Work directly on `master` (user's choice). Commit messages are Conventional Commits and end with the trailer line .
+- Work directly on `master` (user's choice). Commit messages are Conventional Commits.
 
 ## Decisions This Plan Makes (spec §8)
 
