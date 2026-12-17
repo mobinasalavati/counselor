@@ -176,7 +176,7 @@ Student routes (under `/api/v1/s/me`, the `st_session` cookie):
 | `GET /reporting-status` | The student's own obligations; reachable even while reports are overdue. |
 | `GET/PUT /report-obligations/:id` | Load and submit the nightly form of one obligation. |
 | `GET /report-drafts`, `GET/PUT /report-drafts/:plan_id/:date` | Autosaved server-side draft of an unsent report; a plan that was never activated is `404`, like its detail route. |
-| `GET /motivation`, `PUT /motivation/goal` | Points, badges and the weekly goal (1-7 reported days). |
+| `GET /motivation`, `PUT /motivation/goal` | Points, badges and the weekly goal (1-7 reported days). `GET` is a pure read: a read-only `REPEATABLE READ` snapshot with no student lock and no write, so it never blocks report filing. A 15-minute job (`motivation.RunSettleLoop`, one transaction per student, `lock_timeout` 2 s, archived students skipped) persists the first-write-wins rows (closed-week snapshots, default goals, points, badges) with the same computation; stored rows win over recomputed ones. The default weekly goal is therefore pinned at the first job tick, not at the first read. |
 | `GET /plans/:id/reports/:date/review`, `GET /plans/:id/explanation` | What the counselor wrote. |
 
 Draft rules: a draft is optimistic-concurrency controlled (`revision`, `base_report_revision`, `task_revision`), its `data` may not exceed 60 KiB (a validation error `data`: `invalid`, because the request body limit is 64 KiB) and each value 16 KiB; the table allows 128 KiB of stored jsonb. A draft of a cancelled or completed plan, or of a waived or cancelled obligation, expires 7 days after that event; reads hide an expired draft and an hourly background job deletes it.

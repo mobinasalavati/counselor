@@ -96,3 +96,20 @@ SELECT result FROM motivation_weeks WHERE student_id=sqlc.arg(student_id) AND we
 
 -- name: SaveMotivationWeek :exec
 INSERT INTO motivation_weeks(student_id,week_start,result) VALUES(sqlc.arg(student_id),sqlc.arg(week_start),sqlc.arg(result)) ON CONFLICT DO NOTHING;
+
+-- name: GetStudentArchivedNoLock :one
+SELECT is_archived FROM students WHERE id=sqlc.arg(id);
+
+-- name: ListMotivationGoals :many
+SELECT week_start,requested_target FROM motivation_goals WHERE student_id=sqlc.arg(student_id);
+
+-- name: ListMotivationWeeks :many
+SELECT week_start,result FROM motivation_weeks WHERE student_id=sqlc.arg(student_id);
+
+-- name: PinMotivationGoal :exec
+INSERT INTO motivation_goals(student_id,week_start,requested_target,updated_at) VALUES(sqlc.arg(student_id),sqlc.arg(week_start),sqlc.arg(requested_target),sqlc.arg(at_time))
+ON CONFLICT(student_id,week_start) DO NOTHING;
+
+-- name: ListMotivationSettleStudents :many
+SELECT e.student_id FROM motivation_enrollments e JOIN students s ON s.id=e.student_id
+WHERE NOT s.is_archived AND e.enrolled_at <= sqlc.arg(now_time)::timestamptz ORDER BY e.student_id;

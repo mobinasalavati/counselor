@@ -227,6 +227,17 @@ func (q *Queries) GetReportReview(ctx context.Context, reportID int64) (GetRepor
 	return i, err
 }
 
+const getStudentArchivedNoLock = `-- name: GetStudentArchivedNoLock :one
+SELECT is_archived FROM students WHERE id=$1
+`
+
+func (q *Queries) GetStudentArchivedNoLock(ctx context.Context, id int64) (bool, error) {
+	row := q.db.QueryRow(ctx, getStudentArchivedNoLock, id)
+	var is_archived bool
+	err := row.Scan(&is_archived)
+	return is_archived, err
+}
+
 const listMotivationBadges = `-- name: ListMotivationBadges :many
 SELECT student_id, code, earned_at FROM motivation_badges WHERE student_id=$1 ORDER BY earned_at,code
 `
@@ -312,6 +323,35 @@ func (q *Queries) ListMotivationFacts(ctx context.Context, arg ListMotivationFac
 	return items, nil
 }
 
+const listMotivationGoals = `-- name: ListMotivationGoals :many
+SELECT week_start,requested_target FROM motivation_goals WHERE student_id=$1
+`
+
+type ListMotivationGoalsRow struct {
+	WeekStart       pgtype.Date
+	RequestedTarget int32
+}
+
+func (q *Queries) ListMotivationGoals(ctx context.Context, studentID int64) ([]ListMotivationGoalsRow, error) {
+	rows, err := q.db.Query(ctx, listMotivationGoals, studentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMotivationGoalsRow
+	for rows.Next() {
+		var i ListMotivationGoalsRow
+		if err := rows.Scan(&i.WeekStart, &i.RequestedTarget); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMotivationPoints = `-- name: ListMotivationPoints :many
 SELECT student_id, report_date, earned_at FROM motivation_points WHERE student_id=$1 ORDER BY report_date
 `
@@ -326,6 +366,60 @@ func (q *Queries) ListMotivationPoints(ctx context.Context, studentID int64) ([]
 	for rows.Next() {
 		var i MotivationPoint
 		if err := rows.Scan(&i.StudentID, &i.ReportDate, &i.EarnedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMotivationSettleStudents = `-- name: ListMotivationSettleStudents :many
+SELECT e.student_id FROM motivation_enrollments e JOIN students s ON s.id=e.student_id
+WHERE NOT s.is_archived AND e.enrolled_at <= $1::timestamptz ORDER BY e.student_id
+`
+
+func (q *Queries) ListMotivationSettleStudents(ctx context.Context, nowTime pgtype.Timestamptz) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listMotivationSettleStudents, nowTime)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var student_id int64
+		if err := rows.Scan(&student_id); err != nil {
+			return nil, err
+		}
+		items = append(items, student_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMotivationWeeks = `-- name: ListMotivationWeeks :many
+SELECT week_start,result FROM motivation_weeks WHERE student_id=$1
+`
+
+type ListMotivationWeeksRow struct {
+	WeekStart pgtype.Date
+	Result    []byte
+}
+
+func (q *Queries) ListMotivationWeeks(ctx context.Context, studentID int64) ([]ListMotivationWeeksRow, error) {
+	rows, err := q.db.Query(ctx, listMotivationWeeks, studentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMotivationWeeksRow
+	for rows.Next() {
+		var i ListMotivationWeeksRow
+		if err := rows.Scan(&i.WeekStart, &i.Result); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -466,6 +560,28 @@ func (q *Queries) LockReportForDay(ctx context.Context, arg LockReportForDayPara
 		&i.Revision,
 	)
 	return i, err
+}
+
+const pinMotivationGoal = `-- name: PinMotivationGoal :exec
+INSERT INTO motivation_goals(student_id,week_start,requested_target,updated_at) VALUES($1,$2,$3,$4)
+ON CONFLICT(student_id,week_start) DO NOTHING
+`
+
+type PinMotivationGoalParams struct {
+	StudentID       int64
+	WeekStart       pgtype.Date
+	RequestedTarget int32
+	AtTime          pgtype.Timestamptz
+}
+
+func (q *Queries) PinMotivationGoal(ctx context.Context, arg PinMotivationGoalParams) error {
+	_, err := q.db.Exec(ctx, pinMotivationGoal,
+		arg.StudentID,
+		arg.WeekStart,
+		arg.RequestedTarget,
+		arg.AtTime,
+	)
+	return err
 }
 
 const planContentHash = `-- name: PlanContentHash :one

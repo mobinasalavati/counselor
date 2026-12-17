@@ -1,6 +1,6 @@
 # Design note: `GET /s/me/motivation` must not write
 
-Status: proposal v2 (revised after an independent review), waiting for approval. No code yet.
+Status: implemented (see "As built"). Proposal v2 was revised after an independent review.
 
 ## Problem
 
@@ -80,3 +80,19 @@ idempotency and a job tick during a GET; closed-week freeze with a late waiver.
 
 README routes, concurrency and lock-order text (the GET takes no lock) and the draft rule that still says there is
 no background cleanup (a periodic purge exists since the draft-purge job).
+
+## As built
+
+- `txn.RunReadOnly` (REPEATABLE READ, read-only) serves the GET; `txn.RunWithLockTimeout` serves the job.
+- `status(..., persist bool)` runs against a `stateLedger` that loads the stored weeks, goals, points and badges
+  in four batch queries. Writes are first-write-wins; with `persist=false` they only update the in-memory maps, so
+  stored rows win and the result is the union. Computed times are normalised (`normTime`).
+- Pinning uses a new `PinMotivationGoal` (`ON CONFLICT DO NOTHING`); `SetGoal` keeps its upsert.
+- `Service.SettleStudent/SettleAll/RunSettleLoop`: every 15 minutes, scan enrolled non-archived students, one
+  transaction each with a 2 s `lock_timeout`; a busy student is skipped and retried next tick.
+- **Deviation from the proposal:** pinning at `SyncPlan` is not implemented. It would need the eligibility rule
+  inside the accountability transaction (an import cycle) and is left as the event-settled follow-up. The default
+  goal is pinned at the first job tick, so a GET before the tick shows the on-the-fly default.
+- Tests pin: a GET writes nothing and does not wait for the student lock; output is byte-identical before and
+  after the job for an open and a closed week; the job is idempotent, skips a busy or archived student, and never
+  overwrites a goal the student set; no-enrollment first read.

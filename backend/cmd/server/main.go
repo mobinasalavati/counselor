@@ -96,10 +96,18 @@ func run(logger *slog.Logger) error {
 		motivation.New(pool, motivation.Options{Location: cfg.Location, CutoffHour: cfg.ReportCutoffHour}).
 			RunPurgeLoop(purgeCtx, logger, sessionPurgeInterval)
 	}()
+	// First-write-wins motivation rows are settled by a job, so the student's GET never writes.
+	settleDone := make(chan struct{})
+	go func() {
+		defer close(settleDone)
+		motivation.New(pool, motivation.Options{Location: cfg.Location, CutoffHour: cfg.ReportCutoffHour}).
+			RunSettleLoop(purgeCtx, logger, motivationSettleInterval)
+	}()
 	defer func() {
 		cancelPurge()
 		<-purgeDone
 		<-draftPurgeDone
+		<-settleDone
 	}()
 
 	srv := &http.Server{

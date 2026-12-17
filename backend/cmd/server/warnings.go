@@ -12,6 +12,9 @@ import (
 // auth.Service.RunPurgeLoop refuses to run otherwise (enforced by a test).
 const sessionPurgeInterval = time.Hour
 
+// motivationSettleInterval is how often motivation snapshots, default goals, points and badges are persisted.
+const motivationSettleInterval = 15 * time.Minute
+
 // proxyWarnings returns startup warnings about the TRUSTED_PROXIES setting. They never
 // contain secrets and never stop the server (development runs without a reverse proxy).
 func proxyWarnings(trusted []string) []string {

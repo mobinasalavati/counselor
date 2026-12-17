@@ -47,29 +47,22 @@ func factsView(rows []store.ListMotivationFactsRow) []Fact {
 	}
 	return out
 }
-func (s *Service) week(ctx context.Context, q *store.Queries, sid int64, facts []Fact, enrolled, now time.Time, start string) (Week, error) {
+func (s *Service) week(ctx context.Context, l *stateLedger, facts []Fact, enrolled, now time.Time, start string) (Week, error) {
 	calculated := CalculateWeek(facts, enrolled, now, start, s.loc)
 	if calculated.Closed {
-		data, err := q.GetMotivationWeek(ctx, store.GetMotivationWeekParams{StudentID: sid, WeekStart: date(start)})
-		if err == nil {
+		if data, ok := l.weeks[start]; ok {
 			var saved Week
-			if err = json.Unmarshal(data, &saved); err != nil {
+			if err := json.Unmarshal(data, &saved); err != nil {
 				return Week{}, err
 			}
 			saved.Corrections = calculated.Corrections
 			return saved, nil
 		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return Week{}, err
-		}
 	}
-	goal, err := q.GetMotivationGoal(ctx, store.GetMotivationGoalParams{StudentID: sid, WeekStart: date(start)})
-	if err == nil {
-		applyTarget(&calculated, int(goal.RequestedTarget))
-	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return Week{}, err
+	if target, ok := l.goals[start]; ok {
+		applyTarget(&calculated, int(target))
 	} else if calculated.Eligible > 0 && !calculated.Closed {
-		if err := q.SaveMotivationGoal(ctx, store.SaveMotivationGoalParams{StudentID: sid, WeekStart: date(start), RequestedTarget: int32(calculated.Target), AtTime: timestamp(now)}); err != nil {
+		if err := l.pinGoal(ctx, start, calculated.Target, now); err != nil {
 			return Week{}, err
 		}
 	}
@@ -80,7 +73,7 @@ func (s *Service) week(ctx context.Context, q *store.Queries, sid int64, facts [
 		if err != nil {
 			return Week{}, err
 		}
-		if err := q.SaveMotivationWeek(ctx, store.SaveMotivationWeekParams{StudentID: sid, WeekStart: date(start), Result: data}); err != nil {
+		if err := l.saveWeek(ctx, start, data); err != nil {
 			return Week{}, err
 		}
 	}
@@ -100,8 +93,11 @@ func goalStart(facts []Fact, enrolled, now time.Time, start string, loc *time.Lo
 	return start
 }
 
-// Caller holds student FOR UPDATE, after any participating report/waiver transaction has committed.
-func (s *Service) status(ctx context.Context, q *store.Queries, sid int64, now time.Time) (Status, error) {
+// status computes the student's motivation state. With persist the caller holds the student FOR UPDATE
+// (after any participating report/waiver transaction has committed) and the first-write-wins rows are
+// stored; without it nothing is written and stored rows are merged with the computed ones (stored wins),
+// so a GET and the settling job produce the same visible numbers.
+func (s *Service) status(ctx context.Context, q *store.Queries, sid int64, now time.Time, persist bool) (Status, error) {
 	start := WeekStart(now, s.loc)
 	out := Status{ServerTime: now, Today: now.In(s.loc).Format(dateLayout), Current: CalculateWeek(nil, now, now, start, s.loc), Badges: []Badge{}}
 	out.GoalWeek = out.Current
@@ -122,14 +118,18 @@ func (s *Service) status(ctx context.Context, q *store.Queries, sid int64, now t
 		return out, err
 	}
 	facts := factsView(rows)
+	l, err := loadLedger(ctx, q, sid, persist)
+	if err != nil {
+		return out, err
+	}
 	// Reconcile every closed enrolled week; delayed reads recover the same boundary-based outcome.
 	for week := WeekStart(enrolled, s.loc); week < start; week = weekClose(week, s.loc).Format(dateLayout) {
-		w, err := s.week(ctx, q, sid, facts, enrolled, now, week)
+		w, err := s.week(ctx, l, facts, enrolled, now, week)
 		if err != nil {
 			return out, err
 		}
 		if w.Eligible >= 3 && w.OnTime == w.Eligible {
-			if err := q.SaveMotivationBadge(ctx, store.SaveMotivationBadgeParams{StudentID: sid, Code: "full_week", EarnedAt: timestamp(weekClose(week, s.loc))}); err != nil {
+			if err := l.saveBadge(ctx, "full_week", weekClose(week, s.loc)); err != nil {
 				return out, err
 			}
 		}
@@ -137,7 +137,7 @@ func (s *Service) status(ctx context.Context, q *store.Queries, sid int64, now t
 			out.Previous = &w
 		}
 	}
-	out.Current, err = s.week(ctx, q, sid, facts, enrolled, now, start)
+	out.Current, err = s.week(ctx, l, facts, enrolled, now, start)
 	if err != nil {
 		return out, err
 	}
@@ -145,12 +145,12 @@ func (s *Service) status(ctx context.Context, q *store.Queries, sid int64, now t
 	out.Streak = streak
 	out.BestStreak = best
 	for _, p := range points {
-		if err := q.SaveMotivationPoint(ctx, store.SaveMotivationPointParams{StudentID: sid, ReportDate: date(p.Date), EarnedAt: timestamp(p.At)}); err != nil {
+		if err := l.savePoint(ctx, p.Date, p.At); err != nil {
 			return out, err
 		}
 	}
 	if len(points) > 0 {
-		if err := q.SaveMotivationBadge(ctx, store.SaveMotivationBadgeParams{StudentID: sid, Code: "first_report", EarnedAt: timestamp(points[0].At)}); err != nil {
+		if err := l.saveBadge(ctx, "first_report", points[0].At); err != nil {
 			return out, err
 		}
 	}
@@ -169,42 +169,35 @@ func (s *Service) status(ctx context.Context, q *store.Queries, sid int64, now t
 			}
 		}
 		if !reached.IsZero() {
-			if err := q.SaveMotivationBadge(ctx, store.SaveMotivationBadgeParams{StudentID: sid, Code: "three_days", EarnedAt: timestamp(reached)}); err != nil {
+			if err := l.saveBadge(ctx, "three_days", reached); err != nil {
 				return out, err
 			}
 		}
 	}
-	allPoints, err := q.ListMotivationPoints(ctx, sid)
-	if err != nil {
-		return out, err
-	}
-	out.Points = len(allPoints)
-	badges, err := q.ListMotivationBadges(ctx, sid)
-	if err != nil {
-		return out, err
-	}
-	for _, badge := range badges {
-		out.Badges = append(out.Badges, Badge{Code: badge.Code, EarnedAt: badge.EarnedAt.Time})
-	}
+	out.Points = len(l.points)
+	out.Badges = l.badgeList()
 	chosen := goalStart(facts, enrolled, now, start, s.loc)
-	out.GoalWeek, err = s.week(ctx, q, sid, facts, enrolled, now, chosen)
+	out.GoalWeek, err = s.week(ctx, l, facts, enrolled, now, chosen)
 	if err != nil {
 		return out, err
 	}
 	out.GoalEditable = out.GoalWeek.Eligible > 0
 	return out, nil
 }
+
+// Status serves the student's motivation panel. It is a pure read: a read-only REPEATABLE READ snapshot,
+// no student lock (so it never blocks report filing) and no write. The settling job persists the rows.
 func (s *Service) Status(ctx context.Context, sid int64) (Status, error) {
 	var out Status
-	err := txn.Run(ctx, s.pool, func(q *store.Queries) error {
-		archived, err := accountability.LockStudent(ctx, q, sid, true)
+	err := txn.RunReadOnly(ctx, s.pool, func(q *store.Queries) error {
+		archived, err := q.GetStudentArchivedNoLock(ctx, sid)
 		if err != nil {
-			return err
+			return missing(err)
 		}
 		if archived {
 			return domain.ErrStudentArchived
 		}
-		out, err = s.status(ctx, q, sid, s.now())
+		out, err = s.status(ctx, q, sid, s.now(), false)
 		return err
 	})
 	return out, err
@@ -220,7 +213,7 @@ func (s *Service) SetGoal(ctx context.Context, sid int64, target int) (Status, e
 			return domain.ErrStudentArchived
 		}
 		now := s.now()
-		before, err := s.status(ctx, q, sid, now)
+		before, err := s.status(ctx, q, sid, now, true)
 		if err != nil {
 			return err
 		}
@@ -230,7 +223,7 @@ func (s *Service) SetGoal(ctx context.Context, sid int64, target int) (Status, e
 		if err := q.SaveMotivationGoal(ctx, store.SaveMotivationGoalParams{StudentID: sid, WeekStart: date(before.GoalWeek.Start), RequestedTarget: int32(target), AtTime: timestamp(now)}); err != nil {
 			return err
 		}
-		out, err = s.status(ctx, q, sid, now)
+		out, err = s.status(ctx, q, sid, now, true)
 		return err
 	})
 	return out, err
