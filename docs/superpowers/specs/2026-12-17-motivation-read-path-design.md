@@ -1,62 +1,82 @@
 # Design note: `GET /s/me/motivation` must not write
 
-Status: proposal, waiting for approval. No code yet.
+Status: proposal v2 (revised after an independent review), waiting for approval. No code yet.
 
 ## Problem
 
-`Service.Status` (`backend/internal/motivation/progress_service.go`) runs on a GET but takes the student
-lock `FOR UPDATE` (serialising with report submits and waivers) and writes while computing:
+`Service.Status` (`backend/internal/motivation/progress_service.go`) runs on a GET, takes the student lock
+`FOR UPDATE` and writes while computing. The lock is the real cost: report submits and waivers take the same
+student lock `FOR SHARE` (`reporting/upsert.go`, `accountability`), so a student opening the motivation panel
+blocks report filing. The writes are the second cost: a GET must not change data.
 
-| Write | Trigger | Semantics it carries |
-|---|---|---|
-| `motivation_weeks` snapshot | first read after a week closes | Freezes the closed week's result; later reads return the snapshot (only `corrections` is recomputed). |
-| `motivation_goals` default | first read of a week with eligible days | Pins the default target at first-read time. |
-| `motivation_points`, `motivation_badges` | every read (`ON CONFLICT` upserts) | Sticky once earned, with `earned_at` derived from the facts. |
+## What it writes today (verified against the code)
 
-So "just compute on the fly" is **not** safe: the snapshot and the pinned target are part of the visible
-behavior. Removing them would let a late report or waiver rewrite a closed week, or let a default target drift.
+| Table | Statement | Trigger | Semantics |
+|---|---|---|---|
+| `motivation_weeks` | `INSERT .. ON CONFLICT DO NOTHING` | every GET walks all closed weeks since enrollment | First write wins: a closed week's result is frozen; only `corrections` is recomputed on read. |
+| `motivation_goals` | `INSERT .. ON CONFLICT DO UPDATE` (the same query `SetGoal` uses) | no row, week open, `Eligible > 0`; for the current week **and** the goal week (which can be next week, `goalStart`) | Pins the default target `min(5, eligible at pin time)`. Only the student lock keeps it from overwriting a goal the student set. |
+| `motivation_points`, `motivation_badges` | `INSERT .. ON CONFLICT DO NOTHING` | every GET | First write wins, so `earned_at` is sticky. The response is read back from the tables (stored plus newly computed, sorted by `earned_at, code`). |
+
+Not written here: enrollment (created by `SyncPlan` via `EnrollStudentMotivation`). `Status` returns early with no
+enrollment or `enrolled_at > now`, and answers `student_archived` for an archived student; both must survive.
 
 ## Options
 
-1. **Pure read.** Compute everything in memory, never persist. Simple, but changes visible behavior (closed
-   weeks and targets stop being frozen; points stop being sticky). Rejected.
-2. **Job-settled.** An hourly job persists everything; GET only reads rows. Fresh data lags by up to the job
-   interval and a brand-new student sees nothing until the job runs. Rejected as the only mechanism.
-3. **Hybrid (recommended).** One pure function `compute(facts, persisted rows, now) -> (Status, pendingWrites)`.
-   - **GET** loads the persisted rows and the facts in one `REPEATABLE READ` read-only transaction, runs `compute`,
-     returns `Status`, and **discards** `pendingWrites`. No lock, no write. (README lock order is unaffected:
-     a read-only snapshot takes none of the row locks.)
-   - **Job** (hourly, next to the session and draft purges) runs the same `compute` per enrolled student with
-     unsettled state under the existing student `FOR UPDATE`, then applies `pendingWrites`. Settling closed weeks,
-     default goals, points and badges happens here.
-   - **`SetGoal`** (already a POST) keeps writing, through the same path.
+1. **Pure read.** Never persist. Rejected: closed weeks, pinned targets and sticky points stop being frozen.
+2. **Job-settled only.** GET only reads rows. Rejected: a fresh student sees nothing until the next tick.
+3. **Hybrid (recommended).** GET computes from stored rows plus facts without writing; a job and the existing
+   write paths persist.
+4. **Event-settled variant.** Also write snapshot, pin and points inside the report, waiver and `SyncPlan`
+   transactions, with the job only for week close. Fewer GET-only computations, but touches more code paths.
+   Kept as a later step, not the first one.
 
-## Recommendation and why
+## Recommendation: hybrid, with an honest equivalence rule
 
-Option 3. Because GET and the job call the **same** `compute`, the numbers are identical by construction; only
-the moment of persistence moves. Freezing is kept (the job writes the snapshot, GET reads it when present and
-computes the same value when it is not), so closed weeks and pinned targets behave as today.
+- **GET** runs in a read-only `REPEATABLE READ` transaction (new `txn.RunReadOnly`; `txn.Run` has no isolation
+  option), takes **no student lock**, loads facts plus stored weeks, goals, points and badges in batches (one
+  query each, not per week), and calls the shared `compute`. It discards the pending writes. A GET racing a submit
+  may show the state from just before the submit; that is acceptable.
+- **Merge rule (stored wins):** a stored week snapshot beats a recomputed one; points are the union of stored
+  and newly computed, deduplicated by date; badges likewise by code, keeping the stored `earned_at`; sorted by
+  `earned_at, code`. This reproduces the first-write-wins behavior without writing.
+- **Time normalization:** computed times (for example a badge's `weekClose` in Tehran time) must be normalized
+  to the same location and microsecond precision as times read back through pgx, or the bytes change once the
+  job persists them.
+- **Pinning the default target** (new `INSERT .. ON CONFLICT DO NOTHING` query, never the upsert):
+  after `EnrollStudentMotivation` inside `SyncPlan` (the only place eligibility rises), for the current week and
+  the goal week only (not future weeks); by the job at week rollover and when the goal week moves
+  (time-driven, no write event); `SetGoal` keeps its upsert.
+- **Job** (hourly, plus a run just after Saturday 00:00 Tehran, so a closed week is snapshotted promptly; reuse
+  the `auth.RunPurgeLoop` shape and the deferred wait in `main.go`): scan
+  `motivation_enrollments JOIN students WHERE NOT is_archived AND enrolled_at <= now`; one transaction per student
+  with `SET LOCAL lock_timeout`, student `FOR UPDATE` (clock read after the lock), the same `compute`, then the
+  `DO NOTHING` writes. On lock timeout, skip and retry next tick. Never hold a transaction across students.
+  Idempotent; `SetGoal` and waivers serialize with it through the student lock.
 
-## Guarantees (to be pinned by tests)
+## What does and does not stay the same
 
-- **Response shape unchanged:** `Status` JSON fields, names and types are untouched (`wire_drift_test.go` stays green).
-- **Visible score unchanged:** for any fixture, `GET` output before and after the change is byte-identical
-  (golden comparison against the current implementation).
-- **GET never writes:** a test counts rows and `xmin`/statements around a GET.
+Unchanged: the `Status` JSON shape (`wire_drift_test.go`), the computation rules, closed-week freezing, sticky
+points and badges, and `SetGoal`.
 
-## Known risk to settle before coding
+Stated as a rule change, not hidden: **the default target is pinned at the first `SyncPlan` or job tick instead of
+the first read.** Example: a plan covers Sat-Mon, the target pins at 3, the counselor extends the plan to Friday;
+the target stays 3, whereas today a student who had not read before the extension would pin 5. "Byte-identical to
+today" is therefore not testable as such (today's output depends on when the student happened to read).
 
-A fact can change between a week closing and the job running (a late waiver). Today the first read freezes the
-week; with the job the freeze may come earlier or later than today's first read. `compute` is boundary-based
-(due times against week close), so I expect identical results, but the default target for an open week may
-differ for up to one job interval if eligible days change in that window. Mitigation: pin the default target
-when the obligation is created or the first report is filed (already a write path), so GET only ever reads a
-pinned value. I will confirm with a characterization test before changing anything; if it fails I will report
-back rather than change the visible rule.
+Testable equivalence: for a table of event scripts (sync, plan extension, late waiver, week rollover, `SetGoal`),
+(a) the old `Status` called at every event and (b) the job at the same instants plus the new GET must agree on the
+visible score, and the new GET before and after the job settles must be byte-identical (`json.Marshal`).
 
-## Test plan
+## Tests
 
-First-ever read (no enrollment, and enrolled with no rows yet); concurrent GETs while a report is submitted
-(no lock wait, no deadlock, consistent snapshot); read after the job settled (same output as before settling);
-job idempotency and its interaction with the endpoint (job running during a GET, two job runs, job after
-`SetGoal`); closed-week freeze with a late waiver.
+First-ever read (no enrollment; enrolled with no rows); stored beats recomputed after a closed-week fact changes
+(plan cascade, `prior_report` flip); badge times serialize the same computed or read back; plan extension after a
+pin; archived student: job skips it and GET returns `student_archived`; the job never overwrites a goal the
+student set; lock-timeout skip; a report submit running concurrently with a GET (`pg_locks`: the GET waits for
+nothing); the GET performs no write (`txid_current_if_assigned() IS NULL` inside the GET transaction); job
+idempotency and a job tick during a GET; closed-week freeze with a late waiver.
+
+## Docs to update with the code
+
+README routes, concurrency and lock-order text (the GET takes no lock) and the draft rule that still says there is
+no background cleanup (a periodic purge exists since the draft-purge job).
