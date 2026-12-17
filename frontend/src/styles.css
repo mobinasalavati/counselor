@@ -646,6 +646,11 @@ a.btn {
   font-weight: 400;
 }
 
+.form-page {
+  max-inline-size: 32rem;
+  margin-inline: auto;
+}
+
 .form-card {
   max-inline-size: 32rem;
 }

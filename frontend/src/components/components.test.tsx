@@ -376,6 +376,24 @@ describe('CopyButton', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('کپی شد');
   });
 
+  it('falls back to a selected textarea over plain http, where navigator.clipboard is missing', async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    let copied = '';
+    const exec = vi.fn(() => {
+      copied = (document.activeElement as HTMLTextAreaElement).value;
+      return true;
+    });
+    Object.defineProperty(document, 'execCommand', { value: exec, configurable: true });
+    render(<CopyButton text="https://x.test/s/token" label="کپی پیوند" />);
+    await user.click(screen.getByRole('button', { name: 'کپی پیوند' }));
+    expect(exec).toHaveBeenCalledWith('copy');
+    expect(copied).toBe('https://x.test/s/token');
+    expect(await screen.findByRole('status')).toHaveTextContent('کپی شد');
+    expect(document.querySelector('textarea')).toBeNull();
+    Reflect.deleteProperty(document, 'execCommand');
+  });
+
   it('shows a manual-copy hint on failure', async () => {
     const user = userEvent.setup();
     Object.defineProperty(navigator, 'clipboard', {

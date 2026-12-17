@@ -41,6 +41,7 @@ export function NewStudentPage() {
 
   return (
     <>
+      <div className="form-page">
       <h1>دانش‌آموز جدید</h1>
       <div className="card form-card">
         <StudentForm
@@ -49,6 +50,7 @@ export function NewStudentPage() {
           error={create.error}
           pending={create.isPending}
         />
+      </div>
       </div>
       <OneTimeSecretDialog
         open={created !== null}
