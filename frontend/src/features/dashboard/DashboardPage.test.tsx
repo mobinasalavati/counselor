@@ -216,34 +216,28 @@ describe('DashboardPage', () => {
 
   it('shows an empty state with a link to add the first student', async () => {
     setup([]);
-    expect(await screen.findByText('دانش‌آموز فعالی ندارید')).toBeInTheDocument();
+    expect(await screen.findByText('هنوز دانش‌آموزی ثبت نشده است')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'افزودن دانش‌آموز' })).toHaveAttribute(
       'href',
       '/students/new',
     );
-    expect(screen.getByRole('button', { name: 'نمایش راهنمای شروع مشاور' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /نمایش راهنما/ })).not.toBeInTheDocument();
     expect(screen.getAllByRole('link').filter((link) => link.getAttribute('href') === '/students/new'))
       .toHaveLength(1);
   });
 
-  it('the first-login guide walks a new counselor through the whole workflow, in order', async () => {
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ x: 30, y: 80, left: 30, top: 80, right: 150, bottom: 120, width: 120, height: 40, toJSON() {} });
-    const { user } = setup([]);
-    expect(await screen.findByText(/کار با پنج قدم راه می‌افته/)).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'بعدی' }));
-    expect(screen.getByText(/PIN فقط یک‌بار دیده می‌شه/)).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'بعدی' }));
-    expect(screen.getByText(/راهنمای جدا هم هست/)).toBeVisible();
+  it('shows no start guide on the dashboard, with or without students', async () => {
+    setup([]);
+    await screen.findByText('هنوز دانش‌آموزی ثبت نشده است');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'بعدی' })).not.toBeInTheDocument();
   });
 
-  it('with students on the page the guide also explains the summary and the status colours', async () => {
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ x: 30, y: 80, left: 30, top: 80, right: 150, bottom: 120, width: 120, height: 40, toJSON() {} });
-    const { user } = setup([cardFor(null)]);
+  it('does not open a guide over a dashboard that has students', async () => {
+    setup([cardFor(null)]);
     await theCard();
-    await user.click(await screen.findByRole('button', { name: 'نمایش راهنمای شروع مشاور' }));
-    expect(screen.queryByText(/کار با پنج قدم راه می‌افته/)).not.toBeInTheDocument();
-    for (let n = 0; n < 3; n++) await user.click(screen.getByRole('button', { name: 'بعدی' }));
-    expect(screen.getByText(/توضیح دقیقش همین‌جاست/)).toBeVisible();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'بعدی' })).not.toBeInTheDocument();
   });
 
   it('shows an alert with a working retry when the dashboard fails', async () => {

@@ -1,27 +1,26 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Link } from 'react-router';
 import { formatCount } from '../lib/format';
+import { guideSeen, markGuideSeen } from '../lib/guideSeen';
 
 export interface GuideStep { id: string; title: string; body: string; to?: string; done?: boolean }
 
-/** Dismissal is private to the authenticated query-cache session and cleared on logout. */
+/** Opens by itself once, the first time it can, and never again on this browser; there is no manual replay. */
 export function StepGuide({ id, title, steps, autoShow }: { id: string; title: string; steps: GuideStep[]; autoShow: boolean }) {
-  const client = useQueryClient();
-  const key = ['ui-guide', id];
-  const dismissed = useQuery({ queryKey: key, queryFn: () => false, initialData: false, enabled: false, gcTime: Infinity });
-  const [replay, setReplay] = useState(false);
+  const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const heading = useId();
-  if (steps.length === 0) return null;
   const unfinished = steps.findIndex(step => step.done !== true);
+  useEffect(() => {
+    if (autoShow && steps.length > 0 && unfinished >= 0 && !guideSeen(id)) { setOpen(true); markGuideSeen(id); }
+  }, [autoShow, steps.length, unfinished, id]);
+  if (steps.length === 0) return null;
   const selectedIndex = steps.findIndex(step => step.id === selected);
   const index = selectedIndex >= 0 ? selectedIndex : Math.max(0, unfinished);
   const current = steps[index];
   if (!current) return null;
-  const open = replay || (autoShow && !dismissed.data && unfinished >= 0);
-  function close() { setReplay(false); client.setQueryData(key, true); }
-  if (!open) return <div className="guide-replay"><button className="btn btn-quiet" type="button" onClick={() => { setSelected(null); setReplay(true); }}>نمایش {title}</button></div>;
+  function close() { setOpen(false); }
+  if (!open) return null;
   return <section className="step-guide card section" aria-labelledby={heading}>
     <div className="section-head"><h2 id={heading}>{title}</h2><button className="btn btn-quiet" type="button" onClick={close}>فعلاً رد کن</button></div>
     <ol className="guide-steps" aria-label={`مراحل ${title}`}>{steps.map((step, position) => <li key={step.id} aria-current={position === index ? 'step' : undefined} className={step.done ? 'guide-step-done' : ''}>{step.done && <><span aria-hidden="true">✓ </span><span className="sr-only">انجام شده؛ </span></>}{step.title}</li>)}</ol>

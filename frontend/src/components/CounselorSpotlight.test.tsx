@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { renderWithProviders } from '../test/render';
+import { guideSeen } from '../lib/guideSeen';
 import { CounselorSpotlight } from './CounselorSpotlight';
 
 const steps = [{ id: 'one', target: '[data-tour="one"]', title: 'اول', body: 'توضیح اول' }, { id: 'two', target: '[data-tour="two"]', title: 'دوم', body: 'توضیح دوم' }];
@@ -23,8 +24,17 @@ it('manual next changes only the explanation and leaves the original target usab
   expect(action).toHaveBeenCalledTimes(1);
   await user.click(screen.getByRole('button', { name: 'رد کردن راهنما' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'نمایش راهنمای مشاور' }));
-  expect(screen.getByText('توضیح اول')).toBeVisible();
+  // There is no manual replay: the guide is gone for good, now and on the next visit.
+  expect(screen.queryByRole('button', { name: /نمایش راهنما/ })).not.toBeInTheDocument();
+  expect(guideSeen('test-tour')).toBe(true);
+});
+it('opens by itself once and never again on a later visit', async () => {
+  const first = renderTour();
+  expect(await screen.findByText('توضیح اول')).toBeVisible();
+  first.unmount();
+  renderTour();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 it('yields to real modals and cleans inert/focus restrictions', async () => {
   const { unmount } = renderTour();
@@ -38,7 +48,7 @@ it('releases the overlay when the active target becomes hidden', async () => {
   screen.getByRole('button', { name: 'کنترل اول' }).hidden = true;
   fireEvent(window, new Event('resize'));
   await waitFor(() => expect(document.querySelector('[data-spotlight-root]')).toBeNull());
-  expect(localStorage.length).toBe(0); expect(sessionStorage.length).toBe(0);
+  expect(Object.keys(localStorage).filter(key => !key.startsWith('guide-seen:'))).toEqual([]); expect(sessionStorage.length).toBe(0);
 });
 it('waits for the next offscreen target to scroll into view instead of closing', async () => {
   const { user } = renderTour(); await screen.findByText('توضیح اول');
@@ -53,13 +63,14 @@ function Settings() {
     const [expanded, setExpanded] = useState(false);
     return <><button type="button" data-tour="settings" onClick={() => setExpanded(true)}>تنظیمات</button><CounselorSpotlight id="settings" title="راهنمای تنظیمات" autoShow steps={[{ id: 'settings', target: '[data-tour="settings"]', title: 'مهلت', body: expanded ? 'فرم باز است' : 'فرم را باز کن', yieldOnClick: true }]} /></>;
 }
-it('replays updated instructions after the target opens settings', async () => {
+it('hands the page back when the highlighted control is used and never offers the guide again', async () => {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ x: 30, y: 80, left: 30, top: 80, right: 150, bottom: 120, width: 120, height: 40, toJSON() {} });
   const { user } = renderWithProviders(<Settings />);
   await screen.findByText('فرم را باز کن');
   await user.click(screen.getByRole('button', { name: 'تنظیمات' }));
-  await user.click(screen.getByRole('button', { name: 'نمایش راهنمای تنظیمات' }));
-  expect(await screen.findByText('فرم باز است')).toBeVisible();
+  // Using the highlighted control hands the page back to the user; the guide is not offered again.
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(screen.queryByRole('button', { name: /نمایش راهنما/ })).not.toBeInTheDocument();
 });
 it('marks a step the counselor has already finished and not an unfinished one', async () => {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ x: 30, y: 80, left: 30, top: 80, right: 150, bottom: 120, width: 120, height: 40, toJSON() {} });

@@ -100,3 +100,8 @@
   .dashboard-guide { padding: 1rem; gap: 0.6rem; }
   .counselor-login .login { padding: 1.5rem 1.2rem; }
 }
+
+.dashboard-empty { display: flex; flex-direction: column; align-items: center; gap: 0.6rem; max-inline-size: 30rem; margin: 1.5rem auto; padding: 2rem 1.5rem; text-align: center; background: #fff; border: 1px solid var(--border); border-radius: 1.25rem; }
+.dashboard-empty .study-artwork { inline-size: 11rem; margin-block-end: 0.5rem; }
+.dashboard-empty h2 { margin: 0; font-size: 1.1rem; }
+.dashboard-empty p { margin: 0 0 0.6rem; color: var(--muted, #5b6b7b); line-height: 1.9; font-size: 0.9rem; }

@@ -1,8 +1,8 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router';
 import { formatCount } from '../lib/format';
+import { guideSeen, markGuideSeen } from '../lib/guideSeen';
 
 export interface SpotlightStep { id: string; target: string; title: string; body: string; yieldOnClick?: boolean; /** true = the counselor already finished what this step explains */ done?: boolean }
 type TargetStep = SpotlightStep & { element: HTMLElement };
@@ -18,16 +18,12 @@ function visible(element: HTMLElement | null): element is HTMLElement {
 }
 function realModalOpen() { return Array.from(document.querySelectorAll<HTMLElement>('[aria-modal="true"]')).some(visible); }
 
-export function CounselorSpotlight({ id, title, steps, autoShow = false }: { id: string; title: string; steps: SpotlightStep[]; autoShow?: boolean }) {
-  const client = useQueryClient();
-  const consumed = useQuery({ queryKey: ['counselor-tour', id], queryFn: () => false, initialData: false, enabled: false, gcTime: Infinity });
+export function CounselorSpotlight({ id, steps, autoShow = false }: { id: string; title: string; steps: SpotlightStep[]; autoShow?: boolean }) {
   const { pathname } = useLocation();
   const [targets, setTargets] = useState<TargetStep[]>([]);
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
   const [modal, setModal] = useState(false);
-  const [notice, setNotice] = useState('');
-  const opener = useRef<HTMLButtonElement>(null);
   const openedPath = useRef(pathname);
   const stepsRef = useRef(steps); stepsRef.current = steps;
   const activeElement = useRef<HTMLElement | null>(null); activeElement.current = open ? targets[index]?.element ?? null : null;
@@ -35,7 +31,7 @@ export function CounselorSpotlight({ id, title, steps, autoShow = false }: { id:
   useEffect(() => {
     if (!signature) { setTargets([]); return; }
     const update = () => {
-      if (activeElement.current && !visible(activeElement.current)) { setOpen(false); setNotice('بخش موردنظر دیگر در دسترس نیست؛ می‌تونی راهنما رو دوباره باز کنی.'); }
+      if (activeElement.current && !visible(activeElement.current)) { setOpen(false); }
       const next = stepsRef.current.flatMap(step => {
         const element = Array.from(document.querySelectorAll<HTMLElement>(step.target)).find(visible);
         return element ? [{ ...step, element }] : [];
@@ -50,20 +46,16 @@ export function CounselorSpotlight({ id, title, steps, autoShow = false }: { id:
     window.addEventListener('resize', update);
     return () => { observer.disconnect(); window.removeEventListener('resize', update); };
   }, [signature]);
-  const close = useCallback((reason?: string) => { setOpen(false); if (reason) setNotice(reason); }, []);
+  const close = useCallback((_reason?: string) => { setOpen(false); }, []);
   useEffect(() => {
-    if (autoShow && !consumed.data && targets.length && !modal) {
-      openedPath.current = pathname; setIndex(0); setOpen(true); client.setQueryData(['counselor-tour', id], true);
+    if (autoShow && !guideSeen(id) && targets.length && !modal) {
+      openedPath.current = pathname; setIndex(0); setOpen(true); markGuideSeen(id);
     }
-  }, [autoShow, consumed.data, targets.length, modal, pathname, client, id]);
+  }, [autoShow, targets.length, modal, pathname, id]);
   useEffect(() => { if (pathname !== openedPath.current) close(); }, [pathname, close]);
   const active = targets[index];
   return <>
-    <div className="guide-replay"><button ref={opener} className="btn btn-quiet" type="button" onClick={() => {
-      if (!targets.length || modal) { setNotice('این بخش هنوز آمادهٔ معرفی نیست؛ کمی بعد دوباره امتحان کن.'); return; }
-      setNotice(''); openedPath.current = pathname; setIndex(0); setOpen(true); client.setQueryData(['counselor-tour', id], true);
-    }}>نمایش {title}</button>{notice && <p role="status" className="muted">{notice}</p>}</div>
-    {open && !modal && pathname === openedPath.current && active && <SpotlightLayer key={active.id} step={active} index={index} count={targets.length} onNext={() => setIndex(value => value + 1)} onPrevious={() => setIndex(value => value - 1)} onClose={close} opener={opener.current} />}
+    {open && !modal && pathname === openedPath.current && active && <SpotlightLayer key={active.id} step={active} index={index} count={targets.length} onNext={() => setIndex(value => value + 1)} onPrevious={() => setIndex(value => value - 1)} onClose={close} opener={null} />}
   </>;
 }
 
@@ -156,9 +148,15 @@ function SpotlightLayer({ step, index, count, onNext, onPrevious, onClose, opene
     <div className="spotlight-ring" style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }} />
     <span className="spotlight-pointer" aria-hidden="true" style={{ left: left + Math.max(16, Math.min(width - 24, rect.left + rect.width / 2 - left)), top: top > rect.top ? top - 6 : top + Math.min(panel.current?.offsetHeight || 240, maxHeight) - 6 }} />
     <div ref={panel} role="dialog" aria-labelledby={titleId} aria-describedby={descriptionId} className="spotlight-panel" style={{ left, top, width, maxHeight }}>
-      <p className="muted">مرحلهٔ {formatCount(index + 1)} از {formatCount(count)}</p>
+      <ol className="spotlight-dots" aria-label={`مرحلهٔ ${formatCount(index + 1)} از ${formatCount(count)}`}>{Array.from({ length: count }, (_, n) => `dot-${n + 1}`).map((key, n) => <li key={key} aria-hidden="true" className={n === index ? 'is-current' : n < index ? 'is-past' : undefined} />)}</ol>
       <h2 ref={heading} tabIndex={-1} id={titleId}>{step.title}</h2>{step.done && <p className="spotlight-status"><span aria-hidden="true">✓ </span>این مرحله انجام شده است.</p>}<p id={descriptionId}>{step.body}</p>
-      <div className="spotlight-controls"><button className="btn btn-quiet" type="button" onClick={() => onClose()}>رد کردن راهنما</button><button className="btn btn-quiet" type="button" disabled={index === 0} onClick={onPrevious}>قبلی</button>{index + 1 < count ? <button className="btn" type="button" onClick={onNext}>بعدی</button> : <button className="btn" type="button" onClick={() => onClose()}>پایان راهنما</button>}</div>
+      <div className="spotlight-controls">
+        <div className="spotlight-nav">
+          {index + 1 < count ? <button className="btn spotlight-next" type="button" onClick={onNext}>بعدی</button> : <button className="btn spotlight-next" type="button" onClick={() => onClose()}>پایان راهنما</button>}
+          <button className="spotlight-prev" type="button" aria-label="قبلی" disabled={index === 0} onClick={onPrevious}><span aria-hidden="true">›</span> قبلی</button>
+        </div>
+        <button className="spotlight-skip" type="button" onClick={() => onClose()}>رد کردن راهنما</button>
+      </div>
     </div>
   </div>, document.body);
 }

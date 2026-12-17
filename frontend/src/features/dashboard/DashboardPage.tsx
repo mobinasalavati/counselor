@@ -12,7 +12,6 @@ import { AppIcon } from '../../components/AppIcon';
 import { StudyArtwork } from '../../components/StudyArtwork';
 import { DashboardCard } from './DashboardCard';
 import { DashboardSummary } from './DashboardSummary';
-import { CounselorSpotlight } from '../../components/CounselorSpotlight';
 import { dashboardEntries, type CohortEntry } from '../students/cohort';
 
 /** Ids of students whose PIN is locked right now (`Date.now()`, never a calendar-date parse). */
@@ -64,22 +63,16 @@ export function DashboardPage() {
       </section>
       <QueryState query={dashboard}>
         {(data) => <>
-          <CounselorSpotlight id="counselor-start" title="راهنمای شروع مشاور" autoShow={data.students.length === 0} steps={[
-            { id: 'start', target: '[data-tour="counselor-empty"]', title: 'از اینجا شروع کن', body: 'کار با پنج قدم راه می‌افته: ثبت دانش‌آموز، افزودن درس‌ها، ساخت و فعال‌سازی برنامه، تنظیم مهلت گزارش شبانه و هر روز یک نگاه به داشبورد. اول دانش‌آموز اولت رو ثبت کن.' },
-            { id: 'add', target: '[data-tour="counselor-add-student"]', title: 'افزودن دانش‌آموز', body: 'پروندهٔ تازه با این دکمه ساخته می‌شه. بعد از ثبت، لینک و PIN ورود دانش‌آموز نمایش داده می‌شه؛ PIN فقط یک‌بار دیده می‌شه، پس همون موقع فقط به خود دانش‌آموز بده. بعدش درس‌ها رو اضافه کن و برنامه بساز.' },
-            { id: 'students', target: '[data-tour="counselor-students"]', title: 'دانش‌آموزان', body: 'پرونده‌ها همین‌جاست. داخل هر پرونده برای درس‌ها، برنامه، گزارش و دسترسی دانش‌آموز یک راهنمای جدا هم هست که مرحله‌های ناتمام رو نشون می‌ده.' },
-            { id: 'summary', target: '[data-tour="counselor-summary"]', title: 'خلاصهٔ وضعیت', body: 'اینجا تعداد دانش‌آموزان فعال رو می‌بینی. با کلیک روی این کارت، فهرستشون باز می‌شه.' },
-            { id: 'status', target: '[data-tour="counselor-legend"]', title: 'رنگ وضعیت‌ها', body: 'هر روز اول ببین کی «نیاز به توجه» داره. رنگ‌ها رو سرور از پیشرفت واقعی و پایبندی به گزارش حساب می‌کنه؛ توضیح دقیقش همین‌جاست.' },
-          ]} />
           {
           data.students.length === 0 ? (
-            <div className="page-status" data-tour="counselor-empty">
+            <section className="dashboard-empty" aria-labelledby="dashboard-empty-title">
               <StudyArtwork variant="progress" />
-              <p>دانش‌آموز فعالی ندارید</p>
-              <Link data-tour="counselor-add-student" className="btn btn-primary" to="/students/new">
-                افزودن دانش‌آموز
+              <h2 id="dashboard-empty-title">هنوز دانش‌آموزی ثبت نشده است</h2>
+              <p>با ثبت اولین دانش‌آموز، برنامه، گزارش‌ها و پیشرفتش اینجا دیده می‌شود.</p>
+              <Link className="btn btn-primary" to="/students/new">
+                <AppIcon name="users" /> افزودن دانش‌آموز
               </Link>
-            </div>
+            </section>
           ) : (
             <>
               <div className="dashboard-section-head">
@@ -87,7 +80,7 @@ export function DashboardPage() {
                 <p className="dash-today"><AppIcon name="calendar" /> امروز: <JalaliDate iso={data.today} weekday /></p>
               </div>
               <DashboardCohort data={data} students={students.data} locked={locked} />
-              <aside className="dashboard-guide" data-tour="counselor-legend" aria-labelledby="dashboard-guide-title">
+              <aside className="dashboard-guide" aria-labelledby="dashboard-guide-title">
                 <span className="dashboard-guide-icon"><AppIcon name="chart" /></span>
                 <div>
                   <h2 id="dashboard-guide-title">راهنمای وضعیت برنامه‌ها</h2>
