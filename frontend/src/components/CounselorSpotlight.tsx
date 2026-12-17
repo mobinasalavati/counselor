@@ -85,7 +85,7 @@ function SpotlightLayer({ step, index, count, onNext, onPrevious, onClose, opene
       const width = Math.min(344, vw - 24);
       const below = oy + vh - rect.bottom - 24, above = rect.top - oy - 24;
       const height = panel.current?.offsetHeight || 240;
-      const belowFits = below >= Math.min(height, 180);
+      const belowFits = below >= height || (below >= Math.min(height, 180) && below >= above);
       const maxHeight = Math.min(vh - 24, belowFits ? below : above);
       if (maxHeight < 100 || rect.bottom < oy || rect.top > oy + vh || rect.right < ox || rect.left > ox + vw) { callbacks.current.onClose('برای دیدن این بخش، موقعیت صفحه رو تنظیم کن و راهنما رو دوباره باز کن.'); return; }
       const next = { rect, width, maxHeight, left: Math.max(ox + 12, Math.min(rect.right - width, ox + vw - width - 12)), top: belowFits ? rect.bottom + 12 : Math.max(oy + 12, rect.top - Math.min(height, maxHeight) - 12) };
@@ -152,7 +152,7 @@ function SpotlightLayer({ step, index, count, onNext, onPrevious, onClose, opene
       <h2 ref={heading} tabIndex={-1} id={titleId}>{step.title}</h2>{step.done && <p className="spotlight-status"><span aria-hidden="true">✓ </span>این مرحله انجام شده است.</p>}<p id={descriptionId}>{step.body}</p>
       <div className="spotlight-controls">
         <div className="spotlight-nav">
-          {index + 1 < count ? <button className="btn spotlight-next" type="button" onClick={onNext}>بعدی</button> : <button className="btn spotlight-next" type="button" onClick={() => onClose()}>پایان راهنما</button>}
+          {index + 1 < count ? <button className="btn btn-primary spotlight-next" type="button" onClick={onNext}>بعدی</button> : <button className="btn btn-primary spotlight-next" type="button" onClick={() => onClose()}>پایان راهنما</button>}
           <button className="spotlight-prev" type="button" aria-label="قبلی" disabled={index === 0} onClick={onPrevious}><span aria-hidden="true">›</span> قبلی</button>
         </div>
         <button className="spotlight-skip" type="button" onClick={() => onClose()}>رد کردن راهنما</button>
