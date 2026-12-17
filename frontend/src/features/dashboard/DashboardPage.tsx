@@ -65,13 +65,15 @@ export function DashboardPage() {
       <QueryState query={dashboard}>
         {(data) => <>
           <CounselorSpotlight id="counselor-start" title="راهنمای شروع مشاور" autoShow={data.students.length === 0} steps={[
+            { id: 'start', target: '[data-tour="counselor-empty"]', title: 'از اینجا شروع کن', body: 'کار با پنج قدم راه می‌افته: ثبت دانش‌آموز، افزودن درس‌ها، ساخت و فعال‌سازی برنامه، تنظیم مهلت گزارش شبانه و هر روز یک نگاه به داشبورد. اول دانش‌آموز اولت رو ثبت کن.' },
+            { id: 'add', target: '[data-tour="counselor-add-student"]', title: 'افزودن دانش‌آموز', body: 'پروندهٔ تازه با این دکمه ساخته می‌شه. بعد از ثبت، لینک و PIN ورود دانش‌آموز نمایش داده می‌شه؛ PIN فقط یک‌بار دیده می‌شه، پس همون موقع فقط به خود دانش‌آموز بده. بعدش درس‌ها رو اضافه کن و برنامه بساز.' },
+            { id: 'students', target: '[data-tour="counselor-students"]', title: 'دانش‌آموزان', body: 'پرونده‌ها همین‌جاست. داخل هر پرونده برای درس‌ها، برنامه، گزارش و دسترسی دانش‌آموز یک راهنمای جدا هم هست که مرحله‌های ناتمام رو نشون می‌ده.' },
             { id: 'summary', target: '[data-tour="counselor-summary"]', title: 'خلاصهٔ وضعیت', body: 'اینجا تعداد دانش‌آموزان فعال رو می‌بینی. با کلیک روی این کارت، فهرستشون باز می‌شه.' },
-            { id: 'students', target: '[data-tour="counselor-students"]', title: 'دانش‌آموزان', body: 'از این بخش دانش‌آموزت رو پیدا و پرونده‌اش رو انتخاب کن؛ جست‌وجو، فیلتر رشته و مرتب‌سازی هم همین‌جاست.' },
-            { id: 'add', target: '[data-tour="counselor-add-student"]', title: 'افزودن دانش‌آموز', body: 'با این دکمه پروندهٔ تازه بساز. بعد از ثبت، لینک و PIN ورود نمایش داده می‌شن؛ اون‌ها رو فقط به همون دانش‌آموز بده. بعدش درس‌ها رو اضافه کن و برنامه بساز.' },
+            { id: 'status', target: '[data-tour="counselor-legend"]', title: 'رنگ وضعیت‌ها', body: 'هر روز اول ببین کی «نیاز به توجه» داره. رنگ‌ها رو سرور از پیشرفت واقعی و پایبندی به گزارش حساب می‌کنه؛ توضیح دقیقش همین‌جاست.' },
           ]} />
           {
           data.students.length === 0 ? (
-            <div className="page-status">
+            <div className="page-status" data-tour="counselor-empty">
               <StudyArtwork variant="progress" />
               <p>دانش‌آموز فعالی ندارید</p>
               <Link data-tour="counselor-add-student" className="btn btn-primary" to="/students/new">
@@ -85,7 +87,7 @@ export function DashboardPage() {
                 <p className="dash-today"><AppIcon name="calendar" /> امروز: <JalaliDate iso={data.today} weekday /></p>
               </div>
               <DashboardCohort data={data} students={students.data} locked={locked} />
-              <aside className="dashboard-guide" aria-labelledby="dashboard-guide-title">
+              <aside className="dashboard-guide" data-tour="counselor-legend" aria-labelledby="dashboard-guide-title">
                 <span className="dashboard-guide-icon"><AppIcon name="chart" /></span>
                 <div>
                   <h2 id="dashboard-guide-title">راهنمای وضعیت برنامه‌ها</h2>

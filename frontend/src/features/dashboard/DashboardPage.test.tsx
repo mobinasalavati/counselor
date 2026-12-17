@@ -226,6 +226,26 @@ describe('DashboardPage', () => {
       .toHaveLength(1);
   });
 
+  it('the first-login guide walks a new counselor through the whole workflow, in order', async () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ x: 30, y: 80, left: 30, top: 80, right: 150, bottom: 120, width: 120, height: 40, toJSON() {} });
+    const { user } = setup([]);
+    expect(await screen.findByText(/کار با پنج قدم راه می‌افته/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'بعدی' }));
+    expect(screen.getByText(/PIN فقط یک‌بار دیده می‌شه/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'بعدی' }));
+    expect(screen.getByText(/راهنمای جدا هم هست/)).toBeVisible();
+  });
+
+  it('with students on the page the guide also explains the summary and the status colours', async () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ x: 30, y: 80, left: 30, top: 80, right: 150, bottom: 120, width: 120, height: 40, toJSON() {} });
+    const { user } = setup([cardFor(null)]);
+    await theCard();
+    await user.click(await screen.findByRole('button', { name: 'نمایش راهنمای شروع مشاور' }));
+    expect(screen.queryByText(/کار با پنج قدم راه می‌افته/)).not.toBeInTheDocument();
+    for (let n = 0; n < 3; n++) await user.click(screen.getByRole('button', { name: 'بعدی' }));
+    expect(screen.getByText(/توضیح دقیقش همین‌جاست/)).toBeVisible();
+  });
+
   it('shows an alert with a working retry when the dashboard fails', async () => {
     let failing = true;
     mockApi({
