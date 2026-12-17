@@ -148,9 +148,15 @@ function SpotlightLayer({ step, index, count, onNext, onPrevious, onClose, opene
     <div className="spotlight-ring" style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }} />
     <span className="spotlight-pointer" aria-hidden="true" style={{ left: left + Math.max(16, Math.min(width - 24, rect.left + rect.width / 2 - left)), top: top > rect.top ? top - 6 : top + Math.min(panel.current?.offsetHeight || 240, maxHeight) - 6 }} />
     <div ref={panel} role="dialog" aria-labelledby={titleId} aria-describedby={descriptionId} className="spotlight-panel" style={{ left, top, width, maxHeight }}>
-      <p className="muted">مرحلهٔ {formatCount(index + 1)} از {formatCount(count)}</p>
+      <ol className="spotlight-dots" aria-label={`مرحلهٔ ${formatCount(index + 1)} از ${formatCount(count)}`}>{Array.from({ length: count }, (_, n) => `dot-${n + 1}`).map((key, n) => <li key={key} aria-hidden="true" className={n === index ? 'is-current' : n < index ? 'is-past' : undefined} />)}</ol>
       <h2 ref={heading} tabIndex={-1} id={titleId}>{step.title}</h2>{step.done && <p className="spotlight-status"><span aria-hidden="true">✓ </span>این مرحله انجام شده است.</p>}<p id={descriptionId}>{step.body}</p>
-      <div className="spotlight-controls"><button className="btn btn-quiet" type="button" onClick={() => onClose()}>رد کردن راهنما</button><button className="btn btn-quiet" type="button" disabled={index === 0} onClick={onPrevious}>قبلی</button>{index + 1 < count ? <button className="btn" type="button" onClick={onNext}>بعدی</button> : <button className="btn" type="button" onClick={() => onClose()}>پایان راهنما</button>}</div>
+      <div className="spotlight-controls">
+        <div className="spotlight-nav">
+          {index + 1 < count ? <button className="btn spotlight-next" type="button" onClick={onNext}>بعدی</button> : <button className="btn spotlight-next" type="button" onClick={() => onClose()}>پایان راهنما</button>}
+          <button className="spotlight-prev" type="button" aria-label="قبلی" disabled={index === 0} onClick={onPrevious}><span aria-hidden="true">›</span> قبلی</button>
+        </div>
+        <button className="spotlight-skip" type="button" onClick={() => onClose()}>رد کردن راهنما</button>
+      </div>
     </div>
   </div>, document.body);
 }

@@ -1473,8 +1473,18 @@ a.btn {
 .spotlight-panel h2 { font-size: 1.1rem; margin-block: .4rem; }
 .spotlight-panel p { margin-block: .3rem .8rem; }
 .spotlight-panel .spotlight-status { color: #236843; font-weight: 600; margin-block: 0 .3rem; }
-.spotlight-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
-.spotlight-controls .btn { padding: .5rem .7rem; font-size: .8rem; }
+.spotlight-panel h2:focus { outline: none; }
+.spotlight-dots { display: flex; gap: .35rem; margin: 0 0 .6rem; padding: 0; list-style: none; }
+.spotlight-dots li { inline-size: .45rem; block-size: .45rem; border-radius: 999px; background: #d3dce6; transition: inline-size .2s, background .2s; }
+.spotlight-dots li.is-past { background: #9cb7d3; }
+.spotlight-dots li.is-current { inline-size: 1.4rem; background: #456e98; }
+.spotlight-controls { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-block-start: .4rem; }
+.spotlight-nav { display: flex; align-items: center; gap: .6rem; }
+.spotlight-controls .spotlight-next { padding: .55rem 1.3rem; font-size: .85rem; font-weight: 700; }
+.spotlight-prev, .spotlight-skip { background: none; border: 0; padding: .35rem .25rem; font: inherit; font-size: .8rem; color: #5b6b7b; cursor: pointer; }
+.spotlight-prev:hover:not(:disabled), .spotlight-skip:hover { color: var(--ink); text-decoration: underline; }
+.spotlight-prev:disabled { visibility: hidden; }
+.spotlight-skip { font-size: .75rem; color: #7a8896; }
 .spotlight-pointer { position: fixed; inline-size: 12px; block-size: 12px; background: #fff; transform: rotate(45deg); pointer-events: none; }
 .study-artwork-counselor, .study-artwork-student, .study-artwork-report, .study-artwork-progress { border-radius: 1rem; }
 .counselor-login-aside > .login-workspace-art { inline-size: 100%; block-size: 15rem; object-fit: cover; border-radius: 0; }

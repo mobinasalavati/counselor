@@ -184,7 +184,7 @@ describe('AppRoutes', () => {
     });
     const { queryClient } = renderApp('/');
     await screen.findByRole('heading', { level: 1, name: 'داشبورد' });
-    await screen.findByText('دانش‌آموز فعالی ندارید');
+    await screen.findByText('هنوز دانش‌آموزی ثبت نشده است');
 
     await act(async () => {
       await queryClient
