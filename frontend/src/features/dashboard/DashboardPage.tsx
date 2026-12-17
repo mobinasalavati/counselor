@@ -64,7 +64,7 @@ export function DashboardPage() {
       </section>
       <QueryState query={dashboard}>
         {(data) => <>
-          <CounselorSpotlight id="counselor-start" title="راهنمای شروع مشاور" autoShow={data.students.length === 0} steps={[
+          <CounselorSpotlight id="counselor-start" title="راهنمای شروع مشاور" autoShow steps={[
             { id: 'start', target: '[data-tour="counselor-empty"]', title: 'از اینجا شروع کن', body: 'کار با پنج قدم راه می‌افته: ثبت دانش‌آموز، افزودن درس‌ها، ساخت و فعال‌سازی برنامه، تنظیم مهلت گزارش شبانه و هر روز یک نگاه به داشبورد. اول دانش‌آموز اولت رو ثبت کن.' },
             { id: 'add', target: '[data-tour="counselor-add-student"]', title: 'افزودن دانش‌آموز', body: 'پروندهٔ تازه با این دکمه ساخته می‌شه. بعد از ثبت، لینک و PIN ورود دانش‌آموز نمایش داده می‌شه؛ PIN فقط یک‌بار دیده می‌شه، پس همون موقع فقط به خود دانش‌آموز بده. بعدش درس‌ها رو اضافه کن و برنامه بساز.' },
             { id: 'students', target: '[data-tour="counselor-students"]', title: 'دانش‌آموزان', body: 'پرونده‌ها همین‌جاست. داخل هر پرونده برای درس‌ها، برنامه، گزارش و دسترسی دانش‌آموز یک راهنمای جدا هم هست که مرحله‌های ناتمام رو نشون می‌ده.' },

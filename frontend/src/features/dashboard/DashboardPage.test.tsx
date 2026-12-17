@@ -221,7 +221,7 @@ describe('DashboardPage', () => {
       'href',
       '/students/new',
     );
-    expect(screen.getByRole('button', { name: 'نمایش راهنمای شروع مشاور' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /نمایش راهنما/ })).not.toBeInTheDocument();
     expect(screen.getAllByRole('link').filter((link) => link.getAttribute('href') === '/students/new'))
       .toHaveLength(1);
   });
@@ -236,11 +236,12 @@ describe('DashboardPage', () => {
     expect(screen.getByText(/راهنمای جدا هم هست/)).toBeVisible();
   });
 
-  it('with students on the page the guide also explains the summary and the status colours', async () => {
+  it('with students on the page the guide opens by itself and also explains the summary and the status colours', async () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ x: 30, y: 80, left: 30, top: 80, right: 150, bottom: 120, width: 120, height: 40, toJSON() {} });
     const { user } = setup([cardFor(null)]);
     await theCard();
-    await user.click(await screen.findByRole('button', { name: 'نمایش راهنمای شروع مشاور' }));
+    // It opens by itself on the first visit, with no button to press.
+    expect(await screen.findByText(/PIN فقط یک‌بار دیده می‌شه/)).toBeVisible();
     expect(screen.queryByText(/کار با پنج قدم راه می‌افته/)).not.toBeInTheDocument();
     for (let n = 0; n < 3; n++) await user.click(screen.getByRole('button', { name: 'بعدی' }));
     expect(screen.getByText(/توضیح دقیقش همین‌جاست/)).toBeVisible();
